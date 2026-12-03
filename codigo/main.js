@@ -380,6 +380,10 @@ const WS_ESCUTA = `(() => {
       this.addEventListener('message', ev => {
         const d = ev.data;
         if (typeof d !== 'string') return;
+        // A resposta que o 📚 estudo pediu: fica com o app e não chega ao jogo
+        if (window.__pkmEstudo?.pend && d.indexOf('"t":"comunidade"') >= 0) {
+          try { const m = JSON.parse(d); if (m.t === 'comunidade' && window.__pkmEstudo.pend(m)) { ev.stopImmediatePropagation(); return; } } catch {}
+        }
         // A vigia de sessão zumbi (main.js) olha quando chegou o último pedaço do combate
         if (d.indexOf('"t":"batalha"') >= 0) window.__pkmBatalhaEm = Date.now();
         const hora = d.indexOf('"servidorAgora":');
@@ -407,10 +411,14 @@ const WS_ESCUTA = `(() => {
         // ✨ Monitor de Shiny: os anúncios de shiny do chat (e o histórico do chat na entrada) e a ficha pedida
         const shy = d.indexOf('"shinyCaptura"') >= 0 || d.indexOf('"lendarioCaptura"') >= 0;
         const fic = d.indexOf('"ranking.ficha"') >= 0;
-        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !shy && !fic) return;
+        const tor = d.indexOf('"t":"torre"') >= 0; // 🗼 a resposta do torre.info
+        const com = d.indexOf('"t":"comunidade"') >= 0; // ⚔ os torneios da comunidade
+        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !shy && !fic && !tor && !com) return;
         try {
           const m = JSON.parse(d);
           if (m.t === 'erro') window.__pkmErro = { em: Date.now(), chave: String(m.chave || ''), msg: String(m.msg || '') };
+          if (com && m.t === 'comunidade' && Array.isArray(m.lista)) window.__pkmTorneios = { em: Date.now(), lista: m.lista };
+          if (tor && m.t === 'torre' && m.info) window.__pkmTorreInfo = { em: Date.now(), info: m.info };
           if (shy) { try { window.__pkmShinyChat?.(m); } catch {} }
           if (fic && m.t === 'ranking.ficha') { try { window.__pkmShinyFichaResp?.(m); } catch {} }
           if (m.t === 'welcome' && Array.isArray(m.catalogoBolas)) {
@@ -537,13 +545,19 @@ const HUNT_ESCUTA = `(() => {
       tmAoe: !!(p.tmAoe ?? p.tm_aoe), tmElemental: p.tmElemental || null, tmFisico: p.tmFisico ?? null };
   };
   const valeu = r => r.abates >= 21 && r.ultimo - r.inicio >= 180000;
-  // O Shield do Novato (shared/dia-sazonal.mjs: escudoSazonal): abaixo do nível do Boost dos Atrasados do dia, os
+  // O Shield do Novato (shared/dia-sazonal.mjs: escudoSazonal): abaixo da mediana de nível do servidor, os
   // selvagens do tipo sazonal não ficam mais fortes contra a conta; o pokémon dela continua com o ×2 (26/11/2026)
-  const escudoDe = eu => { const a = Number(eu?.loja?.alvoAtrasados), n = Number(eu?.level); return Number.isFinite(a) && a > 1 && Number.isFinite(n) && n < a; };
+  const escudoDe = eu => { const a = Number(eu?.loja?.medianaServidor), n = Number(eu?.level); return Number.isFinite(a) && a > 1 && Number.isFinite(n) && n < a; };
   window.__pkmContarAbate = e => {
     const eu = window.__pkmEu, slug = eu?.huntSlug || '', pk = eu?.activeId ?? null, saz = eu?.diaSazonal?.tipo || '', agora = Date.now();
     const esc = !!saz && escudoDe(eu);
     let r = window.__pkmRitmo;
+    // Torre Eterna (02/12/2026): XP ×3 e outro ritmo; não é hunt. Fecha a corrida que estava aberta e não mede nada lá
+    if (eu?.torre) {
+      if (r && valeu(r)) { const p = (window.__pkmRitmosProntos ||= []); p.push({ ...r }); if (p.length > 30) p.shift(); }
+      window.__pkmRitmo = null;
+      return;
+    }
     if (!r || r.slug !== slug || r.pk !== pk || r.saz !== saz || !!r.esc !== esc || agora - r.ultimo > 120000) {
       if (r && valeu(r)) { const p = (window.__pkmRitmosProntos ||= []); p.push({ ...r }); if (p.length > 30) p.shift(); }
       r = window.__pkmRitmo = { slug, pk, saz, esc, inicio: agora, ultimo: agora, abates: 0, golpes: 0, xpPk: 0, xpTr: 0, ouro: 0, heroi: null, heroiEm: 0 };
@@ -560,7 +574,7 @@ const HUNT_ESCUTA = `(() => {
   // Os golpes dele depois do 1º abate: golpes por abate (1 = mata de um golpe, e o tempo medido é o do mapa)
   window.__pkmContarGolpe = () => {
     const r = window.__pkmRitmo, eu = window.__pkmEu;
-    if (r && Date.now() - r.ultimo <= 120000 && r.slug === (eu?.huntSlug || '') && r.pk === (eu?.activeId ?? null)) r.golpes++;
+    if (r && !eu?.torre && Date.now() - r.ultimo <= 120000 && r.slug === (eu?.huntSlug || '') && r.pk === (eu?.activeId ?? null)) r.golpes++;
   };
   // O que o main leva (a cada 5 min): as corridas que acabaram e a de agora, se já valeu, com o Z-Move pronto
   window.__pkmRitmosTirar = async () => {
@@ -581,6 +595,93 @@ const HUNT_ESCUTA = `(() => {
     return (eu.pokemons || []).map(p => ({ id: p.id, sp: p.speciesId, nome: p.nome || '', lv: p.level, sh: !!p.shiny, pot: p.potencia,
       q: p.quality ?? p.qualidade, ivs: iv(p.ivs), z: p.tmElemental || '', zf: p.tmFisico === true, aoe: !!(p.tmAoe ?? p.tm_aoe),
       ref: refino(p.refino), slot: p.slot ?? null, ativo: p.id === eu.activeId }));
+  };
+  // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs); do servidor, só o torre.info
+  // que a janela da Torre também pede (no máximo um a cada 20 s). Nunca entra na Torre.
+  window.__pkmTorre = async pedir => {
+    const eu = window.__pkmEu, base = window.__pkmHuntBase;
+    if (!eu || !base) return { erro: 'a conta ainda não entrou no jogo' };
+    const con = window.__pkmSock?.readyState === 1;
+    let tr;
+    try { tr = await import('/shared/torre.mjs'); } catch (e) { return { erro: 'o jogo está sem a Torre' }; }
+    const [ha, te, cg] = await Promise.all([import('/hunt-analyser.mjs'), import('/shared/tipo-efetividade.mjs'), import('/shared/cooldown-golpes.mjs')]);
+    if (pedir && con && Date.now() - (window.__pkmTorrePediu || 0) > 20000) {
+      window.__pkmTorrePediu = Date.now();
+      const antes = window.__pkmTorreInfo?.em || 0;
+      window.__pkmEnviar({ t: 'torre.info' });
+      for (let k = 0; k < 20 && (window.__pkmTorreInfo?.em || 0) === antes; k++) await new Promise(r => setTimeout(r, 200));
+    }
+    const agora = Date.now() + (window.__pkmOffset || 0), virada = tr.proximaViradaTorre(agora), info = window.__pkmTorreInfo;
+    const vale = info && info.em >= tr.inicioDoDiaTorre(agora) - (window.__pkmOffset || 0) ? info.info : null;
+    const dia = r => ({ rotacao: r, nome: tr.nomeDaRotacao(r), andares: Array.from({ length: tr.TORRE_ANDARES }, (_, k) => {
+      const a = tr.infoDoAndar(r, k + 1);
+      return { andar: a.andar, nivel: a.nivel, especies: a.especies || [], chefes: a.chefes, acompanhantes: a.acompanhantes, quantidade: a.quantidade, tema: a.tema || '' };
+    }) });
+    const matriz = {};
+    for (const a of ha.TIPOS_ELEMENTAIS) { matriz[a] = {}; for (const d of ha.TIPOS_ELEMENTAIS) matriz[a][d] = te.efetividade(a, d, null, base.tabelaTipos || {}); }
+    const slot = p => Number.isInteger(p.slot) && p.slot >= 0 && p.slot < 6 ? p.slot : null;
+    const equipe = (eu.pokemons || []).filter(p => slot(p) != null || p.id === eu.activeId)
+      .sort((a, b) => (b.id === eu.activeId) - (a.id === eu.activeId) || slot(a) - slot(b)).slice(0, 5)
+      .map(p => ({ id: p.id, nome: p.nome || '', speciesId: p.speciesId, level: p.level, shiny: !!p.shiny, stats: p.stats || null, maxHp: p.maxHp ?? null, ivs: p.ivs || null, tipos: p.tipos || null }));
+    return {
+      con, agora, virada, hoje: dia(tr.rotacaoDoDia(agora)), amanha: dia(tr.rotacaoDoDia(virada + 1000)),
+      custos: tr.CUSTOS_TORRE, multHpChefe: tr.MULT_HP_CHEFE,
+      drops: Object.fromEntries([10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(a => [a, tr.dropsDoChefeTorre(a)])),
+      tokens: Number(eu.items?.[tr.TORRE_TOKEN_ID] ?? vale?.tokens ?? 0) || 0, tokenId: tr.TORRE_TOKEN_ID,
+      dentro: eu.torre && !eu.noCentro ? { andar: Number(eu.torre.andar) || 0, alvo: Number(eu.torre.alvo) || 0 } : null,
+      info: vale ? { ligada: !!vale.ligada, usada: !!vale.usadaHoje, ativa: !!vale.ativa, hoje: vale.hoje || null, recorde: vale.recordeSemana || null } : null,
+      equipe, matriz, amp: base.amp, multHp: base.multHp, multDano: base.multDano,
+      regras: { intervalo: ha.CD_GOLPE_MS, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT }
+    };
+  };
+  // 📚 Estudo dos torneios (03/12/2026): pede a chave e os replays de um torneio que já acabou, um por vez. A resposta do que
+  // o app pediu não passa para o jogo (senão cada replay abriria na tela da pessoa).
+  window.__pkmEstudo = { pend: null };
+  window.__pkmEstudoPedir = (msg, tipo, chave) => new Promise(fim => {
+    if (window.__pkmEstudo.pend || window.__pkmSock?.readyState !== 1) return fim({ erro: window.__pkmEstudo.pend ? 'ocupado' : 'sem conexão' });
+    const acaba = r => { clearTimeout(relogio); window.__pkmEstudo.pend = null; fim(r); };
+    const relogio = setTimeout(() => acaba({ erro: 'o jogo não respondeu' }), 15000);
+    window.__pkmEstudo.pend = m => {
+      if (m.recusa) { acaba({ erro: String(m.recusa) }); return true; }
+      if (tipo === 'fita' && m.fita && String(m.fita.partida) === chave) { acaba({ ok: m.fita }); return true; }
+      if (tipo === 'info' && !m.fita && !m.andou && String(m.campeonato?.id).replace('tc-', '') === chave.replace('tc-', '') && Array.isArray(m.inscritos)) { acaba({ ok: m }); return true; }
+      return false;
+    };
+    if (!window.__pkmEnviar(msg)) acaba({ erro: 'sem conexão' });
+  });
+  // ⚔ Equipes de torneio (02/12/2026): os pokémon da conta e os torneios da comunidade com as regras. Ao servidor, só o
+  // resumo que a janela de Torneios também pede (no máximo um a cada 20 s). Nunca inscreve nem muda equipe.
+  window.__pkmEquipes = async ids => {
+    const eu = window.__pkmEu, base = window.__pkmHuntBase;
+    if (!eu || !base) return { erro: 'a conta ainda não entrou no jogo' };
+    const con = window.__pkmSock?.readyState === 1;
+    const [tc, sd, ps, rf, ha, te, cg] = await Promise.all(['/shared/torneio-comunidade.mjs', '/shared/showdown.mjs', '/shared/pvp-passivas.mjs', '/shared/refino-stats.mjs',
+      '/hunt-analyser.mjs', '/shared/tipo-efetividade.mjs', '/shared/cooldown-golpes.mjs'].map(u => import(u)));
+    if (con && Date.now() - (window.__pkmTorneiosPediu || 0) > 20000) {
+      window.__pkmTorneiosPediu = Date.now();
+      const antes = window.__pkmTorneios?.em || 0;
+      window.__pkmEnviar({ t: 'comunidade.info', resumo: true });
+      for (let k = 0; k < 20 && (window.__pkmTorneios?.em || 0) === antes; k++) await new Promise(r => setTimeout(r, 200));
+    }
+    const agora = Date.now() + (window.__pkmOffset || 0);
+    const quando = v => (Number.isFinite(Number(v)) ? Number(v) : Date.parse(v) || 0);
+    const torneios = (window.__pkmTorneios?.lista || []).filter(c => c && c.regras && !c.canceladoEm && quando(c.lutasEm) > agora)
+      .map(c => ({ id: String(c.id), nome: String(c.nome || ''), lutasEm: quando(c.lutasEm), inscrito: !!c.inscrito, regras: tc.normalizarRegras(c.regras) }))
+      .sort((a, b) => b.inscrito - a.inscrito || a.lutasEm - b.lutasEm);
+    const passados = (window.__pkmTorneios?.lista || []).filter(c => c && c.regras && !c.canceladoEm && Number.isFinite(quando(c.lutasEm)) && quando(c.lutasEm) < agora - 36e5)
+      .map(c => ({ id: /^tc-/.test(String(c.id)) ? String(c.id) : 'tc-' + Number(c.id), nome: String(c.nome || ''), lutasEm: quando(c.lutasEm), inscritos: Number(c.inscritos) || 0, replays: c.replaysAbertos === true, campeao: String(c.campeao?.nick || c.campeao || ''), regras: tc.normalizarRegras(c.regras) }));
+    const flags = {};
+    for (const [id, nome] of ids) flags[id] = [sd.ehOutlandShowdown(id), sd.ehLendarioShowdown(id), sd.ehMegaShowdown(id), tc.especieNoTorneio({ speciesId: id }), ps.PASSIVA_POR_ESPECIE.get(id) || '', !!ps.ehOuTemMega?.({ pokeId: id, name: nome })]; // o 6º: é ou tem mega (03/12/2026: sem Rain Dance nem Recover de aliado)
+    const matriz = {};
+    for (const a of ha.TIPOS_ELEMENTAIS) { matriz[a] = {}; for (const d of ha.TIPOS_ELEMENTAIS) matriz[a][d] = te.efetividade(a, d, null, base.tabelaTipos || {}); }
+    const K = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+    const lista = (eu.pokemons || []).filter(p => p.ivs && K.every(k => Number(p.ivs[k]) >= 1)).map(p => {
+      const ref = rf.normalizarRefino(p.refino);
+      return { id: p.id, sp: Number(p.speciesId), nome: p.nome || '', lv: Number(p.level) || 1, shiny: !!p.shiny, pot: Number(p.potencia) || 1, q: Number(p.quality ?? p.qualidade) || 1,
+        ivs: Object.fromEntries(K.map(k => [k, Number(p.ivs[k])])), z: p.tmElemental || '', zf: p.tmFisico === true, aoe: !!(p.tmAoe ?? p.tm_aoe), ref, temRef: rf.temRefino(ref) };
+    });
+    const passivas = Object.fromEntries(Object.values(ps.PASSIVAS).map(p => [p.id, { ...p }]));
+    return { torneios, passados, flags, matriz, lista, passivas, regras: { intervalo: ha.CD_GOLPE_MS, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT } };
   };
   window.__pkmHuntDados = async () => {
     const eu = window.__pkmEu, base = window.__pkmHuntBase;
@@ -605,7 +706,7 @@ const HUNT_ESCUTA = `(() => {
     return {
       em: agora, nivel: Number(eu.level) || 0, huntSlug: eu.huntSlug || '', noCentro: !!eu.noCentro,
       sazonal: eu.diaSazonal?.tipo ? { tipo: String(eu.diaSazonal.tipo), fim: Number(eu.diaSazonal.fim) || 0,
-        escudo: escudoDe(eu), alvo: Number(eu.loja?.alvoAtrasados) || 0 } : null,
+        escudo: escudoDe(eu), alvo: Number(eu.loja?.medianaServidor) || 0 } : null,
       multTr: ha.multXpTreinador(eu, agora, tb), multPk: ha.multXpPokemon(eu, agora, tb), bonusLoot: bonus,
       amp: base.amp, multHp: base.multHp, multDano: base.multDano,
       regras: { onda: ha.MS_ONDA, maxMobs: ha.MAX_MOBS, intervalo: ha.CD_GOLPE_MS, desloc: ha.MS_DESLOC_MS, espera: ha.CD_MOVIMENTO_MEDIO_MS ?? 2000, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT },
@@ -641,7 +742,7 @@ const HUNT_ESCUTA = `(() => {
     }
     return {
       con, pronto: true, nivel: Number(eu.level) || 0, huntSlug: eu.huntSlug || '', noCentro: !!eu.noCentro,
-      ocupada: eu.boss?.arena ? 'boss' : eu.mistico ? 'místico' : eu.safari?.dentro ? 'safari' : eu.casa?.dentro ? 'casa' : '',
+      ocupada: eu.boss?.arena ? 'boss' : eu.mistico ? 'místico' : eu.safari?.dentro ? 'safari' : eu.casa?.dentro ? 'casa' : eu.torre ? 'Torre' : '',
       travaMs, travaDe, trocaLivreMs: Math.max(0, (window.__pkmTrocaLivreEm || 0) - agoraSrv),
       semana, dadosOk: !!d && !!semana && d.s === semana && !d.parcial, capturadas: d && d.s === semana ? d.e : [], novas,
       erro: window.__pkmErro || null, hunts
@@ -709,6 +810,22 @@ const SNIPER_SCRIPT = `(() => {
   // Conta o que COMPROU hoje (dia do PC) mais o que está pedido e sem resposta; o pedido que estouraria o teto não sai
   // (o de item sai com a quantidade que cabe). O gasto do dia vai para o app (S.estado) e volta na config depois de
   // recarregar a página, e zera sozinho na virada do dia.
+  // Esconder o sorteio (02/12/2026, pedido do dono): só a janela dos anúncios que o Sniper pediu some, por CSS; o pedido
+  // e o resultado não mudam. Com ela aberta o jogo não mostra o aviso de compra, então quem ganha vê um aviso nosso.
+  const escondidos = [];
+  const pintarEscondidos = () => {
+    let el = document.getElementById('pkm-smk');
+    if (!el) { el = document.createElement('style'); el.id = 'pkm-smk'; document.documentElement.appendChild(el); }
+    el.textContent = S.cfg.esconderSorteio === false ? '' : escondidos.map(id => '.smk-janela[data-id="' + id + '"]').join(',') + (escondidos.length ? '{display:none!important}' : '');
+  };
+  const esconder = id => { id = Number(id); if (!(id > 0) || escondidos.includes(id)) return; escondidos.push(id); if (escondidos.length > 60) escondidos.shift(); pintarEscondidos(); };
+  const avisarGanhou = txt => {
+    const el = document.createElement('div');
+    el.textContent = '🎯 Sniper ganhou: ' + txt;
+    el.style.cssText = 'position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:99999;background:#14361f;color:#b7f5c6;border:1px solid #2f8f4e;border-radius:8px;padding:8px 14px;font:600 13px system-ui;pointer-events:none';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 6000);
+  };
   const hoje = () => new Date().toLocaleDateString('sv');
   const gastoHoje = m => (S.gasto.dia === hoje() ? Number(S.gasto[m]) || 0 : 0);
   const reservado = m => Object.values(S.pendentes).filter(p => p.alvo.moeda === m).reduce((t, p) => t + (p.valor || 0), 0);
@@ -791,6 +908,7 @@ const SNIPER_SCRIPT = `(() => {
 
   S.config = (cfg, comprados, zerar, gasto) => {
     S.cfg = cfg;
+    pintarEscondidos();
     if (gasto && gasto.dia === hoje()) {
       if (S.gasto.dia !== hoje()) S.gasto = { dia: hoje(), gold: 0, orb: 0 };
       for (const m of ['gold', 'orb']) S.gasto[m] = Math.max(Number(S.gasto[m]) || 0, Number(gasto[m]) || 0);
@@ -896,6 +1014,7 @@ const SNIPER_SCRIPT = `(() => {
     S.tentados[l.id] = Date.now();
     const desc = descrever(alvo, l, q);
     if (S.cfg.simular) { regUmaVez('si|' + l.id + '|' + l.preco + '|' + q, '[simulação] compraria ' + desc); return; }
+    esconder(l.id);
     const ok = window.__pkmEnviar?.({ t: 'market.comprar', id: l.id, qtd: q, preco: l.preco, moeda: alvo.moeda, sorteioUi: 1 });
     if (!ok) { reg('sem conexão com o jogo, não pedi ' + desc); return; }
     S.pendentes[l.id] = { alvo, qtd: q, em: Date.now(), desc, preco, valor: preco * q };
@@ -912,6 +1031,7 @@ const SNIPER_SCRIPT = `(() => {
       S.gasto[p.alvo.moeda] = (Number(S.gasto[p.alvo.moeda]) || 0) + (p.preco || 0) * q;
       delete S.pendentes[e.id];
       reg('COMPROU ' + p.desc + (e.sorteio ? ' (ganhou o sorteio)' : ''));
+      if (e.sorteio && S.cfg.esconderSorteio !== false) avisarGanhou(p.desc);
     } else if (e.k === 'mktSorteio' && p && (e.fase === 'fim' || e.fim)) {
       // O fim do sorteio (sorteio-janela.mjs do jogo): \`ok\` = levou (o marketComprado conta), \`perdeu\` = outro levou;
       // sem os dois, o pedido não passou (\`msg\` diz por quê). Até 01/11/2026 isto lia campos que não existem e anotava
@@ -982,7 +1102,7 @@ function sniperEnviarConfig(so = null, zerar = false) {
     const wc = v?.webContents;
     if (!wc || wc.isDestroyed() || (so != null && i !== so && i !== sniperOlheiro)) return;
     const c = s.contas[i], olheiro = i === sniperOlheiro;
-    const conf = { alvos: c.alvos, simular: c.simular, intervalo: s.intervalo, olheiro, consultas: olheiro ? consultas : [], tetoDia: c.tetoDia || { gold: 0, orb: 0 } };
+    const conf = { alvos: c.alvos, simular: c.simular, intervalo: s.intervalo, olheiro, consultas: olheiro ? consultas : [], tetoDia: c.tetoDia || { gold: 0, orb: 0 }, esconderSorteio: s.esconderSorteio !== false };
     wc.executeJavaScript(`window.__pkmSniper?.config(${JSON.stringify(conf)}, ${JSON.stringify(c.comprados || {})}, ${zerar && i === so}, ${JSON.stringify(c.gasto || null)})`).catch(() => {});
   });
 }
@@ -1114,6 +1234,7 @@ function sniperSalvar(novo) {
   if (c && 'simular' in novo) c.simular = !!novo.simular;
   if (c && novo.tetoDia && typeof novo.tetoDia === 'object') c.tetoDia = { gold: num(novo.tetoDia.gold, 0, 1e15), orb: num(novo.tetoDia.orb, 0, 1e15) };
   if ('intervalo' in (novo ?? {})) s.intervalo = num(novo.intervalo, 20, 600);
+  if ('esconderSorteio' in (novo ?? {})) s.esconderSorteio = !!novo.esconderSorteio;
   if (c && novo.zerar) c.comprados = {};
   saveCfg();
   if (c) appLog(`sniper ${cfg.names[i]}: ${c.simular ? 'SIMULAÇÃO' : 'COMPRA LIGADA'}, ${c.alvos.filter(a => a.ativo).length} alvos ativos (${c.alvos.filter(a => a.ativo && a.tipo === 'pokemon').length} de pokémon), a cada ${s.intervalo}s, teto do dia ${c.tetoDia?.gold || 'sem'} coins e ${c.tetoDia?.orb || 'sem'} gemas`);
@@ -2278,7 +2399,7 @@ async function pkmBuscarRaros(moeda) {
 // Fica em jogo-especies.json + jogo-icones.png e é refeito a cada 3 dias ou pelo botão da janela.
 // Versão 2 (Pokédex de consulta): + evoluções e "tem Mega" por espécie e jogo-sprites.png, os retratos em
 // tamanho real. Dados de versão antiga são refeitos na próxima montagem (5 min depois de abrir o app).
-const JOGO_VERSAO = 2;
+const JOGO_VERSAO = 3; // 3 (26/11/2026): + a passiva de PvP de cada espécie (pv) e as passivas
 const jogoEspPath = () => path.join(app.getPath('userData'), 'jogo-especies.json');
 const jogoIcoPath = () => path.join(app.getPath('userData'), 'jogo-icones.png');
 const jogoSprPath = () => path.join(app.getPath('userData'), 'jogo-sprites.png');
@@ -2422,9 +2543,40 @@ const rdOpcoes = () => {
     varrer: o.varrer !== false,
     varrerMin: Math.min(30, Math.max(2, Number(o.varrerMin) || 3)),
     minVendas: Math.min(20, Math.max(2, Number(o.minVendas) || 4)),
-    semOutland: o.semOutland === true
+    semOutland: o.semOutland === true,
+    soPassiva: o.soPassiva === true,
+    favAuto: o.favAuto === true,
+    favMin: o.favMin === 'otimo' ? 'otimo' : 'excepcional',
+    favConta: Number.isInteger(o.favConta) && o.favConta >= 0 && o.favConta < TOTAL ? o.favConta : 0
   });
 };
+// 🛡 Passivas do PvP (26/11/2026, pedido do dono): a passiva da espécie (jogo-especies.json, `pv`, do
+// shared/pvp-passivas.mjs) ou, se ela ainda evolui, a das últimas evoluções dela (o jogo dá a passiva à última).
+// Uma espécie que se ramifica pode chegar a mais de uma passiva.
+let pvCache = null;
+function pvDe(sp) {
+  const d = jogoLer();
+  if (!d?.especies || !d.passivas) return [];
+  if (pvCache?.em !== d.em) pvCache = { em: d.em, m: new Map() };
+  sp = Number(sp);
+  if (pvCache.m.has(sp)) return pvCache.m.get(sp);
+  const out = new Set(), visto = new Set();
+  const ir = id => {
+    if (visto.has(id)) return;
+    visto.add(id);
+    const e = d.especies[id];
+    if (!e) return;
+    const filhos = (e.e || []).filter(k => k !== id && d.especies[k]);
+    if (!filhos.length) { if (e.pv) out.add(e.pv); return; }
+    filhos.forEach(ir);
+  };
+  ir(sp);
+  const r = [...out];
+  pvCache.m.set(sp, r);
+  return r;
+}
+// Com "Só com passiva de PvP", a lista e os avisos do Radar ficam só com elas (as etiquetas no jogo continuam)
+const rdForaDaPassiva = a => rdOpcoes().soPassiva && !pvDe(a?.especie).length;
 // Pokémon de Outland (shared/outland.mjs: isOutlandPokeId, e os ids antigos de antes do remapeamento). Com "Sem Outland"
 // (26/11/2026, pedido do dono) eles saem da lista, dos avisos e das etiquetas no Mercado.
 const rdOutland = sp => (sp >= 2001 && sp < 2059) || (sp >= 10501 && sp < 10548);
@@ -2533,7 +2685,7 @@ async function rdColher(i) {
     const lista = await wc.executeJavaScript('window.__pkmRadar ? window.__pkmRadar.tirar() : []').catch(() => []);
     if (!Array.isArray(lista) || !lista.length) return;
     if (!jogoLer()) { if (!jogoMontando) jogoMontar(); }
-    const c = rdCtx(), agora = Date.now(), novos = [], marcas = [];
+    const c = rdCtx(), agora = Date.now(), novos = [], marcas = [], paraFav = [];
     const chegaram = lista.map(rdCompactar).filter(a => a.id > 0 && a.especie > 0 && a.preco > 0);
     const outros = [...chegaram, ...[...rdAnuncios.values()].map(x => x.a)];
     let feitos = 0;
@@ -2547,8 +2699,11 @@ async function rdColher(i) {
       rdAnuncios.set(a.id, { visto: agora, a, av, precoAv: a.preco, avEm: ja && av === ja.av ? ja.avEm : agora, ctx: c.chave, desde: ja?.desde ?? agora });
       if (rdEscondido(a)) continue; // Sem Outland: nem etiqueta nem aviso
       marcas.push({ k: rdChaveCard(a), p: a.preco, av: { v: av.v, vs: av.vs, med: av.med, n: av.n, rar: av.rar, iu: av.iu, f: av.f, op: av.op, lucro: av.lucro, aprox: av.aprox, motivos: av.motivos } });
-      if (RD.atende(av.v, rdOpcoes().alertaMin) && !(rdAvisados.get(a.id) <= a.preco)) { rdAvisados.set(a.id, a.preco); novos.push({ a, av }); }
+      if (!rdForaDaPassiva(a) && RD.atende(av.v, rdOpcoes().alertaMin) && !(rdAvisados.get(a.id) <= a.preco)) { rdAvisados.set(a.id, a.preco); novos.push({ a, av }); }
+      const of = rdOpcoes();
+      if (of.favAuto && !rdForaDaPassiva(a) && RD.atende(av.v, of.favMin) && !rdFavoritados.has(a.id)) paraFav.push({ a, av });
     }
+    if (paraFav.length) await rdFavoritar(paraFav);
     // Lista e avisos que já não servem: o que não é visto há 3 h, e o que passou do limite
     for (const [id, x] of rdAnuncios) if (agora - x.visto > RD_VALIDADE) { rdAnuncios.delete(id); rdAvisados.delete(id); }
     if (rdAnuncios.size > RD_MAX) for (const [id] of [...rdAnuncios].sort((x, y) => x[1].visto - y[1].visto).slice(0, rdAnuncios.size - RD_MAX)) rdAnuncios.delete(id);
@@ -2563,6 +2718,49 @@ async function rdColher(i) {
 }
 
 const rdFmt = v => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+
+// ⭐ Favoritar automático (26/11/2026, pedido do dono): o anúncio com o veredito escolhido (ÓTIMO ou só EXCEPCIONAL) vai
+// para os favoritos do Mercado da conta escolhida, o mesmo pedido do botão ⭐ do jogo (market.favoritar). O jogo guarda
+// até 60 por conta: cheio, o app para e avisa uma vez. Um anúncio é favoritado uma vez só (mesmo que a pessoa tire).
+const rdFavoritados = new Map(); // id -> quando
+let rdFavCheioAvisado = 0;
+async function rdFavoritar(lista) {
+  const o = rdOpcoes(), i = o.favConta, wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  const ids = lista.map(x => x.a.id);
+  const r = await wc.executeJavaScript(`(ids => {
+    const eu = window.__pkmEu, au = eu && eu.automation;
+    if (!au || !window.__pkmEnviar || !(window.__pkmSock && window.__pkmSock.readyState === 1)) return { erro: 'a conta não está conectada ao jogo' };
+    const fav = (au.mercadoFavoritos = Array.isArray(au.mercadoFavoritos) ? au.mercadoFavoritos : []);
+    const feitos = [], ja = [];
+    let cheio = false;
+    for (const id of ids) {
+      if (fav.includes(id)) { ja.push(id); continue; }
+      if (fav.length >= 60) { cheio = true; break; }
+      window.__pkmEnviar({ t: 'market.favoritar', id: id, ativo: true });
+      fav.push(id);
+      feitos.push(id);
+    }
+    return { feitos, ja, cheio, total: fav.length };
+  })(${JSON.stringify(ids)})`).catch(e => ({ erro: e.message }));
+  const nome = cfg.names[i] || `Conta ${i + 1}`;
+  if (r?.erro) { appLog(`radar: não favoritei na ${nome} (${r.erro})`); return; }
+  const agora = Date.now();
+  for (const id of [...(r.feitos || []), ...(r.ja || [])]) rdFavoritados.set(id, agora);
+  for (const { a, av } of lista) if ((r.feitos || []).includes(a.id)) {
+    appLog(`radar: ⭐ favoritei na ${nome}: ${RD.ROTULO[av.v]} ${a.shiny ? 'shiny ' : ''}${a.nome} Nv ${a.nivel} N${a.nota} a ${a.preco} ${a.moeda === 'orb' ? 'gemas' : 'coins'}`);
+  }
+  if (r.cheio && agora - rdFavCheioAvisado > 3600e3) {
+    rdFavCheioAvisado = agora;
+    appLog(`radar: os favoritos do Mercado da ${nome} estão cheios (60)`);
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: '⭐ Favoritos do Mercado cheios', body: `A ${nome} já tem 60 favoritos, o limite do jogo. Tire alguns na aba Favoritos do Mercado para o Radar continuar favoritando.` });
+      n.on('click', () => abrirRadar());
+      n.show();
+    }
+  }
+}
+
 function rdAvisar(novos) {
   for (const { a, av } of novos) appLog(`radar: ${RD.ROTULO[av.v]} ${a.shiny ? 'shiny ' : ''}${a.nome} Nv ${a.nivel} N${a.nota} a ${a.preco} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ${av.med}, ${av.vs}%)`);
   const o = rdOpcoes();
@@ -2570,7 +2768,7 @@ function rdAvisar(novos) {
   novos.sort((x, y) => RD.NIVEL[y.av.v] - RD.NIVEL[x.av.v] || y.av.op - x.av.op);
   const n = new Notification({
     title: novos.length === 1 ? `📡 ${RD.ROTULO[novos[0].av.v]} no Mercado` : `📡 ${novos.length} oportunidades no Mercado`,
-    body: novos.slice(0, 4).map(({ a, av }) => `${RD.ROTULO[av.v]} · ${a.shiny ? '✨ ' : ''}${a.nome} Nv ${rdFmt(a.nivel)}: ${rdFmt(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ~${rdFmt(av.med)}, ${av.vs}%)`).join('\n')
+    body: novos.slice(0, 4).map(({ a, av }) => `${rdFavoritados.has(a.id) ? '⭐ ' : ''}${RD.ROTULO[av.v]} · ${a.shiny ? '✨ ' : ''}${a.nome} Nv ${rdFmt(a.nivel)}: ${rdFmt(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ~${rdFmt(av.med)}, ${av.vs}%)`).join('\n')
   });
   n.on('click', () => abrirRadar());
   n.show();
@@ -2610,7 +2808,8 @@ function rdEnviar() {
   if (!rdWin || rdWin.isDestroyed()) return;
   const o = rdOpcoes();
   rdWin.webContents.send('rdstate', {
-    anuncios: [...rdAnuncios.values()].filter(x => !rdEscondido(x.a)).map(x => ({ ...x.a, ...x.av, visto: x.visto, desde: x.desde })),
+    anuncios: [...rdAnuncios.values()].filter(x => !rdEscondido(x.a) && !rdForaDaPassiva(x.a)).map(x => ({ ...x.a, ...x.av, pv: pvDe(x.a.especie), fav: rdFavoritados.has(x.a.id), visto: x.visto, desde: x.desde })),
+    passivas: jogoLer()?.passivas || {}, nomes: cfg.names.slice(0, TOTAL),
     opcoes: o, rotulos: RD.ROTULO, motivos: RD.MOTIVOS, ultVarredura: rdUltVarredura, varrendo: rdVarrendo, aviso: rdAviso,
     vendas: pkmLer().vendas.length, agora: Date.now()
   });
@@ -2639,7 +2838,9 @@ function abrirRadar() {
 
 function rdSalvarOpcoes(novo) {
   const o = rdOpcoes();
-  for (const k of ['etiquetas', 'alertas', 'varrer', 'semOutland']) if (k in (novo ?? {})) o[k] = !!novo[k];
+  for (const k of ['etiquetas', 'alertas', 'varrer', 'semOutland', 'soPassiva', 'favAuto']) if (k in (novo ?? {})) o[k] = !!novo[k];
+  if (typeof novo?.favMin === 'string') o.favMin = novo.favMin;
+  if (Number.isInteger(novo?.favConta)) o.favConta = novo.favConta;
   for (const k of ['varrerMin', 'minVendas']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
   if (typeof novo?.alertaMin === 'string') o.alertaMin = novo.alertaMin;
   rdOpcoes();
@@ -2653,6 +2854,72 @@ ipcMain.on('rd:abrir', () => abrirRadar());
 ipcMain.on('rd:opcoes', (_e, novo) => rdSalvarOpcoes(novo));
 ipcMain.on('rd:agora', () => rdVarrer(true));
 ipcMain.on('rd:limpar', () => { rdAnuncios.clear(); rdAvisados.clear(); rdEnviar(); });
+
+// ---------- 🛡 Preços das passivas do PvP (26/11/2026, pedido do dono) ----------
+// As vendas que o Monitor de Pokémons guardou, das espécies com passiva (ou que evoluem para uma): a mediana antes do
+// anúncio (os 7 dias antes de 26/11) e depois dele, por espécie e por passiva, e a de cada dia. O mais barato que o
+// Radar viu à venda agora entra junto. Só lê o que já está guardado: nenhum pedido ao jogo.
+const PV_ANUNCIO = Date.UTC(2026, 10, 26, 3, 0, 0); // 26/11/2026 00:00 em Brasília (a atualização v1.491.0)
+let pvWin = null;
+const pvMed = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function pvPainel(shiny = false) {
+  const d = jogoLer();
+  if (!d?.passivas || !Object.keys(d.passivas).length) return { erro: 'O app ainda está montando os dados do jogo com as passivas (leva uns segundos).' };
+  const antesDe = PV_ANUNCIO - 7 * 864e5, diaDe = t => new Date(t - 3 * 3600e3).toISOString().slice(0, 10);
+  const esp = new Map(), pas = new Map(), dias = new Set();
+  for (const v of pkmLer().vendas) {
+    if (v[4] !== 1 || !!v[7] !== shiny || !(v[3] > 0) || v[1] < antesDe) continue;
+    const pv = pvDe(v[2]);
+    if (!pv.length) continue;
+    const depois = v[1] >= PV_ANUNCIO, dia = diaDe(v[1]);
+    dias.add(dia);
+    let e = esp.get(v[2]);
+    if (!e) esp.set(v[2], e = { sp: v[2], nome: d.especies[v[2]]?.n || String(v[2]), pv, antes: [], depois: [] });
+    (depois ? e.depois : e.antes).push(v[3]);
+    for (const id of pv) {
+      let p = pas.get(id);
+      if (!p) pas.set(id, p = { id, antes: [], depois: [], dia: new Map() });
+      (depois ? p.depois : p.antes).push(v[3]);
+      if (!p.dia.has(dia)) p.dia.set(dia, []);
+      p.dia.get(dia).push(v[3]);
+    }
+  }
+  // O mais barato à venda que o Radar viu (o anúncio ainda valendo), na mesma moeda e shiny
+  const menor = new Map();
+  for (const x of rdAnuncios.values()) {
+    const a = x.a;
+    if (a.moeda !== 'orb' || a.shiny !== shiny) continue;
+    if (!menor.has(a.especie) || a.preco < menor.get(a.especie).preco) menor.set(a.especie, { preco: a.preco, nivel: a.nivel, nota: a.nota, id: a.id });
+  }
+  const varia = (a, b) => (a > 0 && b > 0 ? Math.round((b / a - 1) * 100) : null);
+  const linhas = [...esp.values()].map(e => {
+    const ma = pvMed(e.antes), md = pvMed(e.depois);
+    return { sp: e.sp, nome: e.nome, pv: e.pv, nAntes: e.antes.length, nDepois: e.depois.length, medAntes: ma, medDepois: md, varia: varia(ma, md), menor: menor.get(e.sp) || null };
+  });
+  const listaDias = [...dias].sort();
+  const porPassiva = [...pas.values()].map(p => {
+    const ma = pvMed(p.antes), md = pvMed(p.depois);
+    return { id: p.id, nAntes: p.antes.length, nDepois: p.depois.length, medAntes: ma, medDepois: md, varia: varia(ma, md),
+      dias: listaDias.map(dd => { const l = p.dia.get(dd) || []; return [dd, l.length, pvMed(l)]; }) };
+  });
+  return { passivas: d.passivas, linhas, porPassiva, dias: listaDias, anuncio: PV_ANUNCIO, valeEm: Number(d.passivasDesde) || 0,
+    vendas: pkmLer().vendas.length, shiny, agora: Date.now() };
+}
+function abrirPassivas() {
+  if (pvWin && !pvWin.isDestroyed()) { if (pvWin.isMinimized()) pvWin.restore(); return pvWin.focus(); }
+  pvWin = new BrowserWindow({
+    width: 1180, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    title: 'Preços das passivas do PvP',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
+  });
+  pvWin.on('page-title-updated', e => e.preventDefault());
+  pvWin.loadFile(path.join(__dirname, 'passivas.html'));
+  pvWin.on('closed', () => { pvWin = null; });
+  const d = jogoLer();
+  if (d?.v !== JOGO_VERSAO || !d?.passivas) jogoMontar(true); // o catálogo antigo não tem as passivas
+}
+ipcMain.on('pv:abrir', () => abrirPassivas());
+ipcMain.handle('pv:dados', (_e, shiny) => pvPainel(!!shiny));
 
 // ---------- ✨ Monitor de Shiny: quem capturou cada shiny do jogo e quando (26/11/2026, pedido do dono) ----------
 // De onde vem: o jogo anuncia no chat Mundo toda captura de shiny ("O JOGADOR x ACABA DE CAPTURAR UM SHINY y", ou "CHOCOU
@@ -2721,7 +2988,9 @@ async function shColher(i) {
     d.lista.sort((a, b) => a.em - b.em);
     if (d.lista.length > SH_MAX) d.lista.splice(0, d.lista.length - SH_MAX);
     shSalvar();
-    shAvisar(novos.filter(x => Date.now() - x.em < 10 * 60000)); // o histórico antigo entra calado
+    const recentes = novos.filter(x => Date.now() - x.em < 10 * 60000);
+    shAvisar(recentes); // o histórico antigo entra calado
+    for (const x of recentes) shPedirFichaDepois(x);
     shEnviarLogo();
   } catch (e) {
     appLog(`shiny: erro (${e.message})`);
@@ -2771,7 +3040,47 @@ async function shFicha(nick, pk, conta) {
   const p = r.pokemon;
   if (Number(p.speciesId) > 0) shinyPedir([Number(p.speciesId)]); // o retrato shiny, se ainda não estiver guardado
   const notaJogo = p.nota != null && Number.isFinite(Number(p.nota)) ? Number(p.nota) : null;
-  return { pokemon: p, nota: notaJogo ?? shNota(p), conta: i, em: Date.now() };
+  const nota = notaJogo ?? shNota(p);
+  const guardada = shGuardarFicha(nick, pk, p, nota);
+  return { pokemon: p, nota, conta: i, em: Date.now(), guardada };
+}
+// A ficha fica guardada no registro (x.f) a cada pedido que dá certo: se o pokémon for vendido, solto ou trocado
+// depois, a janela mostra como ele era (29/11/2026, pedido do dono)
+function shGuardarFicha(nick, pk, p, nota) {
+  const ivs = p.ivs && typeof p.ivs === 'object' ? Object.fromEntries(IV_CHAVES.map(k => [k, Number(p.ivs[k]) || 0])) : null;
+  const f = { em: Date.now(), speciesId: Number(p.speciesId) || 0, nome: String(p.nome || '').slice(0, 60), apelido: String(p.apelido || '').slice(0, 40),
+    level: Number(p.level) || 0, potencia: Number(p.potencia) || 0, quality: Number(p.quality ?? p.qualidade) || 0, ivs,
+    ivTotal: p.ivTotal != null ? Number(p.ivTotal) : null, tmElemental: p.tmElemental ? String(p.tmElemental) : '', tmAoe: !!(p.tmAoe ?? p.tm_aoe),
+    nota: nota != null && Number.isFinite(Number(nota)) ? Math.round(Number(nota) * 1000) / 1000 : null };
+  const n = String(nick).toLowerCase();
+  const x = shLer().lista.find(y => y.pk === Number(pk) && y.nick.toLowerCase() === n);
+  if (x) { x.f = f; shSalvar(); shEnviarLogo(); }
+  return f;
+}
+// Logo depois da captura, enquanto o pokémon ainda é do dono: a ficha de cada shiny novo, um de cada vez, com 3 s entre
+// um e outro (o mesmo pedido de quem clica no nome dele no chat; uns 300 por dia)
+const shFilaFicha = [];
+let shFilaRodando = false;
+function shPedirFichaDepois(x) {
+  if (!x.pk || x.f || shFilaFicha.length > 200) return;
+  shFilaFicha.push({ nick: x.nick, pk: x.pk, conta: x.conta, em: Date.now() });
+  shRodarFila();
+}
+async function shRodarFila() {
+  if (shFilaRodando) return;
+  shFilaRodando = true;
+  try {
+    await espera(5000); // o pokémon acabou de entrar na conta do dono
+    while (shFilaFicha.length) {
+      const c = shFilaFicha.shift();
+      if (Date.now() - c.em > 30 * 60000) continue; // ficou para trás (sem conta conectada)
+      const r = await shFicha(c.nick, c.pk, c.conta).catch(e => ({ erro: e.message }));
+      if (r?.erro && /Nenhuma conta conectada/.test(r.erro)) { shFilaFicha.unshift(c); await espera(60000); continue; }
+      await espera(3000);
+    }
+  } finally {
+    shFilaRodando = false;
+  }
 }
 async function shAbrirNoJogo(nick, pk, conta) {
   const i = await shContaConectada(conta);
@@ -3522,7 +3831,7 @@ async function huIr(i, slug) {
       f = n;
     }
     const em = Date.now();
-    const foi = await wc.executeJavaScript(`window.__pkmEnviar(${JSON.stringify({ t: 'hunt.select', slug })})`).catch(() => false);
+    const foi = await wc.executeJavaScript(`!window.__pkmEu?.torre && window.__pkmEnviar(${JSON.stringify({ t: 'hunt.select', slug })})`).catch(() => false);
     if (!foi) return { ok: false, msg: `não consegui falar com o jogo da ${nome}` };
     appLog(`melhor hunt: ${nome} pediu para ir a ${h.nome}`);
     while (Date.now() - em < HU_CONFIRMA_MS) {
@@ -3545,6 +3854,202 @@ async function huIr(i, slug) {
   }
 }
 ipcMain.handle('hu:ir', (_e, i, slug) => huIr(i, slug));
+// Onde a conta está agora (leve, a cada 4 s com a janela aberta): se mudou desde a última leitura, a janela refaz a conta.
+// 30/11/2026: depois de sair da hunt pelo jogo, o Ir dela ficava desligado ("já está aqui") até o próximo recálculo.
+ipcMain.handle('hu:onde', async (_e, i) => {
+  const wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return null;
+  return Promise.race([wc.executeJavaScript("window.__pkmEu ? { slug: window.__pkmEu.huntSlug || '', centro: !!window.__pkmEu.noCentro } : null"), espera(3000).then(() => null)]).catch(() => null);
+});
+
+// ---------- ⚔ Equipes de torneio (02/12/2026, pedido do dono) ----------
+// Lê as regras do torneio (ou as marcadas à mão), separa os pokémon da conta que cabem, monta a melhor equipe por lutas
+// simuladas na janela (equipes.html) e aponta os anúncios do Radar que a melhorariam. Só recomenda: não inscreve, não
+// muda equipe e não compra.
+let eqWin = null;
+async function eqDados() {
+  const d = jogoLer();
+  if (!d?.especies) { jogoMontar(); return { erro: 'O app está montando os dados do jogo. Clique em Atualizar em um minuto.', nomes: cfg.names.slice(0, TOTAL), contas: [] }; }
+  const ids = JSON.stringify(Object.entries(d.especies).map(([id, e]) => [Number(id), e.n]));
+  const contas = await Promise.all(Array.from({ length: TOTAL }, async (_, i) => {
+    const wc = views[i]?.webContents;
+    if (!wc || wc.isDestroyed() || wc.isLoading()) return { erro: 'a conta ainda está carregando o jogo' };
+    return (await Promise.race([wc.executeJavaScript(`window.__pkmEquipes ? window.__pkmEquipes(${ids}) : null`), espera(12000).then(() => null)]).catch(e => ({ erro: e.message }))) || { erro: 'a conta ainda não entrou no jogo' };
+  }));
+  const boa = contas.find(c => c.matriz) || {};
+  for (const c of contas) for (const p of c.lista || []) p.nota = shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny });
+  const especies = Object.fromEntries(Object.entries(d.especies).map(([id, e]) => [id, { n: e.n, t: e.t, b: e.b, g: e.g, e: e.e }]));
+  const desde = Date.now() - 3 * 3600e3, anuncios = [];
+  for (const x of rdAnuncios.values()) {
+    const a = x.a;
+    if (x.visto < desde || !a.ivs || !(a.qualidade > 0)) continue;
+    anuncios.push({ id: a.id, preco: a.preco, moeda: a.moeda, sp: a.especie, lv: a.nivel, shiny: a.shiny, pot: a.potencia || 1, q: a.qualidade, ivs: Object.fromEntries(IV_CHAVES.map((k, j) => [k, a.ivs[j]])), z: a.z, aoe: a.aoe, ref: null, temRef: false, nota: a.nota });
+  }
+  return { nomes: cfg.names.slice(0, TOTAL), especies, anuncios, reais: etTodos(), flags: boa.flags, matriz: boa.matriz, passivas: boa.passivas, regras: boa.regras,
+    contas: contas.map(c => ({ erro: c.erro || '', lista: c.lista || null, torneios: c.torneios || [] })),
+    passados: (contas.find(c => c.passados?.length)?.passados || []).map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
+}
+function abrirEquipes() {
+  if (!licenca.premium()) return licenca.pedirPremium('As ⚔ Equipes de torneio');
+  if (eqWin && !eqWin.isDestroyed()) { if (eqWin.isMinimized()) eqWin.restore(); return eqWin.focus(); }
+  eqWin = new BrowserWindow({
+    width: 1080, height: 880, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Equipes de torneio',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
+  });
+  eqWin.on('page-title-updated', e => e.preventDefault());
+  eqWin.loadFile(path.join(__dirname, 'equipes.html'));
+  eqWin.on('closed', () => { eqWin = null; });
+}
+ipcMain.on('eq:abrir', () => abrirEquipes());
+ipcMain.handle('eq:dados', () => eqDados());
+// O preço do meio, em gemas, das vendas de P3 e P4 sem shiny nem TM de 14 dias para cá, de cada espécie pedida
+ipcMain.handle('eq:precos', (_e, ids) => {
+  const quer = new Set((Array.isArray(ids) ? ids : []).slice(0, 10).map(Number)), desde = Date.now() - 14 * 864e5, g = {};
+  for (const v of pkmLer().vendas) if (quer.has(v[2]) && v[1] >= desde && v[4] === 1 && !v[7] && !v[11] && (v[8] === 3 || v[8] === 4) && v[3] > 0) (g[v[2]] ??= []).push(v[3]);
+  return Object.fromEntries(Object.entries(g).map(([id, l]) => [id, { med: l.sort((a, b) => a - b)[l.length >> 1], n: l.length }]));
+});
+
+// ---- 📚 Estudo dos torneios (03/12/2026, pedido do dono): guarda no PC a chave, os times do pódio e os replays dos torneios da
+// comunidade que já acabaram (o jogo os mostra a qualquer um por 1 dia). Um pedido a cada 2 s, só quando a pessoa clica; o que
+// já foi baixado não é pedido de novo. Fica em torneios/<id>/ na pasta de dados.
+const ET_ENTRE_MS = 2000, ET_ID = /^tc-[1-9]\d{0,11}$/, ET_PARTIDA = /^(?:[VP]\d{1,2}-\d{1,4}|GF)$/;
+const etPasta = id => path.join(app.getPath('userData'), 'torneios', id);
+let etRodando = null;
+const etEnviar = () => { if (eqWin && !eqWin.isDestroyed()) eqWin.webContents.send('etestado', etRodando ? { ...etRodando, parar: undefined } : null); };
+async function etPedir(msg, tipo, chave) {
+  const i = await shContaConectada();
+  if (i < 0) return { erro: 'nenhuma conta conectada' };
+  return Promise.race([views[i].webContents.executeJavaScript(`window.__pkmEstudoPedir ? window.__pkmEstudoPedir(${JSON.stringify(msg)}, ${JSON.stringify(tipo)}, ${JSON.stringify(chave)}) : null`), espera(20000).then(() => null)])
+    .then(r => r || { erro: 'a página do jogo não respondeu' }, e => ({ erro: e.message }));
+}
+async function etBaixar(id) {
+  if (!ET_ID.test(id) || etRodando) return;
+  const p = etPasta(id), zlib = require('zlib');
+  fs.mkdirSync(p, { recursive: true });
+  etRodando = { id, feito: 0, total: 0, txt: 'lendo a chave…', parar: false };
+  etEnviar();
+  let fim = '';
+  try {
+    const r = await etPedir({ t: 'comunidade.info', id }, 'info', id);
+    if (!r.ok) throw new Error(r.erro);
+    const { lista, eu, criador, ...info } = r.ok;
+    fs.writeFileSync(path.join(p, 'info.json'), JSON.stringify(info));
+    const L = (info.partidas || []).filter(x => x.temReplay && ET_PARTIDA.test(x.id)), falta = L.filter(x => !fs.existsSync(path.join(p, x.id + '.json.gz')));
+    Object.assign(etRodando, { total: L.length, feito: L.length - falta.length, txt: 'baixando as lutas' });
+    etEnviar();
+    let erros = 0;
+    // As finais primeiro: se parar no meio, ficam as lutas dos melhores
+    falta.sort((a, b) => (b.onda || 0) - (a.onda || 0));
+    for (const x of falta) {
+      if (etRodando.parar) { fim = 'parado'; break; }
+      await espera(ET_ENTRE_MS);
+      const f = await etPedir({ t: 'comunidade.fita', id, partida: x.id }, 'fita', x.id);
+      if (!f.ok) { if (++erros >= 5) throw new Error(f.erro); await espera(5000); continue; }
+      erros = 0;
+      const arq = path.join(p, x.id + '.json.gz');
+      fs.writeFileSync(arq + '.novo', zlib.gzipSync(JSON.stringify(f.ok)));
+      fs.renameSync(arq + '.novo', arq);
+      etRodando.feito++;
+      etEnviar();
+    }
+    fim ||= `pronto: ${etRodando.feito} de ${L.length} lutas guardadas`;
+  } catch (e) { fim = `parou: ${e.message}`; }
+  appLog(`estudo: ${id} ${fim}`);
+  etRodando = { ...etRodando, acabou: true, txt: fim };
+  etEnviar();
+  etRodando = null;
+}
+// Os times de um torneio baixado, com as vitórias de cada um, num arquivo só (times.json): ler 400 replays toda vez demora
+function etTimes(id) {
+  const p = etPasta(id), zlib = require('zlib');
+  let fitas = [], info = null;
+  try { fitas = fs.readdirSync(p).filter(f => f.endsWith('.json.gz')); info = JSON.parse(fs.readFileSync(path.join(p, 'info.json'), 'utf8')); } catch { return null; }
+  if (!fitas.length) return null;
+  try { const t = JSON.parse(fs.readFileSync(path.join(p, 'times.json'), 'utf8')); if (t.v === 1 && t.n === fitas.length) return t; } catch {}
+  const J = new Map();
+  for (const f of fitas) {
+    try {
+      const o = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(p, f))));
+      if (o.vencedor !== o.a?.seed && o.vencedor !== o.b?.seed) continue;
+      [o.a, o.b].forEach((lado, g) => {
+        let x = J.get(lado.seed);
+        if (!x) J.set(lado.seed, x = { nick: String(lado.nick || ''), v: 0, d: 0, pks: o.replay.atores.filter(a => !a.tr && a.g === g && a.mhp).map(a => ({ sp: a.e, hp: a.mhp, alc: a.alc, cs: a.cs, nv: a.nv, sh: a.sh ? 1 : 0 })) });
+        x[o.vencedor === lado.seed ? 'v' : 'd']++;
+      });
+    } catch {}
+  }
+  const t = { v: 1, n: fitas.length, id, nome: String(info.campeonato?.nome || id), regras: info.campeonato?.regras || {}, times: [...J.values()] };
+  try { fs.writeFileSync(path.join(p, 'times.json'), JSON.stringify(t)); } catch {}
+  return t;
+}
+function etTodos() {
+  let l = [];
+  try { l = fs.readdirSync(path.join(app.getPath('userData'), 'torneios')).filter(x => ET_ID.test(x)); } catch {}
+  return l.map(id => { try { return etTimes(id); } catch { return null; } }).filter(Boolean);
+}
+ipcMain.on('et:baixar', (_e, id) => { etBaixar(String(id)); });
+ipcMain.on('et:parar', () => { if (etRodando) etRodando.parar = true; });
+
+// ---------- 🗼 Painel da Torre Eterna (02/12/2026, pedido do dono) ----------
+// Chefes de hoje e de amanhã, até que andar a equipe de cada conta deve aguentar (simulado na janela, torre.html), o ganho
+// esperado com os preços do Monitor de Preços e quem ainda não entrou. Só consulta: quem entra na Torre é a pessoa.
+let trWin = null, trAvisou = 0, trConferindo = false;
+async function trColher(i, pedir) {
+  const wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return { erro: 'a conta ainda está carregando o jogo' };
+  const r = await Promise.race([wc.executeJavaScript(`window.__pkmTorre ? window.__pkmTorre(${!!pedir}) : null`), espera(10000).then(() => null)]).catch(e => ({ erro: e.message }));
+  return r || { erro: 'a conta ainda não entrou no jogo' };
+}
+async function trDados(pedir) {
+  const contas = await Promise.all(Array.from({ length: TOTAL }, (_, i) => trColher(i, pedir)));
+  const p = precosLer(), itens = p.atual?.itens || p.registros.at(-1)?.itens || {}, precos = {}, nomes = {};
+  for (const c of contas) for (const l of Object.values(c.drops || {})) for (const d of l) nomes[d.itemId] = d.nome;
+  for (const c of contas) if (c.tokenId) nomes[c.tokenId] = 'Boss Token';
+  for (const id of Object.keys(nomes)) precos[id] = Number(itens[id]?.[0]) || 0;
+  const d = jogoLer(), especies = {};
+  const quer = new Set();
+  for (const c of contas) {
+    for (const x of c.equipe || []) quer.add(x.speciesId);
+    for (const r of [c.hoje, c.amanha]) for (const a of r?.andares || []) for (const id of [...a.especies, ...a.chefes, ...a.acompanhantes]) quer.add(id);
+  }
+  for (const id of quer) { const e = d?.especies?.[id]; if (e) especies[id] = { n: e.n, t: e.t, b: e.b, g: e.g, l: e.l }; }
+  return { nomes: cfg.names.slice(0, TOTAL), contas, precos, especies, avisar: cfg.torre?.avisar !== false };
+}
+function abrirTorre() {
+  if (!licenca.premium()) return licenca.pedirPremium('O 🗼 Painel da Torre');
+  if (trWin && !trWin.isDestroyed()) { if (trWin.isMinimized()) trWin.restore(); return trWin.focus(); }
+  trWin = new BrowserWindow({
+    width: 1080, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Painel da Torre Eterna',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
+  });
+  trWin.on('page-title-updated', e => e.preventDefault());
+  trWin.loadFile(path.join(__dirname, 'torre.html'));
+  trWin.on('closed', () => { trWin = null; });
+}
+ipcMain.on('tr:abrir', () => abrirTorre());
+ipcMain.handle('tr:dados', (_e, pedir) => trDados(!!pedir));
+ipcMain.on('tr:avisar', (_e, liga) => { (cfg.torre ??= {}).avisar = !!liga; saveCfg(); });
+// O aviso: uma vez por dia, entre 60 e 10 min antes da virada, com as contas que ainda não entraram. Fora dessa
+// faixa não pede nada ao jogo. A virada é às 18:00 de Brasília (21:00 UTC).
+async function trTalvezAvisar() {
+  if (cfg.torre?.avisar === false || trConferindo || !Notification.isSupported()) return;
+  const DIA = 864e5, virada = Math.ceil((Date.now() - 21 * 3600e3) / DIA) * DIA + 21 * 3600e3, falta = virada - Date.now();
+  if (trAvisou === virada || falta > 60 * 60000 || falta < 10 * 60000) return;
+  trConferindo = true;
+  try {
+    const contas = [];
+    for (let i = 0; i < TOTAL; i++) {
+      const c = await trColher(i, true);
+      if (c.info?.ligada && !c.info.usada && !c.info.ativa && !c.dentro && c.tokens > 0) contas.push(cfg.names[i]);
+    }
+    trAvisou = virada;
+    if (!contas.length) return;
+    appLog(`torre: avisei que falta entrar: ${contas.join(', ')}`);
+    const n = new Notification({ title: '🗼 A Torre renova às 18:00', body: `Ainda não entrou hoje: ${contas.join(', ')}.` });
+    n.on('click', () => abrirTorre());
+    n.show();
+  } finally { trConferindo = false; }
+}
 
 // ---------- 🏆 Caça do Top Catch (19/11/2026, pedido do usuário; por enquanto só no app pessoal) ----------
 // Numa conta escolhida, vai de hunt em hunt atrás das espécies que ainda faltam no Top Catch da semana. A lista da
@@ -3646,6 +4151,7 @@ async function tcTick() {
       if (!r.dadosOk) return tcSituacao('pedindo ao jogo a lista do Top Catch da semana');
     }
     tc.fila = tcMontarFila(r);
+    if (r.ocupada === 'Torre') { tc.hunt = ''; tc.pedida = null; } // na volta ao Centro, não é "o pokémon caiu"
     if (r.ocupada) return tcSituacao(`a conta está em ${r.ocupada}: espero ela sair`);
     // A troca pedida apareceu?
     const p = tc.pedida;
@@ -3697,7 +4203,7 @@ async function tcTick() {
     if (prox.slug === tc.hunt) { tc.huntDesde = agora; return tcSituacao(`caçando em ${prox.nome}`); }
     if (r.travaMs > 0) return tcSituacao(`esperando a trava do combate (${(r.travaMs / 1000).toFixed(1)} s) para ir a ${prox.nome}`);
     if (r.trocaLivreMs > 0) return tcSituacao(`esperando o tempo entre trocas (${Math.ceil(r.trocaLivreMs / 1000)} s) para ir a ${prox.nome}`);
-    if (!(await enviar({ t: 'hunt.select', slug: prox.slug }))) return tcSituacao('não consegui falar com o jogo; tento de novo');
+    if (!(await wc.executeJavaScript(`!window.__pkmEu?.torre && window.__pkmEnviar(${JSON.stringify({ t: 'hunt.select', slug: prox.slug })})`).catch(() => false))) return tcSituacao('não consegui falar com o jogo; tento de novo');
     tc.pedida = { slug: prox.slug, em: agora };
     tcLog(`indo para ${prox.nome} (nível ${prox.nivel}): faltam ${prox.faltam.map(tcNomeEsp).join(', ')}`);
     tcSituacao(`indo para ${prox.nome}…`);
@@ -5525,6 +6031,7 @@ function createWindow() {
   // Monitor de Preços: primeira conferência 2,5 min depois de abrir (o jogo já logou), depois a cada 10 min
   setTimeout(precoColetar, 150000);
   setInterval(precoTalvezColetar, 60000);
+  setInterval(() => trTalvezAvisar().catch(e => appLog(`torre: aviso (${e.message})`)), 60000); // 🗼
   // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
   setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);
   // 📡 A varredura do Radar confere a cada 30 s se já passou o intervalo dela (e espera o Monitor de Pokémons)

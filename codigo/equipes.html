@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Equipes de torneio</title>
+<style>
+  :root { --bg:#151515; --box:#1f1f23; --linha:#2a2a30; --mut:#9a9a9a; --bom:#7ee787; --ruim:#ff9b95; --gema:#7fd8ff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:#eee; font:13px system-ui, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--linha); flex-wrap:wrap; }
+  header b.tit { font-size:15px; }
+  .mut { color:var(--mut); font-size:12px; } .sp { flex:1; } .bom { color:var(--bom); } .ruim { color:var(--ruim); } .gema { color:var(--gema); }
+  main { flex:1; overflow:auto; padding:10px 12px 16px; }
+  button, select, input[type=number] { height:28px; background:#2b2b31; color:#fff; border:1px solid #444; border-radius:5px; padding:0 9px; font:inherit; }
+  button { cursor:pointer; } button:hover { background:#36363e; } button:disabled { opacity:.5; cursor:default; }
+  button.on, button.forte { background:#6b3fd6; border-color:#6b3fd6; }
+  input[type=number] { width:72px; background:#000; }
+  h2 { font-size:14px; margin:16px 0 8px; }
+  .regras { background:var(--box); border:1px solid var(--linha); border-radius:8px; padding:8px 11px; }
+  .regras .l { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-top:8px; }
+  .regras label { white-space:nowrap; }
+  .chip { display:inline-block; border-radius:5px; padding:1px 7px; background:#3a2030; border:1px solid #6a3450; font-size:12px; margin:2px 3px 2px 0; }
+  .tipo { display:inline-block; border-radius:4px; padding:0 5px; font-size:11px; color:#fff; margin-right:3px; }
+  .tipo.off { opacity:.35; } label .tipo { cursor:pointer; }
+  .res { display:grid; grid-template-columns:minmax(0,1fr) 250px; gap:12px; align-items:start; }
+  .pk { display:grid; grid-template-columns:22px 1fr auto; gap:8px; background:var(--box); border:1px solid var(--linha); border-radius:8px; padding:7px 10px; margin-bottom:6px; line-height:1.45; }
+  .pk .n { font-weight:700; }
+  .tab { display:grid; grid-template-columns:repeat(8, 1fr); gap:3px; background:#17324f; border:1px solid var(--linha); border-radius:8px; padding:8px; }
+  .tab i { aspect-ratio:1; border-radius:4px; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:12px; font-weight:700; }
+  .tab i.c { background:#a5693b; } .tab i.p { background:#f3d06b; color:#222; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:5px 7px; border-bottom:1px solid var(--linha); } th { color:var(--mut); font-weight:500; font-size:12px; }
+  td.r, th.r { text-align:right; }
+  .nota { background:#2d2412; border:1px solid #5a4620; border-radius:8px; padding:7px 12px; margin-top:12px; color:#ffdf9a; line-height:1.5; }
+  .barra { height:6px; background:#2a2a30; border-radius:3px; overflow:hidden; margin:8px 0; } .barra b { display:block; height:100%; background:#6b3fd6; }
+</style>
+</head>
+<body>
+<header>
+  <b class="tit">⚔ Equipes de torneio</b><span id="contas"></span>
+  <select id="torneio" style="max-width:360px"></select>
+  <span class="sp"></span><button id="atualizar">Atualizar</button><button class="forte" id="montar">Com os meus</button><button class="forte" id="ideal">A melhor possível</button>
+</header>
+<main>
+  <div class="regras"><div id="resumo"></div><details id="det"><summary class="mut" style="cursor:pointer;margin-top:6px">Mudar as regras à mão</summary><div class="l" id="editor"></div><div class="l" id="tipos"></div></details></div>
+  <details class="regras" style="margin-top:8px"><summary style="cursor:pointer">📚 Torneios que já acabaram</summary><p class="mut">Guarda no PC os times e as lutas de verdade, para estudar. Os replays ficam abertos por um dia depois do fim. É um pedido a cada 2 segundos, então um torneio grande leva uns 20 minutos.</p><div id="et-andamento"></div><div id="et-lista"></div></details>
+  <div id="saida"><p class="mut">Lendo as contas…</p></div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v, d = 0) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: d });
+  const TIPOS = { NORMAL: ['Normal', '#9a9a72'], FIRE: ['Fogo', '#e8622a'], WATER: ['Água', '#4a86e8'], GRASS: ['Planta', '#5aa93e'], ELECTRIC: ['Elétrico', '#a88a10'], ICE: ['Gelo', '#3fa3ad'],
+    FIGHTING: ['Lutador', '#a8321e'], POISON: ['Veneno', '#8a3a92'], GROUND: ['Terra', '#a08440'], FLYING: ['Voador', '#6f8ccc'], PSYCHIC: ['Psíquico', '#e04a7c'], BUG: ['Inseto', '#7d8f16'],
+    ROCK: ['Pedra', '#8f7c2a'], GHOST: ['Fantasma', '#5c4a90'], DRAGON: ['Dragão', '#6a3ce0'], DARK: ['Sombrio', '#5a4436'], STEEL: ['Aço', '#77778a'], FAIRY: ['Fada', '#c86cae'] };
+  const chip = t => `<span class="tipo" style="background:${TIPOS[t]?.[1] ?? '#555'}">${esc(TIPOS[t]?.[0] ?? t)}</span>`;
+  const PADRAO = { shiny: 'livre', lendario: 'livre', outland: 'livre', mega: 'livre', zmove: 'livre', tmAoe: 'livre', refino: 'livre', tipos: [], potMin: 1, potMax: 5, notaMin: 0,
+    qualidadeMin: 0, ivMin: {}, nivelPkMin: 1, nivelPkTeto: null, bstMax: null, repetirEspecie: true };
+  const K = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+  let modo = 'meus', D = null, conta = 0, regras = { ...PADRAO }, escolhido = '', rodada = 0, orcamento = 300, moeda = 'orb', ultimo = null;
+
+  // ---- As regras: as mesmas recusas de shared/torneio-comunidade.mjs (porQueNaoPodeLutarComunidade)
+  function recusa(p, r) {
+    const f = D.flags[p.sp], e = D.especies[p.sp];
+    if (!f || !e) return 'espécie desconhecida';
+    if (r.shiny === 'nao' && p.shiny) return 'é shiny';
+    if (r.shiny === 'so' && !p.shiny) return 'não é shiny';
+    for (const [k, i, n] of [['lendario', 1, 'lendário'], ['outland', 0, 'Outland'], ['mega', 2, 'mega']]) {
+      if (r[k] === 'nao' && f[i]) return `é ${n}`;
+      if (r[k] === 'so' && !f[i]) return `não é ${n}`;
+    }
+    if (r.zmove === 'nao' && p.z) return 'tem Z-Move';
+    if (r.tmAoe === 'nao' && p.aoe) return 'tem TM AoE';
+    if (r.refino === 'nao' && p.temRef) return 'tem refino';
+    if (p.pot < r.potMin || p.pot > r.potMax) return `é P${p.pot}`;
+    if (r.qualidadeMin > 0.8 + 1e-9 && !(p.q >= r.qualidadeMin - 1e-9)) return 'qualidade baixa';
+    if (p.lv < r.nivelPkMin) return 'nível baixo';
+    for (const k of K) if ((r.ivMin?.[k] || 1) > 1 && !(p.ivs[k] >= r.ivMin[k])) return 'IV baixo';
+    if (r.tipos.length && !e.t.some(t => r.tipos.includes(t))) return 'tipo fora';
+    if (r.notaMin > 0 && !(p.nota >= r.notaMin - 1e-9)) return 'nota baixa';
+    if (r.bstMax != null && !(e.b.reduce((s, x) => s + x, 0) <= r.bstMax)) return 'BST alto';
+    return '';
+  }
+
+  // ---- O lutador: a conta do PvP (nível do Ginásio, HP ×12 e ×1,5 no tabuleiro)
+  const EXPO = { hp: 0.95, atk: 0.8, def: 0.8, spAtk: 0.8, spDef: 0.8, speed: 0.95 }, POT = [0, 1, 1.05, 1.1, 1.25, 2];
+  const nivelPvp = n => (n <= 150 ? n : Math.max(150, Math.round(150 * (n / 150) ** 0.45)));
+  function lutador(p, r) {
+    const e = D.especies[p.sp], f = D.flags[p.sp], lv = nivelPvp(r.nivelPkTeto != null ? Math.min(p.lv, r.nivelPkTeto) : p.lv), st = {};
+    const m = POT[p.pot] * (p.shiny ? 3 : 1) * (f[1] ? 4 : 1);
+    K.forEach((k, i) => { st[k] = Math.round((e.b[i] + (r.refino === 'livre' ? Number(p.ref?.[k]) || 0 : 0) + 2 * p.ivs[k]) * lv / 100 * Math.pow(p.q || 1, EXPO[k]) * m); });
+    const pt = D.regras.tetoSpeed, sp = e.b[5], pot = Math.min(pt, sp <= 120 ? sp / 20 : 6 + (sp - 120) / 40), cdm = 1 - pot * (p.ivs.speed / 32) / 100;
+    const golpes = e.g.filter(g => (g[4] || 1) <= lv && g[2] > 0 && g[1] !== 2).map(g => ({ fis: g[1] === 0, pw: g[2], cd: g[3] * cdm, t: g[5] }));
+    if (p.z && r.zmove === 'livre') golpes.push({ fis: !!p.zf, pw: 1800, cd: 60000 * cdm, t: p.z, z: true });
+    const folga = e.b[3] - Math.max(e.b[1], e.b[0]), bst = e.b.reduce((s, x) => s + x, 0);
+    const L = { p, lv, tipos: e.t, st, hp: Math.max(24, Math.round(st.hp * 12)) * 1.5, golpes, pv: f[4] || '', bst, recebe: bst <= 500 && !f[5],
+      alc: folga <= 0 ? 1 : folga < 25 ? 2 : folga < 50 ? 3 : 4, passo: Math.max(400, D.regras.intervalo - 10 * p.ivs.speed), inv: Math.max(400, 2000 - 10 * p.ivs.speed) };
+    let dps = L.st.atk * 30 * 1.5 / L.inv;
+    for (const g of golpes) dps += g.pw * (g.fis ? st.atk : st.spAtk) * (e.t.includes(g.t) ? 1.5 : 1) / g.cd;
+    L.forca = Math.sqrt(dps * L.hp * (st.def + st.spDef) / 2);
+    return L;
+  }
+
+  // ---- O tabuleiro (shared/pvp-tabuleiro.mjs)
+  const CASAS = [];
+  [[13, 12, 17], [14, 11, 18], [15, 11, 18], [16, 13, 16], [17, 13, 16]].forEach(([cy, a, b], fi) => { for (let cx = a; cx <= b; cx++) CASAS.push({ cx, cy, fi }); });
+  const PRIO = { 1: [2, 3, 1, 4, 0, 5, 9, 10, 8, 11, 7, 12, 6, 13], 2: [9, 10, 8, 11, 7, 12, 6, 13, 17, 18], 3: [17, 18, 16, 19, 23, 24, 22, 25], 4: [23, 24, 22, 25, 17, 18] };
+  const VALIDA = new Set(CASAS.flatMap(c => [c.cx + c.cy * 64, (29 - c.cx) + (25 - c.cy) * 64]));
+  function casas(eq) { const u = new Set(); return eq.map(l => { const c = [...PRIO[l.alc], ...CASAS.keys()].find(x => !u.has(x)); u.add(c); return c; }); }
+  // O mais resistente do corpo a corpo primeiro: fica no meio da frente
+  const ordenar = eq => [...eq].sort((a, b) => a.alc - b.alc || b.hp * (b.st.def + b.st.spDef) - a.hp * (a.st.def + a.st.spDef));
+  // No PvP a vantagem de tipo é ampliada 1,5 vez, como na hunt (visto nas 436 lutas da Copa D2K: ×2,5, ×5,5, ×0,33 e ×0,17)
+  const AMP = 1.5;
+  const efCache = new Map();
+  function efet(t, tipos) { const k = t + tipos; let v = efCache.get(k); if (v == null) { v = 1; for (const x of tipos) v *= D.matriz[t]?.[x] ?? 1; v = v === 0 || v === 1 ? v : v > 1 ? 1 + (v - 1) * AMP : v / AMP; efCache.set(k, v); } return v; }
+
+  // ---- A luta 5 contra 5, de 250 em 250 ms. As passivas seguem a Wiki do jogo. O tempo de andar uma
+  // casa (500 ms) foi medido nos replays. Contra as 340 lutas reais de 5 contra 5 da Copa D2K, ela acerta o vencedor em 82%. Devolve a vantagem do time A, de -1 a 1 (a fração de vida que sobrou de cada lado).
+  // Os números das passivas vêm do jogo (shared/pvp-passivas.mjs): um ajuste dele vale aqui sem mexer no app
+  function lutar(A, B, semente) {
+    const P = D.passivas;
+    let s = semente >>> 0;
+    const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const T = [A, B].flatMap((eq, g) => {
+      const cs = eq.every(l => l.casa != null) ? eq.map(l => l.casa) : casas(eq), bug = eq.filter(l => l.tipos.includes('BUG')).length, drg = eq.filter(l => l.tipos.includes('DRAGON')).length;
+      const chuva = eq.some(l => l.pv === 'rain_dance'), medo = eq.some(l => l.pv === 'intimidate') && drg === 1;
+      return eq.map((l, i) => {
+        const c = CASAS[cs[i]], x = g ? 29 - c.cx : c.cx, y = g ? 25 - c.cy : c.cy, molhado = chuva && l.recebe;
+        return { l, g, x, y, fi: c.fi, hp: l.hp, max: l.hp, cd: l.golpes.map(() => 0), usado: l.golpes.map(() => false), invT: 0, prox: 0, anda: 0, dano: 1 + (molhado ? P.rain_dance.dano : 0) + (l.pv === 'swarm' ? Math.min(P.swarm.teto, P.swarm.dano + P.swarm.porInseto * (bug - (l.tipos.includes('BUG') ? 1 : 0))) : 0),
+          rec: molhado ? -P.rain_dance.recarga : 0, menos: medo ? -P.intimidate.dano : 0, ferro: l.pv === 'iron_defense' ? P.iron_defense.defesa : 0, ef: {}, cava: false, conf: false, curou: false };
+      });
+    });
+    const vivos = g => T.filter(u => u.g === g && u.hp > 0), dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+    const ocup = new Set(T.map(u => u.x + u.y * 64));
+    const mover = (u, x, y) => { ocup.delete(u.x + u.y * 64); u.x = x; u.y = y; ocup.add(x + y * 64); };
+    const livre = (x, y) => VALIDA.has(x + y * 64) && !ocup.has(x + y * 64);
+    const alvoPerto = u => { let m = null, d = 99; for (const v of T) if (v.g !== u.g && v.hp > 0) { const k = dist(u, v) + v.fi * 0.01; if (k < d) { d = k; m = v; } } return m; };
+    let t = 0;
+    const fere = (v, q) => { if (v.hp <= 0) return; const antes = v.hp; v.hp -= q; if (v.hp <= 0) { ocup.delete(v.x + v.y * 64); return; } const meia = v.max * P.recover.gatilhoHp; if (antes > meia && v.hp <= meia && v.l.recebe) curar(v.g); };
+    function curar(g) {
+      for (const u of vivos(g)) if (u.l.pv === 'recover' && !u.curou) {
+        const f = vivos(g).filter(v => v.l.recebe && v.hp < v.max).sort((a, b) => a.hp / a.max - b.hp / b.max)[0];
+        if (f) { f.hp = Math.min(f.max, f.hp + P.recover.cura * f.max); u.curou = true; return; }
+      }
+    }
+    function passiva(u, alvo) {
+      const a = u.l.pv;
+      if (a === 'dig') { u.cava = true; return; }
+      if (a === 'recover') { u.curou = false; return; }
+      if (a === 'charm') { let m = null, d = -1; for (const v of T) if (v.g !== u.g && v.hp > 0 && dist(u, v) + v.fi * 0.01 > d) { d = dist(u, v) + v.fi * 0.01; m = v; }
+        if (m) { const dir = m.g ? 1 : -1; let best = null; for (const c of CASAS) { const x = m.g ? 29 - c.cx : c.cx, y = m.g ? 25 - c.cy : c.cy; if (livre(x, y)) { const k = c.fi * 100 + Math.abs(x - u.x); if (best == null || k < best[0]) best = [k, x, y]; } } if (best && dir) mover(m, best[1], best[2]); fere(m, P.charm.dano * m.max); } return; }
+      if (!alvo || alvo.hp <= 0) alvo = alvoPerto(u);
+      if (!alvo) return;
+      const E = alvo.ef;
+      if (a === 'burn') E.burn = t + P.burn.durMs;
+      else if (a === 'poison') E.poison = t + P.poison.durMs;
+      else if (a === 'freeze') { E.freeze = t + P.freeze.durMs; adia(alvo, P.freeze.durMs); }
+      else if (a === 'paralyze') { if (!(E.par > t)) adia(alvo, P.paralyze.atrasoMs); E.par = t + P.paralyze.durMs; }
+      else if (a === 'leech_seed') { E.leech = t + P.leech_seed.durMs; E.leechDe = u; E.leechTeto = P.leech_seed.curaMax * u.max; }
+      else if (a === 'confusion') alvo.conf = true;
+      else if (a === 'fear') { E.fear = t + P.fear.durMs; adia(alvo, P.fear.durMs); }
+      else if (a === 'rock_smash') E.smash = t + P.rock_smash.durMs;
+      else if (a === 'whirlwind') { const d = alvo.g ? -1 : 1; while (livre(alvo.x, alvo.y + d)) mover(alvo, alvo.x, alvo.y + d); fere(alvo, P.whirlwind.dano * alvo.max); }
+      else if (a === 'assurance') fere(alvo, P.assurance.dano * alvo.max + P.assurance.faltando * (alvo.max - alvo.hp));
+    }
+    const adia = (v, ms) => { for (let i = 0; i < v.cd.length; i++) v.cd[i] = Math.max(v.cd[i], t) + ms; v.invT = Math.max(v.invT, t) + ms; };
+    const bruto = (u, v, pw, fis, tp) => {
+      const def = (fis ? v.l.st.def : v.l.st.spDef) * Math.max(0.5, 1 + v.ferro - (v.ef.smash > t ? -P.rock_smash.defesa : 0));
+      return (((2 * u.l.lv / 5 + 2) * pw * (fis ? u.l.st.atk : u.l.st.spAtk) / Math.max(1, def)) / 50 + 2) * (u.l.tipos.includes(tp) ? 1.5 : 1) * efet(tp, v.l.tipos);
+    };
+    for (const u of T) passiva(u, null);
+    for (; t < 180000; t += 250) {
+      const a = vivos(0), b = vivos(1);
+      if (!a.length || !b.length) break;
+      for (const v of T) if (v.hp > 0) {
+        if (v.ef.burn > t) fere(v, P.burn.porSeg / 4 * v.max);
+        if (v.ef.poison > t) fere(v, P.poison.porSeg / 4 * v.max);
+        if (v.ef.leech > t) { const q = P.leech_seed.porSeg / 4 * v.max, d = v.ef.leechDe; fere(v, q); if (d.hp > 0 && v.ef.leechTeto > 0) { const c = Math.min(q, v.ef.leechTeto, d.max - d.hp); d.hp += c; v.ef.leechTeto -= c; } }
+      }
+      // quem age primeiro alterna, para nenhum lado sair na frente
+      for (const u of (t / 250) % 2 ? [...T].reverse() : T) {
+        if (u.hp <= 0 || u.ef.freeze > t) continue;
+        if (u.ef.fear > t) { if (u.anda <= t) { const d = u.g ? -1 : 1; if (livre(u.x, u.y + d)) mover(u, u.x, u.y + d); u.anda = t + 500; } continue; }
+        const v = alvoPerto(u);
+        if (!v) break;
+        if (dist(u, v) > u.l.alc) {
+          if (u.anda > t) continue;
+          let best = null;
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if ((dx || dy) && livre(u.x + dx, u.y + dy)) { const k = Math.max(Math.abs(u.x + dx - v.x), Math.abs(u.y + dy - v.y)) + (Math.abs(u.x + dx - v.x) + Math.abs(u.y + dy - v.y)) * 0.01; if (!best || k < best[0]) best = [k, u.x + dx, u.y + dy]; }
+          if (best && best[0] < dist(u, v) + 0.2) mover(u, best[1], best[2]);
+          u.anda = t + 500;
+          continue;
+        }
+        if (u.prox > t) continue;
+        let g = -1, md = 0;
+        for (let i = 0; i < u.cd.length; i++) if (u.cd[i] <= t) { const q = u.l.golpes[i], d = bruto(u, v, q.pw, q.fis, q.t); if (d > md) { md = d; g = i; } else if (d === 0) u.usado[i] = true; }
+        let pw = 30, z = false, inv = false;
+        const lento = Math.max(0.5, 1 - u.rec + (u.ef.par > t ? P.paralyze.recarga : 0));
+        if (g >= 0) { pw = u.l.golpes[g].pw; z = !!u.l.golpes[g].z; u.cd[g] = t + u.l.golpes[g].cd * lento; if (!z) u.usado[g] = true; }
+        else if (u.invT <= t) { inv = true; const tp = efet(u.l.tipos[0], v.l.tipos) === 0 && u.l.tipos[1] ? u.l.tipos[1] : u.l.tipos[0]; md = bruto(u, v, 30, true, tp); u.invT = t + u.l.inv * lento; }
+        else continue;
+        u.prox = t + u.l.passo;
+        if (!(u.ef.par > t && rnd() < P.paralyze.falha)) {
+          if (u.conf && !z && !inv && pw <= 600) {
+            u.conf = false;
+            let w = null, d = 99;
+            for (const x of T) if (x.g === u.g && x !== u && x.hp > 0 && dist(u, x) < d) { d = dist(u, x); w = x; }
+            w = w || u;
+            const q = u.l.golpes[g];
+            if (w.cava && pw === 600) w.cava = false; else fere(w, bruto(u, w, q.pw, q.fis, q.t) * 0.925 * u.dano);
+          } else if (v.cava && pw === 600 && !z) v.cava = false;
+          else {
+            const q = Math.min(v.hp, md * (0.85 + 0.15 * rnd()) * Math.max(0.5, u.dano - v.menos + (v.ef.freeze > t && !z ? P.freeze.danoRecebido : 0)));
+            fere(v, q);
+            if (v.l.pv === 'rocky_helmet') fere(u, P.rocky_helmet.devolve * q);
+          }
+        }
+        if (g >= 0 && u.usado.every((x, i) => x || u.l.golpes[i].z)) { u.usado.fill(false); if (u.hp > 0 && !['rain_dance', 'swarm', 'intimidate', 'iron_defense', 'rocky_helmet'].includes(u.l.pv)) passiva(u, v); }
+      }
+    }
+    const vida = g => T.filter(u => u.g === g).reduce((x, u) => x + Math.max(0, u.hp) / u.max, 0) / 5;
+    return vida(0) - vida(1);
+  }
+
+  // ---- Os exemplares de referência: o forte (IV 24, qualidade 1,7, potência até P4) e o comum (IV 20, qualidade 1,5, até P4: o do meio da Copa D2K)
+  function exemplar(sp, r, nivel, forte) {
+    const pot = Math.max(r.potMin, Math.min(4, r.potMax)), iv = Object.fromEntries(K.map(k => [k, Math.max(forte ? 24 : 20, r.ivMin?.[k] || 0)]));
+    return { sp: +sp, lv: nivel, pot, q: Math.max(forte ? 1.7 : 1.5, r.qualidadeMin || 0), ivs: iv, shiny: r.shiny === 'so', z: '', aoe: false, temRef: false, nota: 10 };
+  }
+  const peso = l => l.forca * (l.pv ? 1.12 : 1);
+  function especiesBoas(r, nivel, forte) {
+    const L = [], vistos = new Set();
+    for (const sp of Object.keys(D.especies)) { const p = exemplar(sp, r, nivel, forte); if (!D.especies[sp].e && !recusa(p, r)) L.push(lutador(p, r)); }
+    L.sort((a, b) => peso(b) - peso(a));
+    return L.filter(l => { const k = D.flags[l.p.sp][3]; if (vistos.has(k)) return false; vistos.add(k); return true; });
+  }
+  // As equipes adversárias: sorteadas entre as espécies mais fortes que as regras aceitam. A semente separa as da busca
+  // das da medida final, para a equipe não ser escolhida e avaliada contra as mesmas.
+  function adversarios(r, nivel, forte, semente, quantas) {
+    const bons = especiesBoas(r, nivel, forte).slice(0, 36);
+    let s = semente;
+    const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296), out = [];
+    for (let k = 0; k < quantas && bons.length; k++) {
+      const eq = [], pool = [...bons];
+      while (eq.length < 5 && pool.length) eq.push(pool.splice(Math.floor(rnd() ** 1.6 * pool.length), 1)[0]);
+      while (eq.length < 5 && r.repetirEspecie) eq.push(bons[eq.length % bons.length]);
+      out.push(ordenar(eq));
+    }
+    return out;
+  }
+  // Os times DE VERDADE dos torneios baixados que cabem nestas regras. O replay traz a espécie, o HP e a casa; a qualidade sai do
+  // HP (como se fosse P4 com IV 22), e é a força certa para comparar.
+  function reais(r) {
+    const out = [];
+    for (const t of D.reais || []) {
+      if ((t.regras.nivelPkTeto ?? null) !== (r.nivelPkTeto ?? null)) continue;
+      for (const x of t.times) {
+        if (x.pks.length !== 5) continue;
+        const L = x.pks.map(a => {
+          const e = D.especies[a.sp], f = D.flags[a.sp];
+          if (!e || !f) return null;
+          const nivel = nivelPvp(a.nv), q = Math.pow(Math.max(0.2, a.hp / 18 / ((e.b[0] + 44) * nivel / 100) / POT[4] / (a.sh ? 3 : 1) / (f[1] ? 4 : 1)), 1 / EXPO.hp);
+          const p = { sp: a.sp, lv: a.nv, pot: 4, q, ivs: Object.fromEntries(K.map(k => [k, 22])), shiny: !!a.sh, z: '', aoe: false, temRef: false, nota: 10 };
+          if (recusa({ ...p, pot: Math.min(4, r.potMax), q: 1.8, ivs: Object.fromEntries(K.map(k => [k, 32])) }, r)) return null;
+          return { ...lutador(p, { ...r, nivelPkTeto: null }), hp: a.hp, alc: a.alc, casa: a.cs };
+        });
+        if (L.every(Boolean) && (r.repetirEspecie || new Set(L.map(l => D.flags[l.p.sp][3])).size === 5)) out.push({ eq: L, v: x.v, d: x.d, nick: x.nick, torneio: t.nome });
+      }
+    }
+    return out;
+  }
+  // Os de busca e os da medida final são times diferentes. Forte = ganhou 4 ou mais lutas
+  function campo(r, nivel) {
+    const R = reais(r), F = R.filter(x => x.v >= 4), N = R.filter(x => x.v < 4);
+    if (F.length < 12 || N.length < 24) return { real: false, busca: [...adversarios(r, nivel, true, 7, 8), ...adversarios(r, nivel, false, 91, 8)], fortes: adversarios(r, nivel, true, 4001, 12), comuns: adversarios(r, nivel, false, 5003, 12) };
+    const parte = (L, k, n) => L.filter((_, i) => i % 2 === k).slice(0, n).map(x => x.eq);
+    return { real: true, total: R.length, busca: [...parte(F, 0, 10), ...parte(N, 0, 10)], fortes: parte(F, 1, 20), comuns: parte(N, 1, 24) };
+  }
+  // O que ganhou de verdade: vitórias de cada espécie e pelo número de passivas no time
+  function aprendido(r) {
+    const R = reais(r), E = {}, P = {};
+    if (R.length < 20) return '';
+    for (const x of R) {
+      const n = x.eq.filter(l => l.pv).length, k = n === 0 ? 'nenhuma' : n <= 2 ? '1 ou 2' : '3 a 5', q = (P[k] ??= { t: 0, v: 0, d: 0 });
+      q.t++; q.v += x.v; q.d += x.d;
+      for (const sp of new Set(x.eq.map(l => l.p.sp))) { const e = (E[sp] ??= { sp, t: 0, v: 0, d: 0 }); e.t++; e.v += x.v; e.d += x.d; }
+    }
+    const pc = x => Math.round(x.v / Math.max(1, x.v + x.d) * 100), L = Object.values(E).filter(e => e.t >= 8).sort((a, b) => (b.v + 10) / (b.v + b.d + 20) - (a.v + 10) / (a.v + a.d + 20));
+    return `<details class="regras" style="margin-top:12px"><summary style="cursor:pointer">📊 O que ganhou de verdade (${num(R.length)} times reais)</summary><p>${['nenhuma', '1 ou 2', '3 a 5'].filter(k => P[k]).map(k => `Times com <b>${k}</b> ${k === 'nenhuma' ? 'passiva' : 'passivas'}: <b>${pc(P[k])}%</b> <span class="mut">(${num(P[k].t)} times)</span>`).join('<br>')}</p>
+      <table><thead><tr><th>Pokémon</th><th>Passiva</th><th class="r">Times</th><th class="r">Lutas</th><th class="r">Vitórias</th></tr></thead><tbody>${L.slice(0, 15).map(e => `<tr><td><b>${esc(D.especies[e.sp].n)}</b></td><td>${esc(pvTxt(D.flags[e.sp][4])) || '<span class="mut">sem passiva</span>'}</td><td class="r">${num(e.t)}</td><td class="r">${num(e.v + e.d)}</td><td class="r">${pc(e)}%</td></tr>`).join('')}</tbody></table><p class="mut">Só espécies em 8 times ou mais. A porcentagem é do time inteiro: quem ganha muito pode ter sido carregado pelos outros quatro.</p></details>`;
+  }
+  // Sem chance nenhuma contra as fortes, a vantagem (a vida que sobra) ainda diz qual equipe é melhor
+  const medir = (eq, u) => { const f = nota(eq, u.fortes, 6), m = nota(eq, u.comuns, 6); return { f: f.v, c: m.v, s: (f.s + m.s) / 2 }; };
+  // Várias lutas contra cada um, metade de cada lado do tabuleiro: o sorteio de uma luta só engana
+  function nota(eq, adv, vezes = 2) { let v = 0, m = 0; adv.forEach((a, i) => { for (let k = 0; k < vezes; k++) { const x = k % 2 ? -lutar(a, eq, i * 20 + k + 1) : lutar(eq, a, i * 20 + k + 1); v += x > 0 ? 1 : 0; m += x; } }); const n = adv.length * vezes; return { v: v / n, s: v / n + 0.25 * m / n }; }
+  const semRepetir = (eq, l, r) => r.repetirEspecie || !eq.some(x => D.flags[x.p.sp][3] === D.flags[l.p.sp][3]);
+  const pausa = () => new Promise(f => setTimeout(f));
+
+  async function recomendar() {
+    const eu = ++rodada, c = D.contas[conta], r = regras;
+    if (!c?.lista) return;
+    travar(true);
+    try {
+      const cabem = c.lista.filter(p => !recusa(p, r));
+      const ref = [...cabem].sort((a, b) => b.lv - a.lv).slice(0, 5), nivel = r.nivelPkTeto ?? (ref.length ? Math.round(ref.reduce((s, p) => s + p.lv, 0) / ref.length) : 1000);
+      const meus = cabem.map(p => lutador(p, r)).sort((a, b) => b.forca - a.forca), podem = modo === 'meus' ? meus : especiesBoas(r, nivel, true);
+      if (!podem.length) { ultimo = null; $('saida').innerHTML = `<h2>Nenhum pokémon ${modo === 'meus' ? `da ${esc(D.nomes[conta])} ` : ''}cabe nestas regras</h2>${motivos(c.lista, r)}`; return; }
+      const cp = campo(r, nivel), busca = cp.busca;
+      // Os candidatos: os mais fortes e os 3 melhores de cada passiva
+      const cand = new Set(podem.slice(0, 26)), porPv = {};
+      for (const l of podem) if (l.pv && (porPv[l.pv] = (porPv[l.pv] || 0) + 1) <= 3) cand.add(l);
+      let eq = [];
+      for (const l of podem) if (eq.length < 5 && semRepetir(eq, l, r)) eq.push(l);
+      let melhor = nota(ordenar(eq), busca, 1), feito = 0;
+      const voltas = 3, total = cand.size * voltas;
+      for (let volta = 0; volta < voltas; volta++) {
+        let mudou = false;
+        for (const l of cand) {
+          if (eu !== rodada) return;
+          feito++;
+          if (!eq.includes(l)) {
+            let best = null;
+            for (let i = 0; i < eq.length; i++) {
+              const resto = eq.filter((_, k) => k !== i);
+              if (!semRepetir(resto, l, r)) continue;
+              const n = nota(ordenar([...resto, l]), busca, 1);
+              if (n.s > melhor.s + 1e-6 && (!best || n.s > best[0].s)) best = [n, [...resto, l]];
+            }
+            if (best) { [melhor, eq] = best; mudou = true; }
+          }
+          $('saida').innerHTML = `<p class="mut">Testando equipes… ${Math.round(feito / total * 100)}%</p><div class="barra"><b style="width:${feito / total * 100}%"></b></div>`;
+          await pausa();
+        }
+        if (!mudou) break;
+      }
+      const u = { modo, eq: ordenar(eq), real: cp.real, totalReal: cp.total, fortes: cp.fortes, comuns: cp.comuns, podem: podem.length, r, meus, compras: null, precos: null };
+      u.melhor = medir(u.eq, u);
+      ultimo = u;
+      mostrar();
+      if (modo === 'meus') await compras(eu);
+      else { u.precos = await api.eqPrecos(u.eq.map(l => l.p.sp)).catch(() => ({})); if (eu === rodada) mostrar(); }
+    } finally { if (eu === rodada) travar(false); }
+  }
+  const travar = v => { $('montar').disabled = $('ideal').disabled = v; };
+
+  // Os anúncios que o Radar viu nas últimas 3 horas: quanto cada um melhora a equipe no lugar do pior
+  async function compras(eu) {
+    const u = ultimo, r = u.r;
+    const L = D.anuncios.filter(a => a.moeda === moeda && a.preco <= orcamento && a.ivs && !recusa(a, r)).map(a => lutador(a, r)).sort((a, b) => peso(b) - peso(a));
+    const porEsp = {}, testar = L.filter(l => (porEsp[l.p.sp] = (porEsp[l.p.sp] || 0) + 1) <= 2).slice(0, 24), tudo = [...u.fortes, ...u.comuns], base = nota(u.eq, tudo, 1), out = [];
+    u.vistos = L.length;
+    for (const l of testar) {
+      if (eu !== rodada || u !== ultimo) return;
+      let best = null;
+      for (const i of u.eq.length < 5 ? [-1, ...u.eq.keys()] : [...u.eq.keys()]) {
+        const resto = u.eq.filter((_, k) => k !== i);
+        if (!semRepetir(resto, l, r)) continue;
+        const n = nota(ordenar([...resto, l]), tudo, 1);
+        if (!best || n.s > best.n.s) best = { n, sai: i < 0 ? null : u.eq[i] };
+      }
+      if (best && best.n.s > base.s) { best.n = medir(ordenar([...u.eq.filter(x => x !== best.sai), l]), u); if (best.n.s > u.melhor.s + 0.01) out.push({ l, ...best }); }
+      await pausa();
+    }
+    u.compras = out.sort((a, b) => b.n.s - a.n.s).slice(0, 6);
+    if (eu === rodada) mostrar();
+  }
+
+  const pvTxt = id => (D.passivas[id] ? `${D.passivas[id].icone} ${D.passivas[id].nome}` : '');
+  const nomePk = l => esc(D.especies[l.p.sp].n);
+  const ivTxt = p => K.map(k => p.ivs[k]).join('/');
+  function motivos(lista, r) {
+    const c = {};
+    for (const p of lista) { const m = recusa(p, r); if (m) c[m] = (c[m] || 0) + 1; }
+    return Object.keys(c).length ? `<p class="mut">Fora pelas regras: ${Object.entries(c).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${n} (${esc(m)})`).join(', ')}.</p>` : '';
+  }
+  function mostrar() {
+    const u = ultimo, cs = casas(u.eq), tab = [];
+    for (let cy = 13; cy <= 17; cy++) for (let cx = 11; cx <= 18; cx++) {
+      const k = CASAS.findIndex(c => c.cx === cx && c.cy === cy), i = k < 0 ? -1 : cs.indexOf(k);
+      tab.push(`<i class="${k < 0 ? '' : i >= 0 ? 'c p' : 'c'}">${i >= 0 ? i + 1 : ''}</i>`);
+    }
+    const meu = l => u.meus.find(x => D.flags[x.p.sp][3] === D.flags[l.p.sp][3]);
+    const anuncio = l => D.anuncios.filter(a => a.sp === l.p.sp && !recusa(a, u.r)).sort((a, b) => (b.moeda === 'orb') - (a.moeda === 'orb') || a.preco - b.preco)[0];
+    const obter = l => {
+      const m = meu(l), a = anuncio(l), pr = u.precos?.[l.p.sp], o = [];
+      o.push(m ? `<span class="bom">✔ Você tem: P${m.p.pot}, qualidade ${num(m.p.q, 2)}, IV ${ivTxt(m.p)} (força ${Math.round(m.forca / l.forca * 100)}% da ideal)</span>` : '<span class="ruim">Você não tem</span>');
+      if (pr) o.push(`vendido por <span class="gema">${num(pr.med)} gemas</span> em média (P3 e P4, ${pr.n} ${pr.n === 1 ? 'venda' : 'vendas'} em 14 dias)`);
+      else if (u.precos) o.push('sem vendas de P3 ou P4 em 14 dias');
+      if (a) o.push(`à venda por <span class="gema">${num(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'}</span> (P${a.pot}, qualidade ${num(a.q, 2)}) <button data-ab="${a.id}" style="height:22px">Abrir no jogo</button>`);
+      return o.join('<br>');
+    };
+    const linhas = u.modo === 'ideal' ? u.eq.map((l, i) => `<div class="pk"><b>${i + 1}</b><div><span class="n">${nomePk(l)}</span> ${l.tipos.map(chip).join('')} <span class="mut">${l.alc > 1 ? `alcance ${l.alc}` : 'corpo a corpo'}</span><br><span class="mut">${obter(l)}</span></div><div>${esc(pvTxt(l.pv)) || '<span class="mut">sem passiva</span>'}</div></div>`).join('') : u.eq.map((l, i) => `<div class="pk"><b>${i + 1}</b><div><span class="n">${nomePk(l)}</span> ${l.tipos.map(chip).join('')}<br>
+      <span class="mut">Nv ${num(l.p.lv)} · P${l.p.pot} · qualidade ${num(l.p.q, 2)} · IV ${ivTxt(l.p)} · ${l.alc > 1 ? `alcance ${l.alc}` : 'corpo a corpo'}</span></div><div>${esc(pvTxt(l.pv)) || '<span class="mut">sem passiva</span>'}</div></div>`).join('');
+    const comp = u.compras == null ? '<p class="mut">Testando os anúncios do Radar…</p>' : !u.compras.length ? `<p class="mut">${u.vistos ? `O Radar viu ${num(u.vistos)} anúncios que cabem nas regras e no orçamento, e nenhum melhora a equipe.` : 'O Radar não viu nenhum anúncio que caiba nas regras e no orçamento nas últimas 3 horas.'}</p>`
+      : `<table><thead><tr><th>Comprar</th><th>No lugar de</th><th class="r">Preço</th><th class="r">Comuns</th><th class="r">Fortes</th><th></th></tr></thead><tbody>${u.compras.map(x => `<tr><td><b>${nomePk(x.l)}</b> <span class="mut">Nv ${num(x.l.p.lv)} P${x.l.p.pot} IV ${ivTxt(x.l.p)} · ${esc(pvTxt(x.l.pv)) || 'sem passiva'}</span></td><td>${x.sai ? nomePk(x.sai) : 'vaga'}</td>
+        <td class="r gema">${num(x.l.p.preco)}</td><td class="r bom">${Math.round(x.n.c * 100)}%</td><td class="r bom">${Math.round(x.n.f * 100)}%</td><td><button data-ab="${x.l.p.id}">Abrir no jogo</button></td></tr>`).join('')}</tbody></table>`;
+    $('saida').innerHTML = `<h2>${u.modo === 'meus' ? `Melhor equipe com os pokémon da ${esc(D.nomes[conta])}` : 'A melhor equipe possível nestas regras'}</h2>
+      <p>Vence <b class="${u.melhor.c >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.c * 100)}%</b> contra ${u.real ? 'times reais comuns' : 'equipes comuns'} e <b class="${u.melhor.f >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.f * 100)}%</b> contra ${u.real ? 'times reais fortes' : 'equipes fortes'}, nas lutas simuladas. <span class="mut">${u.modo === 'meus' ? `${u.podem} pokémon seus cabem nas regras.` : `Escolhida entre ${u.podem} espécies, todas com um exemplar bom: P${u.eq[0].p.pot}, qualidade ${num(u.eq[0].p.q, 2)} e IV ${u.eq[0].p.ivs.hp} em cada stat.`}</span></p>
+      <div class="res"><div>${linhas}${u.eq.length < 5 ? `<p class="ruim">Faltam ${5 - u.eq.length} pokémon que caibam nas regras.</p>` : ''}</div><div><div class="tab">${tab.join('')}</div><p class="mut">Em cima é a frente. Monte igual no jogo em Editar tabuleiro.</p></div></div>
+      ${u.modo === 'ideal' ? '' : `<h2>O que comprar para melhorar</h2><div class="regras" style="margin-bottom:8px">Até <input type="number" id="orc" value="${orcamento}" min="1"> <select id="moe"><option value="orb"${moeda === 'orb' ? ' selected' : ''}>gemas</option><option value="gold"${moeda === 'gold' ? ' selected' : ''}>coins</option></select> <button id="recomp">Procurar</button> <span class="mut">nos anúncios que o Radar viu nas últimas 3 horas</span></div>${comp}`}
+      ${motivos(D.contas[conta].lista, u.r)}
+      <div class="nota"><b>É uma estimativa.</b> ${u.real ? `Os adversários são times de verdade: ${num(u.totalReal)} que jogaram torneios com regras parecidas. Forte é quem ganhou 4 lutas ou mais.` : 'Ainda não há times reais suficientes para estas regras, então os adversários são inventados com as espécies mais fortes permitidas. Confie menos neste número.'} A luta simulada acertou 82% dos vencedores em 340 lutas reais da Copa D2K. Use o número para comparar equipes e teste a escolhida no Treinamento.</div>${aprendido(u.r)}`;
+    if (u.modo === 'meus') $('recomp').onclick = async () => { orcamento = Math.max(1, Number($('orc').value) || 1); moeda = $('moe').value; u.compras = null; mostrar(); await compras(rodada); };
+    for (const b of document.querySelectorAll('[data-ab]')) b.onclick = () => api.pkAbrirAnuncio(Number(b.dataset.ab));
+  }
+
+  // ---- As regras na tela
+  const TRES = { shiny: 'Shiny', lendario: 'Lendário', outland: 'Outland', mega: 'Mega' }, DUAS = { zmove: 'Z-Move', tmAoe: 'TM AoE', refino: 'Refino' };
+  function desenharRegras() {
+    const r = regras, c = [];
+    for (const [k, n] of Object.entries({ ...TRES, ...DUAS })) if (r[k] !== 'livre') c.push(r[k] === 'so' ? `Só ${n}` : `Sem ${n}`);
+    if (r.potMin > 1 || r.potMax < 5) c.push(`P${r.potMin} a P${r.potMax}`);
+    if (r.nivelPkTeto != null) c.push(`Nível máx. ${r.nivelPkTeto}`);
+    if (r.nivelPkMin > 1) c.push(`Nível mín. ${r.nivelPkMin}`);
+    if (r.bstMax != null) c.push(`BST até ${r.bstMax}`);
+    if (r.notaMin > 0) c.push(`Nota mín. ${num(r.notaMin, 1)}`);
+    if (r.qualidadeMin > 0.8 + 1e-9) c.push(`Qualidade mín. ${num(r.qualidadeMin, 2)}`);
+    if (K.some(k => (r.ivMin?.[k] || 1) > 1)) c.push('IV mínimo');
+    if (!r.repetirEspecie) c.push('1 por espécie');
+    for (const t of r.tipos) c.push(TIPOS[t]?.[0] ?? t);
+    $('resumo').innerHTML = `<b>Regras:</b> ${c.length ? c.map(x => `<span class="chip">${esc(x)}</span>`).join('') : 'livres'}`;
+    const sel = (k, n, ops) => `<label>${n} <select data-r="${k}">${ops.map(([v, x]) => `<option value="${v}"${r[k] === v ? ' selected' : ''}>${x}</option>`).join('')}</select></label>`;
+    $('editor').innerHTML = Object.entries(TRES).map(([k, n]) => sel(k, n, [['livre', 'livre'], ['nao', 'sem'], ['so', 'só']])).join('') + Object.entries(DUAS).map(([k, n]) => sel(k, n, [['livre', 'livre'], ['nao', 'sem']])).join('')
+      + `<label>Potência <input type="number" data-n="potMin" min="1" max="5" value="${r.potMin}"> a <input type="number" data-n="potMax" min="1" max="5" value="${r.potMax}"></label>
+      <label>Nível máx. <input type="number" data-n="nivelPkTeto" min="1" value="${r.nivelPkTeto ?? ''}" placeholder="sem"></label><label>Nível mín. <input type="number" data-n="nivelPkMin" min="1" value="${r.nivelPkMin}"></label>
+      <label>Nota mín. <input type="number" data-n="notaMin" min="0" step="0.1" value="${r.notaMin}"></label>
+      <label><input type="checkbox" data-c="bst"${r.bstMax != null ? ' checked' : ''}> BST até 500</label><label><input type="checkbox" data-c="rep"${r.repetirEspecie ? '' : ' checked'}> 1 por espécie</label>`;
+    $('tipos').innerHTML = `<span class="mut">Tipos aceitos (nenhum marcado = todos):</span>` + Object.keys(TIPOS).map(t => `<label data-t="${t}"><span class="tipo${r.tipos.includes(t) ? '' : ' off'}" style="background:${TIPOS[t][1]}">${TIPOS[t][0]}</span></label>`).join('');
+  }
+  function mudou(novo) { rodada++; travar(false); regras = { ...regras, ...novo }; escolhido = ''; $('torneio').value = ''; desenharRegras(); limpar(); }
+  $('editor').onchange = e => {
+    const d = e.target.dataset, v = e.target.value;
+    if (d.r) mudou({ [d.r]: v });
+    else if (d.c === 'bst') mudou({ bstMax: e.target.checked ? 500 : null });
+    else if (d.c === 'rep') mudou({ repetirEspecie: !e.target.checked });
+    else if (d.n) mudou({ [d.n]: d.n === 'nivelPkTeto' && v === '' ? null : Math.max(d.n === 'notaMin' ? 0 : 1, Math.min(d.n.startsWith('pot') ? 5 : 9999, Number(v) || 0)) });
+  };
+  $('tipos').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) mudou({ tipos: regras.tipos.includes(t) ? regras.tipos.filter(x => x !== t) : [...regras.tipos, t] }); };
+  function limpar() {
+    ultimo = null;
+    const c = D?.contas[conta];
+    $('saida').innerHTML = !c?.lista ? `<p class="mut">${esc(c?.erro || 'A conta ainda não entrou no jogo.')}</p>`
+      : `<p>${c.lista.filter(p => !recusa(p, regras)).length} de ${c.lista.length} pokémon da ${esc(D.nomes[conta])} cabem nas regras. <b>Com os meus</b> monta com eles; <b>A melhor possível</b> escolhe entre todas as espécies permitidas e diz o que falta.</p>`;
+  }
+  function escolher(id) {
+    rodada++; travar(false);
+    const t = D.contas[conta]?.torneios?.find(x => x.id === id);
+    escolhido = t ? id : '';
+    regras = t ? { ...PADRAO, ...t.regras } : { ...PADRAO };
+    desenharRegras(); limpar();
+  }
+  function desenharTopo() {
+    $('contas').innerHTML = D.nomes.map((n, i) => `<button data-i="${i}" class="${i === conta ? 'on' : ''}">${esc(n)}</button>`).join(' ');
+    const ts = D.contas[conta]?.torneios || [];
+    $('torneio').innerHTML = `<option value="">Regras à mão</option>` + ts.map(t => `<option value="${esc(t.id)}">${t.inscrito ? '✔ ' : ''}${esc(t.nome)} · ${new Date(t.lutasEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</option>`).join('');
+    if (!ts.some(t => t.id === escolhido)) escolhido = '';
+    $('torneio').value = escolhido;
+  }
+  function desenharEstudo() {
+    $('et-lista').innerHTML = (D?.passados || []).length ? `<table><tbody>${D.passados.map(t => `<tr><td><b>${esc(t.nome)}</b><br><span class="mut">${new Date(t.lutasEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${num(t.inscritos)} inscritos</span></td><td>${t.guardadas ? `${num(t.guardadas)} lutas guardadas` : ''}</td><td class="r"><button data-et="${esc(t.id)}"${ET ? ' disabled' : ''}>${t.replays ? 'Baixar as lutas' : 'Baixar os times do pódio'}</button></td></tr>`).join('')}</tbody></table>` : '<p class="mut">Nenhum torneio terminado na lista do jogo.</p>';
+  }
+  let ET = null;
+  api.onEt(s => {
+    ET = s && !s.acabou ? s : null;
+    $('et-andamento').innerHTML = !s ? '' : `<p>${esc(s.txt)}${s.total ? ` · ${num(s.feito)} de ${num(s.total)}` : ''} ${ET ? '<button id="et-parar">Parar</button>' : ''}</p>${s.total ? `<div class="barra"><b style="width:${s.feito / s.total * 100}%"></b></div>` : ''}`;
+    if ($('et-parar')) $('et-parar').onclick = () => api.etParar();
+    if (!ET && s && D) { const t = (D.passados || []).find(x => x.id === s.id); if (t) t.guardadas = s.feito; }
+    desenharEstudo();
+  });
+  $('et-lista').onclick = e => { const id = e.target.dataset.et; if (id && !ET) api.etBaixar(id); };
+  $('contas').onclick = e => { const i = e.target.dataset.i; if (i == null) return; rodada++; conta = Number(i); desenharTopo(); escolher(escolhido || D.contas[conta]?.torneios?.[0]?.id || ''); $('torneio').value = escolhido; };
+  $('torneio').onchange = e => escolher(e.target.value);
+  const ir = m => { modo = m; recomendar().catch(e => { $('saida').innerHTML = `<p class="ruim">Deu erro: ${esc(e.message)}</p>`; travar(false); }); };
+  $('montar').onclick = () => ir('meus');
+  $('ideal').onclick = () => ir('ideal');
+  async function carregar() {
+    rodada++; $('atualizar').disabled = true; travar(true);
+    try {
+      const d = await api.eqDados();
+      const primeira = !D;
+      D = d; efCache.clear();
+      if (!D.matriz) { $('saida').innerHTML = `<p class="mut">${esc(D.erro || D.contas[0]?.erro || 'Nenhuma conta no jogo.')}</p>`; return; }
+      desenharTopo();
+      desenharEstudo();
+      escolher(escolhido || (primeira ? D.contas[conta]?.torneios?.[0]?.id : '') || '');
+      $('torneio').value = escolhido;
+      travar(false);
+    } catch (e) { $('saida').innerHTML = `<p class="ruim">Não consegui ler: ${esc(e.message)}</p>`; } finally { $('atualizar').disabled = false; }
+  }
+  $('atualizar').onclick = carregar;
+  desenharRegras();
+  carregar();
+</script>
+</body>
+</html>

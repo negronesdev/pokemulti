@@ -38,6 +38,7 @@
   .vd.justo { background:#55505e; } .vd.caro { background:#9c2f3a; } .vd.poucas { background:#3d3848; }
   .neg { color:#7ee787; } .pos { color:#ff9b95; }
   .gema { color:var(--gema); } .coin { color:var(--coin); }
+  .pvp { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:5px; background:#1e2f3d; border:1px solid #2f5470; color:#bfe3ff; font-size:11px; font-weight:600; vertical-align:1px; }
   .sub { color:var(--mut); font-size:11px; }
   .vazio { color:var(--mut); padding:30px 10px; text-align:center; line-height:1.7; }
   .cautela { color:#ffcf7a; font-size:11px; margin-left:4px; }
@@ -50,6 +51,11 @@
   <select id="alertaMin" title="O veredito mínimo para avisar">
     <option value="bom">BOM ou melhor</option><option value="otimo">ÓTIMO ou melhor</option><option value="excepcional">só EXCEPCIONAL</option>
   </select>
+  <label class="liga" title="Favorita sozinho, no Mercado do jogo, o anúncio com esse veredito ou melhor: depois é só abrir a aba Favoritos do Mercado e decidir o que comprar. O jogo guarda até 60 favoritos por conta."><input type="checkbox" id="favAuto"> ⭐ Favoritar</label>
+  <select id="favMin" title="O veredito mínimo para favoritar">
+    <option value="otimo">ÓTIMO ou melhor</option><option value="excepcional">só EXCEPCIONAL</option>
+  </select>
+  <span class="mut">na</span> <select id="favConta" title="A conta que guarda os favoritos"></select>
   <label class="liga" title="Pela Conta 1, pergunta os 48 anúncios mais recentes do Mercado (2 pedidos) a cada tantos minutos"><input type="checkbox" id="varrer"> Procurar anúncios novos a cada</label>
   <input type="number" id="varrerMin" min="2" max="30"> <span class="mut">min</span>
   <button id="agora" title="Procura os anúncios novos agora, pela Conta 1">Procurar agora</button>
@@ -62,9 +68,11 @@
   <input type="search" id="busca" placeholder="Espécie ou vendedor">
   <label class="liga"><input type="checkbox" id="soShiny"> Só shiny</label>
   <label class="liga" title="Esconde os pokémon de Outland da lista, dos avisos e das etiquetas no Mercado do jogo"><input type="checkbox" id="semOutland"> Sem Outland</label>
+  <label class="liga" title="Só as espécies com passiva de PvP (BST até 500, ou que evoluem para uma), na lista e nos avisos"><input type="checkbox" id="soPassiva"> Só com passiva de PvP</label>
   <span class="mut">Até</span> <input type="number" id="teto" min="0" placeholder="preço">
   <span class="mut" title="Quantas vendas parecidas, no mínimo, para o valor não ser 'aproximado' (abaixo disso o veredito vai no máximo até BOM)">Vendas mín.</span> <input type="number" id="minVendas" min="2" max="20">
   <span class="sp"></span>
+  <button id="passivas" title="Os preços das espécies com passiva de PvP: antes e depois do anúncio, por passiva e por espécie">🛡 Preços das passivas</button>
   <button id="limpar" title="Esvazia a lista (as avaliações voltam quando os anúncios passarem de novo)">Limpar lista</button>
 </div>
 <main>
@@ -137,13 +145,19 @@
       });
   }
 
+  // 🛡 A passiva de PvP da espécie (ou da evolução final dela), pelo shared/pvp-passivas.mjs do jogo
+  function seloPassiva(a) {
+    const l = (a.pv || []).map(id => S.passivas?.[id]).filter(Boolean);
+    if (!l.length) return '';
+    return ` <span class="pvp" title="Passiva de PvP${l.length > 1 ? ' (depende da evolução)' : ''}: ${esc(l.map(p => p.nome).join(' ou '))}">${l.map(p => esc(p.icone)).join('')} ${esc(l.map(p => p.nome).join(' / '))}</span>`;
+  }
   function linha(a) {
     const m = `<span class="${a.moeda === 'orb' ? 'gema' : 'coin'}">`;
     const vs = a.vs == null ? '—' : `<span class="${a.vs < 0 ? 'neg' : a.vs > 0 ? 'pos' : ''}">${a.vs > 0 ? '+' : ''}${a.vs}%</span>`;
     const cautela = (a.motivos || []).length ? `<span class="cautela" title="Rebaixado por cautela (clique para ver)">⚠${a.motivos.length}</span>` : '';
     return `<tr class="lin" data-id="${a.id}">
       <td class="l"><span class="vd ${a.v}">${esc(S.rotulos[a.v] || a.v)}</span>${cautela}</td>
-      <td class="l">${a.shiny ? '✨ ' : ''}<b>${esc(a.nome || 'pokémon')}</b>${a.tm ? ' <span class="sub">' + (a.z ? 'Z' : '') + (a.aoe ? (a.z ? '+' : '') + 'AoE' : '') + '</span>' : ''}
+      <td class="l">${a.fav ? '<span title="Favoritado pelo Radar no Mercado do jogo">⭐</span> ' : ''}${a.shiny ? '✨ ' : ''}<b>${esc(a.nome || 'pokémon')}</b>${a.tm ? ' <span class="sub">' + (a.z ? 'Z' : '') + (a.aoe ? (a.z ? '+' : '') + 'AoE' : '') + '</span>' : ''}${seloPassiva(a)}
         <div class="sub">Nv ${fmt(a.nivel)} · P${a.potencia} · Q ${dec(a.qualidade, 2)} · IV ${a.ivTotal ?? '—'}${a.iu != null ? ' · útil ' + a.iu + '%' : ''} · de ${esc(a.vendedor || '?')}</div></td>
       <td>${dec(a.nota, 2)}${a.rar != null ? `<div class="sub">top ${a.rar}%</div>` : ''}</td>
       <td>${fmt(a.f)}</td>
@@ -207,11 +221,19 @@
       $('varrerMin').value = s.opcoes.varrerMin;
       $('minVendas').value = s.opcoes.minVendas;
       $('semOutland').checked = s.opcoes.semOutland;
+      $('soPassiva').checked = s.opcoes.soPassiva;
+      $('favAuto').checked = s.opcoes.favAuto;
+      $('favMin').value = s.opcoes.favMin;
+      $('favConta').innerHTML = (s.nomes || []).map((n, i) => `<option value="${i}">${esc(n || 'Conta ' + (i + 1))}</option>`).join('');
+      $('favConta').value = String(s.opcoes.favConta);
     }
     status();
     desenhar();
   });
-  for (const id of ['etiquetas', 'alertas', 'varrer', 'semOutland']) $(id).onchange = () => api.rdOpcoes({ [id]: $(id).checked });
+  for (const id of ['etiquetas', 'alertas', 'varrer', 'semOutland', 'soPassiva', 'favAuto']) $(id).onchange = () => api.rdOpcoes({ [id]: $(id).checked });
+  $('favMin').onchange = () => api.rdOpcoes({ favMin: $('favMin').value });
+  $('favConta').onchange = () => api.rdOpcoes({ favConta: Number($('favConta').value) });
+  $('passivas').onclick = () => api.pvAbrir();
   $('alertaMin').onchange = () => api.rdOpcoes({ alertaMin: $('alertaMin').value });
   $('varrerMin').onchange = () => api.rdOpcoes({ varrerMin: Number($('varrerMin').value) });
   $('minVendas').onchange = () => api.rdOpcoes({ minVendas: Number($('minVendas').value) });

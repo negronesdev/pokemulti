@@ -1,6 +1,14 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.4.0', data: '03/12/2026', itens: [
+    ['🗼 Painel da Torre', 'Os chefes da Torre Eterna, até onde cada conta aguenta, o ganho esperado e um aviso antes das 18h. Durante a subida, o app não troca a conta de hunt.'],
+    ['⚔ Equipes de torneio', 'Lê as regras do torneio e recomenda a equipe e a posição de cada pokémon: com os que você já tem ou a melhor possível. Pode comparar com times reais de torneios já encerrados. As porcentagens são estimativas, para comparar equipes entre si.'],
+    ['🎯 Sorteio escondido no Sniper', 'O Sniper pode esconder a janela do sorteio dos pedidos dele e avisa quando você ganha.'],
+    ['📡 Radar com passivas e favoritos', 'Selo, filtro e preços das passivas do PvP, e a opção de favoritar sozinho os anúncios ÓTIMO ou EXCEPCIONAL.'],
+    ['✨ Fichas guardadas no Monitor de Shiny', 'A ficha de cada shiny é guardada logo depois da captura e continua visível se ele for vendido, solto ou trocado.'],
+    ['🔧 Correções', 'O "Ir" da Melhor hunt não fica mais preso depois que você sai da hunt pelo jogo. O Shield do Novato usa a mediana do servidor. Ajustes para o jogo 1.512.']
+  ] },
   { versao: '1.3.9', data: '26/11/2026', itens: [
     ['✨ Monitor de Shiny', 'Todo shiny capturado no jogo (e os chocados de ovo), anunciado no chat: quem pegou, qual e quando, com os que mais saem e quem mais captura. Clique num para ver a ficha dele (nível, Nota, potência, qualidade e IVs). Pode avisar no Windows quando sair o shiny que você escolher.'],
     ['🗺 Melhor hunt com o Shield do Novato', 'No dia sazonal, quem está com o Shield do Novato não enfrenta os selvagens do tipo mais fortes, e a Melhor hunt agora conta isso.'],

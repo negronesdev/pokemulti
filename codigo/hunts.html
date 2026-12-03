@@ -95,7 +95,7 @@
     <p><b>A luta, simulada aqui com as regras da Pokepédia:</b> dano = ((2 × nível/5 + 2) × poder × ataque/defesa)/50 + 2, × 1,5 de STAB, × efetividade de tipo ampliada na hunt (×2 vira ×2,5; ×0,5 vira ×0,33), × 0,925 (a média do aleatório 0,85–1,00). A cada ataque ele usa o golpe pronto de maior dano contra aquele alvo; com todos recarregando, a Investida (poder 30, física, no tipo dele). As recargas são as do jogo, encurtadas pelo Speed da espécie e pelo IV de SPD, e passam de um abate para o outro; entre golpes seus há 0,9 s (menos 10 ms por ponto de IV de SPD). O selvagem tem HP ×5, bate ×1,8 e no máximo a cada 1,4 s.</p>
     <p><b>O ritmo (desde 28/10, as hunts "em bandos"):</b> a onda volta 2,8 s depois do último abate, e o tempo entre um abate e outro é a caminhada até o próximo bando, que depende do <b>mapa</b>: quem mata de um golpe leva de 2,3 a 5,6 s por abate, conforme o mapa. As hunts de Johto em diante usam um mapa de Kanto ou da Outland. Por abate = tempo morto + luta (48 abates seguidos, os selvagens na proporção dos pontos de spawn, as recargas correndo no tempo morto), e quem luta mais anda menos, porque o bando vem até ele enquanto ele luta: o tempo morto cai até ~1,4 s de caminhada com luta longa.</p>
     <p><b>De onde vem o tempo de cada mapa:</b> 1) do que as suas 4 contas mediram (20 abates em 3 minutos na mesma hunt, com o mesmo pokémon, descontada a luta simulada dele): a medida de quem mata de um golpe (até 1,4 golpe por abate) é a caminhada do mapa e vale para todo pokémon, nesta hunt e nas outras do mesmo mapa; com mais golpes, ela depende demais do cálculo da luta e só vale para o mesmo pokémon nesta hunt; 2) hunt sem medida aparece com ≈: vale um tempo médio por abate (passe o mouse nos abates/h para ver de onde veio e a faixa). Com 3 minutos e 20 abates na hunt atual, os bônus de XP e de ouro que a calculadora do jogo não conhece (Twitch, Kick e Sacrifício) também passam a sair do medido.</p>
-    <p><b>O dia sazonal:</b> o tipo do dia vem da conta (o jogo sorteia às 18h de Brasília). Nas hunts do Mapa todo pokémon desse tipo, o seu e os selvagens, causa o dobro de dano e leva um quarto (dobro de ataque, defesa e vida, como o jogo conta). Com o Shield do Novato (conta abaixo do nível do Boost dos Atrasados do dia), os selvagens do tipo ficam normais e só o seu pokémon ganha o dobro.</p>
+    <p><b>O dia sazonal:</b> o tipo do dia vem da conta (o jogo sorteia às 18h de Brasília). Nas hunts do Mapa todo pokémon desse tipo, o seu e os selvagens, causa o dobro de dano e leva um quarto (dobro de ataque, defesa e vida, como o jogo conta). Com o Shield do Novato (conta abaixo da mediana de nível do servidor), os selvagens do tipo ficam normais e só o seu pokémon ganha o dobro.</p>
     <p><b>Estimativas nossas:</b> o selvagem nasce com IV médio (16,5), qualidade 1 e potência I; um selvagem por vez, que bate do começo da luta até cair; poções e eventos não entram. Antes da medição, os bônus de XP da Twitch, da Kick e do Sacrifício também não (eles multiplicam todas as hunts igual, então não mudam a ordem). Com TM AoE, quanto ele rende a mais que um alvo só sai da medida na hunt atual (o mesmo fator em todas as hunts); antes dela, os alvos por golpe são uma estimativa sua (o tempo por abate divide por eles). O Z-Move entra como golpe (poder 2800, recarga de 60 s), sem a área 3×3.</p>
   </details>
 </main>
@@ -405,7 +405,7 @@
     MED = medicao();
     NOSSO = nossoRitmo();
     R = D.hunts.map(h => {
-      const r = { h, regiao: regiaoDe(h), liberada: h.nivel <= D.nivel, atual: h.slug === D.huntSlug };
+      const r = { h, regiao: regiaoDe(h), liberada: h.nivel <= D.nivel, atual: h.slug === D.huntSlug && !D.noCentro };
       const p = preparar(h, H, saz, !!D.sazonal?.escudo);
       if (p.faltou) return { ...r, faltou: true };
       const mapa = tempoDoMapa(h), a = porAbate(p, H, mapa.s);
@@ -615,6 +615,19 @@
     clearTimeout(timer);
     timer = setTimeout(pedir, 120000); // o pokémon sobe de nível e troca de hunt: refaz de 2 em 2 min com a janela aberta
   }
+
+  // A hunt de agora muda pelo jogo (Centro, outra hunt): olha a cada 4 s e, se mudou, refaz sem apagar a tela
+  let olhando = false;
+  async function olharOnde() {
+    if (olhando || !D || D.erro || IR?.estado === 'indo') return;
+    olhando = true;
+    try {
+      const o = await api.huOnde(conta);
+      if (o && D && !D.erro && (o.slug !== D.huntSlug || o.centro !== !!D.noCentro)) api.huCalcular(conta);
+    } catch {} finally { olhando = false; }
+  }
+  setInterval(olharOnde, 4000);
+  window.addEventListener('focus', olharOnde);
 
   for (const b of $('ordem').querySelectorAll('button')) b.onclick = () => { op.ordem = b.dataset.o; op.mostrar = 40; render(); };
   $('soLiberadas').onchange = e => { op.soLiberadas = e.target.checked; render(); };

@@ -178,27 +178,22 @@
     verFicha(x);
   });
 
-  async function verFicha(x) {
-    const lado = $('lado');
-    const cab = `<div class="ficha"><div class="grande">${retrato(x.sp).replace('<img', '<img style="width:160px;height:160px"')}</div>
-      <h2>✨ ${esc(x.nome)}</h2><div class="mut">${x.ovo ? 'Chocado de ovo' : 'Capturado'} por <span class="nick">${esc(x.nick)}</span> em ${quando(x.em)}</div>`;
-    if (!x.pk) { lado.innerHTML = cab + '<p class="erro">Esse anúncio não trouxe o número do pokémon, então não dá para pedir a ficha.</p></div>'; return; }
-    lado.innerHTML = cab + '<p class="mut">Pedindo a ficha ao jogo…</p></div>';
-    const r = await api.shFicha(x.nick, x.pk, x.conta);
-    if (sel !== chave(x)) return; // clicou em outro enquanto esperava
-    const acoes = `<div class="acoes"><button id="fAtual">Atualizar</button><button id="fJogo">Abrir no jogo</button></div>`;
-    if (!r || r.erro) { lado.innerHTML = cab + `<p class="erro">${esc(r?.erro || 'Não deu para pedir a ficha.')}</p>${acoes}</div>`; return ligar(x); }
-    const p = r.pokemon || {};
+  const grande = sp => retrato(sp).replace('<img', '<img style="width:160px;height:160px"');
+  const ACOES = `<div class="acoes"><button id="fAtual">Atualizar</button><button id="fJogo">Abrir no jogo</button></div>`;
+  function cabecalho(x, p) {
+    const apelido = p?.apelido && p.apelido !== p.nome ? ` <span class="mut">(${esc(p.apelido)})</span>` : '';
+    return `<div class="ficha"><div class="grande">${grande(Number(p?.speciesId) || x.sp)}</div>
+      <h2>✨ ${esc(p?.nome || x.nome)}${apelido}</h2><div class="mut">${x.ovo ? 'Chocado de ovo' : 'Capturado'} por <span class="nick">${esc(x.nick)}</span> em ${quando(x.em)}</div>`;
+  }
+  // A ficha: a de agora (pedida ao jogo) ou a guardada logo depois da captura (x.f), que fica mesmo se ele sumir
+  function desenharFicha(x, p, nota, rodape, erro = '') {
     const q = Number(p.quality ?? p.qualidade), pot = Number(p.potencia) || 0;
     const ivs = p.ivs && typeof p.ivs === 'object' ? p.ivs : null;
     const ivTotal = ivs ? IVK.reduce((s, [k]) => s + (Number(ivs[k]) || 0), 0) : Number(p.ivTotal) || null;
-    const apelido = p.apelido && p.apelido !== p.nome ? ` <span class="mut">(${esc(p.apelido)})</span>` : '';
-    const sp = Number(p.speciesId) || x.sp;
-    const cabF = cab.replace(retrato(x.sp).replace('<img', '<img style="width:160px;height:160px"'), retrato(sp).replace('<img', '<img style="width:160px;height:160px"'));
-    lado.innerHTML = cabF.replace(`✨ ${esc(x.nome)}</h2>`, `✨ ${esc(p.nome || x.nome)}${apelido}</h2>`) + `
+    $('lado').innerHTML = cabecalho(x, p) + (erro ? `<p class="erro">${esc(erro)}</p>` : '') + `
       <dl>
         <dt>Nível</dt><dd>${nv(p.level)}</dd>
-        <dt>Nota</dt><dd>${r.nota != null ? `<b>${Number(r.nota).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}</b> / 10` : '—'}</dd>
+        <dt>Nota</dt><dd>${nota != null ? `<b>${Number(nota).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}</b> / 10` : '—'}</dd>
         <dt>Potência</dt><dd>${pot ? `<span class="estrelas">${'★'.repeat(pot)}${'☆'.repeat(Math.max(0, 5 - pot))}</span> ${pot}` : '—'}</dd>
         <dt>Qualidade</dt><dd>${q > 0 ? q.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : '—'}</dd>
         <dt>IV total</dt><dd>${ivTotal ? `${nv(ivTotal)} / 192` : '—'}</dd>
@@ -206,8 +201,24 @@
         ${p.tmAoe || p.tm_aoe ? '<dt>TM</dt><dd>AoE</dd>' : ''}
       </dl>
       ${ivs ? IVK.map(([k, n]) => { const v = Number(ivs[k]) || 0; return `<div class="iv"><span>${n}</span><i><b style="width:${(v / 32 * 100).toFixed(0)}%"></b></i><span>${v}</span></div>`; }).join('') : ''}
-      <p class="mut">Ficha de agora, pedida pela conta ${esc(S.nomes?.[r.conta] || `Conta ${r.conta + 1}`)}.</p>${acoes}</div>`;
+      <p class="mut">${rodape}</p>${ACOES}</div>`;
     ligar(x);
+  }
+  async function verFicha(x) {
+    if (!x.pk) { $('lado').innerHTML = cabecalho(x) + '<p class="erro">Esse anúncio não trouxe o número do pokémon, então não dá para pedir a ficha.</p></div>'; return; }
+    const guardada = x.f ? `Ficha guardada em ${quando(x.f.em)}` : '';
+    if (x.f) desenharFicha(x, x.f, x.f.nota, `${guardada}. Pedindo a de agora ao jogo…`);
+    else $('lado').innerHTML = cabecalho(x) + '<p class="mut">Pedindo a ficha ao jogo…</p></div>';
+    const r = await api.shFicha(x.nick, x.pk, x.conta);
+    if (sel !== chave(x)) return; // clicou em outro enquanto esperava
+    if (!r || r.erro) {
+      if (x.f) return desenharFicha(x, x.f, x.f.nota, `Como ele era: ${guardada.toLowerCase()}, logo depois da captura.`, r?.erro || 'Não deu para pedir a ficha de agora.');
+      $('lado').innerHTML = cabecalho(x) + `<p class="erro">${esc(r?.erro || 'Não deu para pedir a ficha.')}</p>
+        <p class="mut">Os shinies capturados com o app aberto têm a ficha guardada logo depois da captura; este entrou antes disso.</p>${ACOES}</div>`;
+      return ligar(x);
+    }
+    if (r.guardada) x.f = r.guardada;
+    desenharFicha(x, r.pokemon || {}, r.nota, `Ficha de agora, pedida pela conta ${esc(S.nomes?.[r.conta] || `Conta ${r.conta + 1}`)}.`);
   }
   function ligar(x) {
     if ($('fAtual')) $('fAtual').onclick = () => verFicha(x);

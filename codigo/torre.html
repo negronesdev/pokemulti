@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Painel da Torre Eterna</title>
+<style>
+  :root { --bg:#151515; --box:#1f1f23; --linha:#2a2a30; --fg:#eee; --mut:#9a9a9a; --bom:#7ee787; --ruim:#ff9b95; --gema:#7fd8ff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px system-ui, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:8px 12px; border-bottom:1px solid var(--linha); flex-wrap:wrap; }
+  header b.tit { font-size:15px; }
+  .mut { color:var(--mut); font-size:12px; }
+  .sp { flex:1; }
+  main { flex:1; overflow:auto; padding:10px 12px 16px; }
+  button { height:28px; background:#2b2b31; color:#fff; border:1px solid #444; border-radius:5px; padding:0 10px; font:inherit; cursor:pointer; }
+  button:hover { background:#36363e; }
+  button.on { background:#6b3fd6; border-color:#6b3fd6; }
+  h2 { font-size:14px; margin:16px 0 8px; }
+  .contas { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px; }
+  .conta, .chefe { background:var(--box); border:1px solid var(--linha); border-radius:8px; padding:9px 11px; line-height:1.55; }
+  .conta b.n { font-size:14px; }
+  .conta .alvo { font-size:20px; font-weight:700; margin:4px 0 0; }
+  .selo { float:right; border-radius:5px; padding:0 7px; font-size:12px; background:#333; }
+  .selo.livre { background:#1c3a26; color:var(--bom); } .selo.curso { background:#23415a; color:#9ccfff; }
+  .chefes { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
+  .tipo { display:inline-block; border-radius:4px; padding:0 5px; font-size:11px; color:#fff; margin-right:3px; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:5px 8px; border-bottom:1px solid var(--linha); }
+  th { color:var(--mut); font-weight:500; font-size:12px; }
+  th:first-child, td:first-child { text-align:left; }
+  .bom { color:var(--bom); } .ruim { color:var(--ruim); } .gema { color:var(--gema); }
+  .nota { background:#2d2412; border:1px solid #5a4620; border-radius:8px; padding:7px 12px; margin-top:12px; color:#ffdf9a; line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <b class="tit">🗼 Torre Eterna</b>
+  <span class="mut" id="relogio"></span>
+  <span class="sp"></span>
+  <label class="mut"><input type="checkbox" id="avisar"> avisar 1 h antes de renovar</label>
+  <button id="bHoje" class="on">Hoje</button><button id="bAmanha">Amanhã</button>
+  <button id="atualizar">Atualizar</button>
+</header>
+<main id="main"><p class="mut">Lendo as contas…</p></main>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v, d = 0) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: d });
+  const TIPOS = { NORMAL: ['Normal', '#9a9a72'], FIRE: ['Fogo', '#e8622a'], WATER: ['Água', '#4a86e8'], GRASS: ['Planta', '#5aa93e'], ELECTRIC: ['Elétrico', '#a88a10'],
+    ICE: ['Gelo', '#3fa3ad'], FIGHTING: ['Lutador', '#a8321e'], POISON: ['Veneno', '#8a3a92'], GROUND: ['Terra', '#a08440'], FLYING: ['Voador', '#6f8ccc'],
+    PSYCHIC: ['Psíquico', '#e04a7c'], BUG: ['Inseto', '#7d8f16'], ROCK: ['Pedra', '#8f7c2a'], GHOST: ['Fantasma', '#5c4a90'], DRAGON: ['Dragão', '#6a3ce0'],
+    DARK: ['Sombrio', '#5a4436'], STEEL: ['Aço', '#77778a'], FAIRY: ['Fada', '#c86cae'] };
+  const chip = t => `<span class="tipo" style="background:${TIPOS[t]?.[1] ?? '#555'}">${esc(TIPOS[t]?.[0] ?? t)}</span>`;
+  const IMPOSTO = 0.15; // a taxa do Mercado na venda de item
+  let D = null, dia = 'hoje', seq = 0;
+
+  // ---- A subida simulada: as contas da luta são as da Melhor hunt (hunts.html). Na Torre a vida não volta, o Z-Move e o
+  // AoE não valem, e quem cai fica caído. O que o jogo não publica é quanto o chefe é mais forte: por isso duas contas,
+  // a otimista (o chefe é um pokémon comum com o dobro de vida) e a cautelosa (stats ×4, como o lendário do jogador, e todo
+  // selvagem bate 1,5 vez, porque vários podem bater juntos).
+  const ivc = v => Math.min(32, Math.max(0, Number(v) || 0));
+  const potencial = (s, teto) => Math.min(teto, s <= 120 ? s / 20 : 6 + (s - 120) / 40);
+  const cdSpeed = (cd, speed, iv, teto) => (cd > 0 ? Math.round(cd * (1 - potencial(Number(speed) || 0, teto) * (ivc(iv) / 32) / 100)) : 0);
+  const dano = (nv, pw, a, d, stab, ef) => (((2 * nv / 5 + 2) * pw * Math.max(1, a) / Math.max(1, d)) / 50 + 2) * (stab ? 1.5 : 1) * ef * 0.925;
+  function simular(c, rot, cauteloso) {
+    const E = D.especies, teto = c.regras.tetoSpeed;
+    const ef = (t, tipos) => { let v = 1; for (const x of tipos) v *= c.matriz[t]?.[x] ?? 1; return v === 0 || v === 1 ? v : v > 1 ? 1 + (v - 1) * c.amp : v / c.amp; };
+    const equipe = c.equipe.filter(p => p.stats && E[p.speciesId]).map(p => {
+      const e = E[p.speciesId], iv = p.ivs?.speed ?? 16, tipos = p.tipos?.length ? p.tipos : e.t;
+      return { nivel: p.level || 1, tipos, st: p.stats, hp: p.maxHp || Math.max(24, Math.round((p.stats.hp || 0) * 12)),
+        golpes: e.g.filter(g => (g[4] || 1) <= (p.level || 1) && g[2] > 0 && g[1] !== 2).map(g => ({ fis: g[1] === 0, pw: g[2], cd: cdSpeed(g[3], e.b[5], iv, teto), t: g[5], pronto: 0 })),
+        inv: Math.max(400, 2000 - 10 * ivc(iv)), invPronto: 0, passo: Math.max(400, c.regras.intervalo - 10 * ivc(iv)) };
+    });
+    if (!equipe.length) return null;
+    const selvagem = (id, nivel, chefe) => {
+      const e = E[id];
+      if (!e) return null;
+      const m = chefe && cauteloso ? 4 : 1, st = i => Math.round((e.b[i] + 33) * nivel / 100 * m);
+      return { nivel, tipos: e.t, atk: st(1), def: st(2), sa: st(3), sd: st(4), hp: Math.max(24, Math.round(st(0) * 12)) * c.multHp * (chefe ? c.multHpChefe : 1),
+        golpes: e.g.filter(g => (g[4] || 1) <= nivel && g[2] > 0 && g[1] !== 2).map(g => ({ fis: g[1] === 0, pw: g[2], cd: cdSpeed(g[3], e.b[5], 16.5, teto), t: g[5] })) };
+    };
+    let t = 0, vez = 0, venceu = 0;
+    for (const a of rot.andares) {
+      const fila = [];
+      for (let k = 0; k < a.quantidade; k++) { const l = a.especies.length ? a.especies : a.acompanhantes; if (l.length) fila.push([l[k % l.length], false]); }
+      for (const id of a.chefes) fila.push([id, true]);
+      for (const [id, chefe] of fila) {
+        const w = selvagem(id, a.nivel, chefe);
+        if (!w) return { venceu, faltou: id };
+        let hp = w.hp, tH = t, tW = t, invW = 0, passos = 0;
+        const pW = w.golpes.map(() => 0);
+        while (hp > 0) {
+          if (++passos > 6000) return { venceu };
+          const h = equipe[vez];
+          if (tH <= tW) {
+            let g = null, md = 0;
+            for (const x of h.golpes) if (x.pronto <= tH) { const v = dano(h.nivel, x.pw, x.fis ? h.st.atk : h.st.spAtk, x.fis ? w.def : w.sd, h.tipos.includes(x.t), ef(x.t, w.tipos)); if (v > md) { md = v; g = x; } }
+            if (g) { hp -= md; g.pronto = tH + g.cd; tH += h.passo; }
+            else if (h.invPronto <= tH) {
+              const tp = ef(h.tipos[0], w.tipos) === 0 && h.tipos[1] ? h.tipos[1] : h.tipos[0];
+              hp -= dano(h.nivel, 30, h.st.atk, w.def, true, ef(tp, w.tipos));
+              h.invPronto = tH + h.inv; tH += h.passo;
+            } else tH = Math.min(h.invPronto, ...h.golpes.map(x => x.pronto).filter(x => x > tH));
+          } else {
+            let g = -1, bd = 0;
+            w.golpes.forEach((x, i) => { if (pW[i] <= tW) { const v = dano(w.nivel, x.pw, x.fis ? w.atk : w.sa, x.fis ? h.st.def : h.st.spDef, w.tipos.includes(x.t), ef(x.t, h.tipos)); if (v > bd) { bd = v; g = i; } } });
+            if (g >= 0) pW[g] = tW + w.golpes[g].cd;
+            else if (invW <= tW) { bd = dano(w.nivel, 30, w.atk, h.st.def, true, ef(w.tipos[0], h.tipos)); invW = tW + 1835; }
+            h.hp -= bd * c.multDano * (cauteloso ? 1.5 : 1);
+            tW += 1400;
+            if (h.hp <= 0) { if (++vez >= equipe.length) return { venceu }; tH = Math.max(tH, tW); }
+          }
+        }
+        t = Math.max(t, tH) + 2000; // anda até o próximo
+      }
+      venceu = a.andar;
+      t += 5000; // a subida
+    }
+    return { venceu };
+  }
+
+  const custoDe = (c, alvo) => c.custos.find(x => x.alvo === alvo)?.custo ?? 0;
+  // O ganho médio de vencer os chefes até o andar, já sem a taxa, com um item por queda
+  function ganho(c, ate) {
+    let s = 0;
+    for (const [a, l] of Object.entries(c.drops)) if (Number(a) <= ate) for (const d of l) s += d.chance * (D.precos[d.itemId] || 0);
+    return s * (1 - IMPOSTO);
+  }
+
+  function render() {
+    const boa = D.contas.find(c => c.hoje);
+    if (!boa) { $('main').innerHTML = `<p class="mut">${esc(D.contas[0]?.erro || 'Nenhuma conta no jogo.')}</p>`; return; }
+    const token = D.precos[boa.tokenId] || 0, rot = boa[dia];
+    const cartoes = D.contas.map((c, i) => {
+      const nome = `<b class="n">${esc(D.nomes[i])}</b>`;
+      if (!c.hoje) return `<div class="conta">${nome}<br><span class="mut">${esc(c.erro)}</span></div>`;
+      let selo = ['', 'sem resposta'];
+      if (c.dentro) selo = ['curso', `no andar ${c.dentro.andar} de ${c.dentro.alvo}`];
+      else if (c.info && !c.info.ligada) selo = ['', 'Torre fechada'];
+      else if (c.info?.ativa) selo = ['curso', 'subida em curso'];
+      else if (c.info?.usada) selo = ['', 'já entrou hoje'];
+      else if (c.info) selo = ['livre', 'pode entrar'];
+      const mi = simular(c, c[dia], true), ma = simular(c, c[dia], false);
+      const alvos = c.custos.map(x => x.alvo), certo = mi ? Math.max(0, ...alvos.filter(a => a <= mi.venceu)) : 0;
+      const falta = Math.max(0, custoDe(c, certo) - c.tokens);
+      const real = Math.max(Number(c.info?.hoje?.andarMax) || 0, Number(c.info?.recorde?.andar) || 0);
+      return `<div class="conta"><span class="selo ${selo[0]}">${esc(selo[1])}</span>${nome}
+        <div class="alvo">${!mi ? 'sem dados da equipe' : certo ? `Vá até o ${certo}` : 'Arriscado até o 10'}</div>
+        ${mi ? `<div>Deve vencer até o andar <b>${Math.min(mi.venceu, ma.venceu)}</b>${ma.venceu > mi.venceu ? ` (talvez <b>${ma.venceu}</b>)` : ''}</div>` : ''}
+        ${certo ? `<div>Custa ${num(custoDe(c, certo))} tokens · ganho médio <span class="gema">${num(ganho(c, certo))} gemas</span></div>` : ''}
+        <div class="mut">Tem ${num(c.tokens)} Boss Tokens${falta ? ` · <span class="ruim">faltam ${num(falta)}</span>` : ''}</div>
+        ${real ? `<div class="mut">De verdade, chegou ao andar ${real} nesta semana</div>` : ''}
+        ${c.equipe.length ? `<div class="mut">Equipe: ${c.equipe.map(p => esc(p.nome || D.especies[p.speciesId]?.n || '?') + (p.stats ? '' : ' (sem stats)')).join(', ')}</div>` : ''}</div>`;
+    }).join('');
+    const chefes = rot.andares.filter(a => a.chefes.length).map(a => `<div class="chefe"><span class="mut">Andar ${a.andar} · Nv ${num(a.nivel)}</span><br>
+      ${a.chefes.map(id => `<b>${esc(D.especies[id]?.n || '#' + id)}</b><br>${(D.especies[id]?.t || []).map(chip).join('')}`).join('<br>')}</div>`).join('');
+    const linhas = boa.custos.map(x => { const g = ganho(boa, x.alvo), cu = x.custo * token, l = g - cu;
+      return `<tr><td>Andar ${x.alvo}</td><td>${x.custo}</td><td class="gema">${num(cu)}</td><td class="gema">${num(g)}</td><td class="${l >= 0 ? 'bom' : 'ruim'}">${l >= 0 ? '+' : ''}${num(l)}</td></tr>`; }).join('');
+    const semPreco = !token || Object.values(boa.drops)[0].some(d => !D.precos[d.itemId]);
+    $('main').innerHTML = `<h2>Suas contas</h2><div class="contas">${cartoes}</div>
+      <h2>Chefes de ${dia === 'hoje' ? 'hoje' : 'amanhã'}: ${esc(rot.nome)}</h2><div class="chefes">${chefes}</div>
+      <h2>Vale a pena?</h2><table><thead><tr><th>Até onde</th><th>Tokens</th><th>Custo (gemas)</th><th>Ganho médio (gemas)</th><th>Sobra</th></tr></thead><tbody>${linhas}</tbody></table>
+      <div class="nota"><b>É uma estimativa.</b> O ganho é uma média: em muitos dias não cai nada. Supõe vencer todos os chefes até o andar e um item por queda.
+      O andar é uma luta simulada: o jogo não diz quão forte é o chefe, então "deve vencer" usa a conta cautelosa e "talvez" a otimista. Comece abaixo do sugerido e compare.${semPreco ? ' Alguns itens estão sem preço e contam como zero.' : ''}</div>`;
+    relogio();
+  }
+  function relogio() {
+    const c = D?.contas.find(x => x.hoje);
+    if (!c) return;
+    const m = Math.max(0, Math.round((c.virada - c.agora - (Date.now() - D.lido)) / 60000));
+    $('relogio').textContent = `renova às 18:00 (em ${Math.floor(m / 60)} h ${m % 60} min)`;
+  }
+  async function carregar() {
+    const s = ++seq;
+    $('atualizar').disabled = true;
+    try {
+      const d = await api.trDados(true);
+      if (s !== seq) return;
+      D = d; D.lido = Date.now();
+      $('avisar').checked = D.avisar;
+      render();
+    } catch (e) { $('main').innerHTML = `<p class="ruim">Não consegui ler: ${esc(e.message)}</p>`; } finally { if (s === seq) $('atualizar').disabled = false; }
+  }
+  const escolher = q => { dia = q; $('bHoje').classList.toggle('on', q === 'hoje'); $('bAmanha').classList.toggle('on', q === 'amanha'); if (D) render(); };
+  $('bHoje').onclick = () => escolher('hoje');
+  $('bAmanha').onclick = () => escolher('amanha');
+  $('atualizar').onclick = carregar;
+  $('avisar').onchange = e => api.trAvisar(e.target.checked);
+  carregar();
+  setInterval(relogio, 30000);
+  setInterval(carregar, 5 * 60000);
+</script>
+</body>
+</html>

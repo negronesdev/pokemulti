@@ -67,6 +67,7 @@
       <span class="mut">Consultar cada alvo a cada</span>
       <input type="number" id="intervalo" min="20" max="600"> <span class="mut">segundos (mínimo 20; vale para as 4 contas)</span>
     </div>
+    <div class="linha" style="margin-top:8px"><label title="A janela do sorteio não abre para os anúncios que o Sniper pediu. Os pedidos não mudam, e um aviso aparece quando ele ganha."><input type="checkbox" id="esconderSorteio"> Esconder o sorteio dos pedidos do Sniper <span class="mut">(vale para as 4 contas)</span></label></div>
     <div class="linha" style="margin-top:8px">
       <span class="mut" id="tetoTit">Teto de gasto por dia desta conta</span>
       <input type="number" id="tetoGold" min="0" title="0 = sem teto"> <span class="mut">coins</span>
@@ -212,6 +213,7 @@
     $('modo').className = 'modo ' + (cfg.simular ? 'sim' : 'real');
     $('trocarModo').textContent = cfg.simular ? 'Ligar compra de verdade' : 'Voltar para simulação';
     if (document.activeElement !== $('intervalo')) $('intervalo').value = cg.intervalo;
+    $('esconderSorteio').checked = cg.esconderSorteio !== false;
     // Teto do dia: o que a conta já gastou hoje vem da página dela (ou o guardado, com a página fechada)
     const teto = cfg.tetoDia || { gold: 0, orb: 0 };
     if (document.activeElement !== $('tetoGold')) $('tetoGold').value = teto.gold || 0;
@@ -360,6 +362,7 @@
     if (C().simular && !confirm(`Ligar a compra de verdade na ${nomeDa(conta)}?\n\nO sniper vai gastar gemas/coins DESTA conta comprando os alvos ligados dela, até o preço máximo e a quantidade de cada um.`)) return;
     salvar({ simular: !C().simular });
   };
+  $('esconderSorteio').onchange = e => api.snSalvar({ esconderSorteio: e.target.checked });
   $('intervalo').onchange = () => api.snSalvar({ intervalo: Number($('intervalo').value) });
   $('tetoGold').onchange = $('tetoOrb').onchange = () => salvar({ tetoDia: { gold: Number($('tetoGold').value) || 0, orb: Number($('tetoOrb').value) || 0 } });
   $('zerar').onclick = () => { if (confirm(`Zerar a contagem de comprados da ${nomeDa(conta)}?`)) salvar({ zerar: true }); };

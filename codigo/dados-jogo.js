@@ -21,6 +21,9 @@
     imp('golpes-planilhas'), imp('golpes-especiais'), imp('herdar-golpes-orre'), imp('herdar-base-outland'),
     imp('ajustes-especie-espelho'), imp('herdar-looktype-orre'), imp('herdar-looktype-outland'), imp('mistico'),
   ]);
+  // Versão 3 (26/11/2026): a passiva de PvP de cada espécie (shared/pvp-passivas.mjs: BST até 500, a última evolução).
+  // Se o jogo tirar o arquivo, o catálogo sai sem elas.
+  const pvp = await imp('pvp-passivas').catch(() => null);
   const json = (u) => fetch(u, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const cr = await json('/assets/creatures.json');
   if (!cr?.creatures?.length) throw new Error('o catálogo do jogo não carregou');
@@ -126,10 +129,14 @@
       ...(megas.megasDaEspecie(c.pokeId).length ? { m: 1 } : {}),
       ...(evolui.length ? { e: evolui } : {}),
       ...(lk != null ? { i: posDoLook.get(lk) } : {}),
+      ...(pvp?.PASSIVA_POR_ESPECIE?.get(c.pokeId) ? { pv: pvp.PASSIVA_POR_ESPECIE.get(c.pokeId) } : {}),
     };
   }
+  const passivas = {};
+  for (const [id, p] of Object.entries(pvp?.PASSIVAS ?? {})) passivas[id] = { nome: p.nome, icone: p.icone, tipo: p.tipo };
   return {
-    v: 2, em: Date.now(), atlas: atlas?.version ?? '', especies,
+    v: 3, em: Date.now(), atlas: atlas?.version ?? '', especies, passivas,
+    passivasDesde: Number(pvp?.PASSIVAS_DESDE_MS) || 0, bstMaxPassiva: Number(pvp?.BST_MAX_PASSIVA) || 0,
     icones: { png: tela.toDataURL('image/png'), cel: CEL, cols, n: looks.length },
     sprites: { png: real.toDataURL('image/png'), cel: CR, borda: 1, cols, tam },
   };
