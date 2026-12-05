@@ -640,6 +640,19 @@
   $('mais').onclick = () => { op.mostrar += 60; render(); };
   $('recalc').onclick = pedir;
 
+  // 🏆 O fim da Caça do Top Catch (main.js: tcIrParaMelhor) pede o cálculo de uma conta e lê o cartão "Melhor para XP do pokémon"
+  window.__pkmMelhorDe = i => { conta = Number(i) || 0; pedir(); };
+  window.__pkmMelhor = () => {
+    if (!D) return null;
+    if (D.erro) return { conta, erro: D.erro };
+    if (!D.ativo) return { conta, erro: 'nenhum pokémon em campo' };
+    if (!R) return null;
+    const liberadas = R.filter(r => !r.faltou && !r.naoDerruba && !r.morre && r.liberada);
+    const seguras = liberadas.filter(r => !arriscada(r));
+    const validas = seguras.length ? seguras : liberadas;
+    const m = [...validas].sort((x, y) => y.xpPkH - x.xpPkH)[0];
+    return m ? { conta, slug: m.h.slug, nome: m.h.nome, nivel: m.h.nivel, xpPkH: m.xpPkH } : { conta, erro: 'nenhuma hunt liberada em que ele não caia' };
+  };
   api.onHuInicio(s => {
     NOMES = s.nomes || [];
     conta = Number(s.ativa) || 0;

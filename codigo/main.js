@@ -680,6 +680,15 @@ const HUNT_ESCUTA = `(() => {
     }
     return { dia: hoje.dia, cartelas };
   };
+  // ⚔ Abates (05/12/2026): o total de derrotados de cada espécie que a Pokédex do jogo guarda (k), somado. Só lê.
+  window.__pkmAbates = () => {
+    const d = window.__pkmEu && window.__pkmEu.pokedex;
+    if (!d || typeof d !== 'object') return null;
+    let k = 0, c = 0;
+    const por = {};
+    for (const ch in d) { const v = d[ch] || {}, n = Number(v.k) || 0; k += n; c += Number(v.c) || 0; if (n > 0) por[ch] = (por[ch] || 0) + n; }
+    return { k, c, por };
+  };
   // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs); do servidor, só o torre.info
   // que a janela da Torre também pede (no máximo um a cada 20 s). Nunca entra na Torre.
   window.__pkmTorre = async pedir => {
@@ -2804,6 +2813,9 @@ async function rdColher(i) {
     appLog(`radar: erro (${e.message})`);
   } finally {
     rdColhendo.delete(i);
+    const wc = views[i]?.webContents;
+    if (wc && !wc.isDestroyed()) wc.executeJavaScript('window.__pkmRadar && window.__pkmRadar.pendentes ? window.__pkmRadar.pendentes() : 0')
+      .then(n => { if (n > 0) rdColher(i); }).catch(() => {});
   }
 }
 
@@ -3292,6 +3304,7 @@ const RADAR_SCRIPT = `(() => {
     passar();
   };
   R.ligar = sim => { R.ligado = !!sim; passar(); };
+  R.pendentes = () => R.fila.length;
 
   const COR = { excepcional: '#b8860b', otimo: '#1d8a45', bom: '#2f7d55', justo: '#55505e', caro: '#9c2f3a', poucas: '#3d3848' };
   const ROT = { excepcional: '★ EXCEPCIONAL', otimo: 'ÓTIMO', bom: 'BOM', justo: 'JUSTO', caro: 'CARO', poucas: 'POUCAS REFERÊNCIAS' };
@@ -3322,43 +3335,85 @@ const RADAR_SCRIPT = `(() => {
     }
     return out;
   };
+  // A etiqueta (05/12/2026, pedido do dono: "fica aparecendo e sumindo"): uma faixa DENTRO do card, logo abaixo das marcas
+  // do pokémon (P, IV, Q e N), com o veredito, quanto acima ou abaixo do mercado e o valor de mercado. Antes era uma caixa
+  // por cima do retrato, reposta a cada 1,5 s e refeita inteira a cada vez: o jogo redesenha os cards do Mercado e ela
+  // sumia até a próxima volta. Agora: um MutationObserver repõe no mesmo instante em que o jogo redesenha, e a faixa só é
+  // mexida quando o valor muda (a assinatura em data-sig).
+  const marcasDo = card => {
+    // O bloco das marcas: o menor elemento do card que tem o "IV ..." e o "N ..." juntos
+    const el = [...card.querySelectorAll('*')].find(e => /^N\\s*\\d/.test((e.textContent || '').trim()) && e.children.length === 0);
+    let g = el;
+    while (g && g !== card && !/IV\\s*\\d/.test(g.textContent || '')) g = g.parentElement;
+    return g && g !== card ? g : null;
+  };
   const etiqueta = (card, x) => {
-    let s = card.querySelector(':scope > .pkm-radar');
+    const a = x && x.av;
+    const sig = a ? [a.v, a.vs, a.rar, a.med, a.n, a.aprox ? 1 : 0].join('|') : 'avaliando';
+    let s = card.querySelector('.pkm-radar');
+    if (s && s.dataset.sig === sig) return;
     if (!s) {
-      if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
       s = document.createElement('div');
       s.className = 'pkm-radar';
-      s.style.cssText = 'position:absolute;left:5px;right:5px;top:26px;z-index:6;border-radius:6px;padding:2px 6px;font:600 10px/1.3 system-ui,sans-serif;color:#fff;box-shadow:0 2px 6px #0009;text-align:left;cursor:help;pointer-events:auto';
-      card.appendChild(s);
+      s.style.cssText = 'margin:4px 0 2px;border-radius:5px;padding:2px 6px;font:600 10px/1.35 system-ui,sans-serif;color:#fff;text-align:center;cursor:help;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      const m = marcasDo(card);
+      if (m) m.after(s);
+      else {
+        // Sem achar as marcas: por cima do retrato, como antes
+        if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
+        s.style.cssText += ';position:absolute;left:5px;right:5px;top:26px;z-index:6;margin:0';
+        card.appendChild(s);
+      }
     }
-    const a = x && x.av;
-    if (!a) { s.style.background = '#3d3848dd'; s.textContent = '📡 avaliando…'; s.title = 'O app ainda não avaliou este anúncio.'; return; }
-    s.style.background = (COR[a.v] || '#3d3848') + 'ee';
-    const l1 = (ROT[a.v] || '?') + (a.vs != null ? ' ' + (a.vs > 0 ? '+' : '') + a.vs + '%' : '') + (a.rar != null ? ' · top ' + a.rar + '%' : '');
-    const l2 = a.med ? 'mercado ' + fmt(a.med) + (a.n ? ' (' + a.n + ' vendas' + (a.aprox ? ', aprox.' : '') + ')' : '') : 'sem vendas parecidas';
-    s.innerHTML = '';
-    for (const [t, w] of [[l1, 800], [l2, 500]]) { const d = document.createElement('div'); d.textContent = t; d.style.fontWeight = w; s.appendChild(d); }
-    s.title = [a.op ? 'Oportunidade: ' + a.op + '/100' : '', a.lucro != null ? 'Lucro revendendo pelo mercado, já sem a taxa: ' + fmt(a.lucro) : '',
+    s.dataset.sig = sig;
+    if (!a) { s.style.background = '#3d3848'; s.textContent = '📡 avaliando…'; s.title = 'O app ainda não avaliou este anúncio.'; return; }
+    s.style.background = COR[a.v] || '#3d3848';
+    const vs = a.vs != null ? ' ' + (a.vs > 0 ? '+' : '') + a.vs + '%' : '';
+    s.textContent = '';
+    for (const [t, peso] of [[(ROT[a.v] || '?') + vs, 800], [a.med ? 'mercado ' + fmt(a.med) : 'sem vendas parecidas', 500]]) {
+      const d = document.createElement('div'); d.textContent = t; d.style.fontWeight = peso; d.style.overflow = 'hidden'; d.style.textOverflow = 'ellipsis'; s.appendChild(d);
+    }
+    s.title = [a.rar != null ? 'Raridade: top ' + a.rar + '% dos parecidos' : '',
+      a.med ? 'Mercado: ' + fmt(a.med) + (a.n ? ' (' + a.n + ' vendas' + (a.aprox ? ', aproximado' : '') + ')' : '') : '',
+      a.op ? 'Oportunidade: ' + a.op + '/100' : '', a.lucro != null ? 'Lucro revendendo pelo mercado, já sem a taxa: ' + fmt(a.lucro) : '',
       a.f != null ? '⚔ Nv100: ' + fmt(a.f) : '', a.iu != null ? 'IV útil: ' + a.iu + '%' : '',
       (a.motivos || []).length ? 'Rebaixado por cautela: ' + a.motivos.length + ' motivo(s) (veja no 📡 Radar)' : '',
       '📡 Radar do PokeMulti: estimativa pelas vendas reais guardadas no seu PC, não garantia de lucro.'].filter(Boolean).join('\\n');
   };
+  const lidos = new WeakMap(); // card -> { txt, c }: o texto do card só é relido quando muda
   function passar() {
+    agendado = 0;
+    vigiar(); // a lista do Mercado é nova (abriu agora): passa a ser vigiada já
     const lista = document.querySelector('#cm-lista');
     const vivos = new Set();
     if (R.ligado && lista && lista.offsetParent && !document.hidden) {
       for (const card of cards(lista)) {
-        const c = ler(card);
+        const txt = card.textContent;
+        let l = lidos.get(card);
+        if (!l || l.txt !== txt) { l = { txt, c: ler(card) }; lidos.set(card, l); }
+        const c = l.c;
         if (!c) continue;
-        const l = R.porChave.get(c.k);
-        const x = !l ? null : l.length === 1 || c.preco == null ? l[0] : [...l].sort((a, b) => Math.abs(a.p - c.preco) - Math.abs(b.p - c.preco))[0];
+        const ls = R.porChave.get(c.k);
+        const x = !ls ? null : ls.length === 1 || c.preco == null ? ls[0] : [...ls].sort((a, b) => Math.abs(a.p - c.preco) - Math.abs(b.p - c.preco))[0];
         etiqueta(card, x);
         vivos.add(card);
       }
     }
-    for (const s of document.querySelectorAll('.pkm-radar')) if (!vivos.has(s.parentElement)) s.remove();
+    for (const s of document.querySelectorAll('.pkm-radar')) if (!vivos.has(s.closest('[data-pkm-card]') || s.parentElement) && !vivos.has(s.parentElement?.parentElement) && ![...vivos].some(v => v.contains(s))) s.remove();
   }
-  setInterval(passar, 1500);
+  // Repõe assim que o jogo mexe na lista (num quadro só, juntando as mudanças); a volta de 3 s é só a rede de segurança
+  let agendado = 0, olhando = null;
+  const agendar = () => { if (!agendado) agendado = requestAnimationFrame(passar); };
+  const vigiar = () => {
+    const lista = document.querySelector('#cm-lista');
+    if (!lista || olhando === lista) return;
+    if (R.obs) R.obs.disconnect();
+    olhando = lista;
+    R.obs = new MutationObserver(ms => { if (ms.some(m => ![...m.addedNodes, ...m.removedNodes].every(n => n.classList && n.classList.contains('pkm-radar')) || m.type === 'characterData')) passar(); }); // na hora, antes de a tela ser pintada: o card nunca aparece sem a faixa
+    R.obs.observe(lista, { childList: true, subtree: true, characterData: true });
+    agendar();
+  };
+  setInterval(() => { vigiar(); passar(); }, 3000);
 })();`;
 
 // 💲 NA FICHA DO JOGO (07/11/2026, pedido do usuário): ao lado do "Copiar p/ ChatGPT" de qualquer ficha (a sua, a de um
@@ -3857,11 +3912,16 @@ function huRitmoEnviar() {
   const s = ritmoSiteLer();
   huWin.webContents.send('huritmo', { site: s?.t ?? null, siteEm: s?.em ?? 0, baixando: ritmoBaixando, erro: ritmoErro, corridas: ritmoMedLer().corridas });
 }
-function abrirHunts() {
-  if (!licenca.premium()) return licenca.pedirPremium('A 🗺 Melhor hunt');
-  if (huWin && !huWin.isDestroyed()) { if (huWin.isMinimized()) huWin.restore(); return huWin.focus(); }
+function abrirHunts({ oculta = false } = {}) {
+  if (!licenca.premium()) { if (!oculta) licenca.pedirPremium('A 🗺 Melhor hunt'); return; }
+  if (huWin && !huWin.isDestroyed()) {
+    if (oculta) return;
+    if (!huWin.isVisible()) huWin.show(); // estava aberta escondida pela Caça do Top Catch
+    if (huWin.isMinimized()) huWin.restore();
+    return huWin.focus();
+  }
   huWin = new BrowserWindow({
-    width: 1180, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1180, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', show: !oculta,
     title: 'Melhor hunt',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -4179,6 +4239,97 @@ async function pyTalvezAvisar(agora = Date.now()) {
   } finally { pyConferindo = false; }
 }
 
+// ---------- 🗡 Abates (05/12/2026, pergunta de um jogador no chat: "quantos pokes eu derrotei no mês?") ----------
+// O jogo só guarda o TOTAL de derrotados de cada espécie desde sempre (a Pokédex: k). A cada 10 min o app lê esse total
+// em cada conta (window.__pkmAbates, só leitura) e anota em abates.json: por dia, a 1ª e a última leitura; por mês, o
+// total de cada espécie no começo dele. O que a conta derrotou num período = o total no fim dele − o total antes de ele
+// começar (a última leitura de um dia anterior; sem ela, a 1ª leitura do período, e o período fica "desde dd/mm").
+// Conta também o que foi derrotado com o app fechado (cai no 1º dia em que o app abrir de novo).
+const abPath = () => path.join(app.getPath('userData'), 'abates.json');
+let abDados = null, abWin = null, abLendo = false;
+function abLer() {
+  if (!abDados) { try { abDados = JSON.parse(fs.readFileSync(abPath(), 'utf8')); } catch {} }
+  if (!abDados || !abDados.contas || typeof abDados.contas !== 'object') abDados = { v: 1, contas: {} };
+  return abDados;
+}
+const abDia = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const abMesSeg = mes => { const [y, m] = mes.split('-').map(Number); return abDia(new Date(y, m, 1, 12).getTime()).slice(0, 7); };
+async function abColher(i) {
+  const wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return null;
+  return Promise.race([wc.executeJavaScript('window.__pkmAbates ? window.__pkmAbates() : null'), espera(10000).then(() => null)]).catch(() => null);
+}
+// Anota uma leitura da conta i (true se mudou algo)
+function abAnotar(d, i, r, agora = Date.now()) {
+  if (!r || !Number.isFinite(r.k) || r.k <= 0) return false;
+  const c = (d.contas[i] ||= { dias: {}, meses: {}, ult: null });
+  if (c.ult && r.k < c.ult.k) return false; // o total nunca desce: a Pokédex ainda está chegando (a conta entrando)
+  const dia = abDia(agora), mes = dia.slice(0, 7), ponto = { k: r.k, c: Number(r.c) || 0, em: agora };
+  if (!c.dias[dia]) c.dias[dia] = { ini: ponto, fim: ponto }; else c.dias[dia].fim = ponto;
+  if (!c.meses[mes]) c.meses[mes] = { base: c.ult?.por || r.por || {} };
+  c.ult = { ...ponto, por: r.por || {} };
+  for (const k of Object.keys(c.dias).sort().slice(0, -400)) delete c.dias[k];
+  for (const k of Object.keys(c.meses).sort().slice(0, -24)) delete c.meses[k];
+  return true;
+}
+// Derrotados de `ini` (dia, incluso) até `fim` (exclusivo); parcial = o app começou a anotar dentro do período
+function abEntre(c, ini, fim = '9999') {
+  const dias = Object.keys(c?.dias || {}).sort();
+  const ate = dias.filter(x => x < fim).pop(), antes = dias.filter(x => x < ini).pop(), dentro = dias.find(x => x >= ini && x < fim);
+  if (!ate || !dentro) return { n: null, parcial: false }; // sem leitura dentro do período (app fechado): não sabe
+  const base = antes ? c.dias[antes].fim.k : c.dias[dentro].ini.k;
+  return { n: c.dias[ate].fim.k - base, parcial: !antes, desde: antes ? null : dentro };
+}
+function abResumo(agora = Date.now()) {
+  const d = abLer(), hoje = abDia(agora), ontem = abDia(agora - 864e5), mes = hoje.slice(0, 7);
+  const dt = new Date(agora), mesAnt = abDia(new Date(dt.getFullYear(), dt.getMonth() - 1, 1, 12).getTime()).slice(0, 7);
+  const esp = jogoLer()?.especies || {};
+  const contas = [];
+  for (let i = 0; i < TOTAL; i++) {
+    const c = d.contas[i];
+    if (!c?.ult) { contas.push({ i, nome: cfg.names[i], vazio: true }); continue; }
+    const serie = [];
+    for (let k = 29; k >= 0; k--) { const dia = abDia(agora - k * 864e5); serie.push({ dia, ...abEntre(c, dia, abDia(agora - (k - 1) * 864e5)) }); }
+    const meses = [...new Set(Object.keys(c.dias).map(x => x.slice(0, 7)))].sort().reverse()
+      .map(m => ({ mes: m, ...abEntre(c, m + '-01', abMesSeg(m) + '-01') }));
+    const base = c.meses[mes]?.base || {}, top = [];
+    for (const [ch, n] of Object.entries(c.ult.por || {})) { const dif = n - (base[ch] || 0); if (dif > 0) top.push({ ch, n: dif, nome: esp[ch]?.n || `nº ${ch}` }); }
+    top.sort((a, b) => b.n - a.n);
+    contas.push({ i, nome: cfg.names[i], total: c.ult.k, capturas: c.ult.c, em: c.ult.em, desde: Object.keys(c.dias).sort()[0],
+      hoje: abEntre(c, hoje), ontem: abEntre(c, ontem, hoje), sete: abEntre(c, abDia(agora - 6 * 864e5)),
+      mes: abEntre(c, mes + '-01'), mesAnt: abEntre(c, mesAnt + '-01', mes + '-01'), serie, meses, top: top.slice(0, 20), nEsp: top.length });
+  }
+  return { contas, agora, mes, mesAnt };
+}
+function abEnviar() { if (abWin && !abWin.isDestroyed()) abWin.webContents.send('abstate', abResumo()); }
+async function abColetar() {
+  if (abLendo) return;
+  abLendo = true;
+  try {
+    const d = abLer();
+    let mudou = false;
+    for (let i = 0; i < TOTAL; i++) if (abAnotar(d, i, await abColher(i))) mudou = true;
+    if (mudou) { try { fs.writeFileSync(abPath(), JSON.stringify(d)); } catch (e) { appLog(`abates: não gravei (${e.message})`); } }
+  } finally { abLendo = false; }
+  abEnviar();
+}
+function abrirAbates() {
+  if (!licenca.premium()) return licenca.pedirPremium('Os 🗡 Abates');
+  if (abWin && !abWin.isDestroyed()) { if (abWin.isMinimized()) abWin.restore(); return abWin.focus(); }
+  abWin = new BrowserWindow({
+    width: 1100, height: 780, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    title: 'Abates',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
+  });
+  abWin.on('page-title-updated', e => e.preventDefault());
+  abWin.loadFile(path.join(__dirname, 'abates.html'));
+  abWin.webContents.on('did-finish-load', () => { abEnviar(); abColetar().catch(e => appLog(`abates: ${e.message}`)); });
+  abWin.on('closed', () => { abWin = null; });
+  if (!jogoLer()) jogoMontar();
+}
+ipcMain.on('ab:abrir', () => abrirAbates());
+ipcMain.on('ab:atualizar', () => abColetar().catch(e => appLog(`abates: ${e.message}`)));
+
 // ---------- 🏆 Caça do Top Catch (19/11/2026, pedido do usuário; por enquanto só no app pessoal) ----------
 // Numa conta escolhida, vai de hunt em hunt atrás das espécies que ainda faltam no Top Catch da semana. A lista da
 // semana vem do próprio jogo (topcatch.pedir, a mesma da tela do Top Catch) e cada captura nova chega no evento
@@ -4198,7 +4349,7 @@ const TC_LISTA_MS = TC_TESTE ? 3000 : 10 * 60000;   // pede a lista inteira de n
 const TC_LISTA_FALTA_MS = TC_TESTE ? 800 : 30000;  // sem a lista ainda: pede de novo depois disto
 const tc = { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: 0, pedida: null, listaEm: 0,
   situacao: 'desligada', fila: [], log: [], ocupado: false, minUnidade: TC_TESTE ? 1000 : 60000 };
-const tcCfg = () => (cfg.topCatch = { ligado: false, conta: 0, minutos: 20, ...(cfg.topCatch || {}) });
+const tcCfg = () => (cfg.topCatch = { ligado: false, conta: 0, minutos: 20, depois: true, ...(cfg.topCatch || {}) });
 const tcNomeEsp = id => jogoLer()?.especies?.[id]?.n || `#${id}`;
 let tcWin = null;
 function tcLog(msg) {
@@ -4217,7 +4368,7 @@ function tcEnviar() {
   if (!tcWin || tcWin.isDestroyed()) return;
   const c = tcCfg();
   tcWin.webContents.send('tcstate', { cfg: c, nomes: cfg.names, situacao: tc.situacao, hunt: tc.hunt, semana: tc.semana, capturadas: tc.capt.size,
-    fila: tc.fila.slice(0, 30).map(h => ({ ...h, faltam: h.faltam.map(tcNomeEsp) })), pulos: tc.pulos, log: tc.log.slice(-80) });
+    alcance: tc.alcance || null, fila: tc.fila.slice(0, 30).map(h => ({ ...h, faltam: h.faltam.map(tcNomeEsp) })), pulos: tc.pulos, log: tc.log.slice(-80) });
 }
 // A fila: hunts liberadas com espécie faltando. As puladas por TEMPO voltam quando não sobra outra; as outras (não
 // entra, o pokémon caiu) ficam de fora até religar a caça.
@@ -4237,6 +4388,53 @@ function tcMontarFila(r) {
     if (faltam.length) lista.push({ slug: h.slug, nome: h.nome, nivel: h.nivel, faltam, peso: total ? peso / total : 0, pulo: tc.pulos[h.slug]?.motivo || '' });
   }
   return lista.sort((a, b) => b.faltam.length - a.faltam.length || b.peso - a.peso);
+}
+// O máximo da semana com o nível de agora (04/12/2026, pedido do dono): as espécies diferentes (a chave da Pokédex, a mesma
+// do Top Catch) das hunts que o nível do treinador libera. Conta também as que só aparecem em hunts de nível maior, e o
+// nível que falta para a próxima hunt que traria espécie nova.
+function tcAlcance(r) {
+  const libera = new Set(), acima = new Map(); // chave -> menor nível de hunt em que aparece
+  for (const h of r.hunts) for (const e of h.especies) {
+    if (h.nivel <= r.nivel) libera.add(e.chave);
+    else if (!acima.has(e.chave) || h.nivel < acima.get(e.chave)) acima.set(e.chave, h.nivel);
+  }
+  for (const k of libera) acima.delete(k);
+  let pegas = 0;
+  for (const k of libera) if (tc.capt.has(k)) pegas++;
+  const prox = [...acima.values()].sort((a, b) => a - b)[0] ?? null;
+  return { nivel: r.nivel, maximo: libera.size, pegas, faltam: libera.size - pegas, acima: acima.size, proxNivel: prox,
+    proxNovas: prox == null ? 0 : [...acima.values()].filter(n => n === prox).length };
+}
+// O fim da caça (04/12/2026, pedido do dono): a conta vai para a "Melhor para XP do pokémon" da 🗺 Melhor hunt, a mesma
+// do cartão da janela (liberada, sem cair e, se houver, sem risco). O cálculo é o da janela (hunts.html): se ela estiver
+// fechada, o app a abre escondida, pede a conta, lê o cartão e fecha. A troca é a do botão "Ir" (huIr: espera a trava).
+async function tcIrParaMelhor(i) {
+  const abri = !huWin || huWin.isDestroyed();
+  if (abri) abrirHunts({ oculta: true });
+  const w = huWin;
+  try {
+    for (let k = 0; k < 60 && w.webContents.isLoading(); k++) await espera(500);
+    await espera(1500); // o huinicio chega depois do carregamento
+    await w.webContents.executeJavaScript(`window.__pkmMelhorDe(${Number(i)}); true`);
+    let m = null;
+    for (let k = 0; k < 45; k++) {
+      await espera(2000);
+      if (w.isDestroyed()) return { ok: false, msg: 'a janela da Melhor hunt fechou' };
+      m = await w.webContents.executeJavaScript('window.__pkmMelhor ? window.__pkmMelhor() : null').catch(() => null);
+      if (m && m.conta === i && (m.slug || m.erro)) break;
+      // O "huinicio" da janela recém-aberta pode chegar depois e voltar para a conta à vista: pede de novo
+      if (m && m.conta !== i) await w.webContents.executeJavaScript(`window.__pkmMelhorDe(${Number(i)}); true`).catch(() => {});
+      m = null;
+    }
+    if (!m) return { ok: false, msg: 'a Melhor hunt não terminou o cálculo em 90 s' };
+    if (m.erro) return { ok: false, msg: m.erro };
+    const r = await huIr(i, m.slug);
+    return { ok: !!r?.ok, msg: r?.ok ? `${m.nome} (Nv ${Number(m.nivel).toLocaleString('pt-BR')})` : `${m.nome}: ${r?.msg || 'o jogo não trocou'}` };
+  } catch (e) {
+    return { ok: false, msg: e.message };
+  } finally {
+    if (abri && !w.isDestroyed() && !w.isVisible()) w.destroy();
+  }
 }
 function tcEscolher(fila) {
   const livres = fila.filter(h => !tc.pulos[h.slug]);
@@ -4279,6 +4477,7 @@ async function tcTick() {
       if (!r.dadosOk) return tcSituacao('pedindo ao jogo a lista do Top Catch da semana');
     }
     tc.fila = tcMontarFila(r);
+    tc.alcance = tcAlcance(r);
     if (r.ocupada === 'Torre') { tc.hunt = ''; tc.pedida = null; } // na volta ao Centro, não é "o pokémon caiu"
     if (r.ocupada) return tcSituacao(`a conta está em ${r.ocupada}: espero ela sair`);
     // A troca pedida apareceu?
@@ -4325,6 +4524,14 @@ async function tcTick() {
       c.ligado = false;
       saveCfg();
       tcLog(`acabou: não sobrou hunt liberada com espécie faltando (${tc.capt.size} espécies na semana). Desliguei.`);
+      if (c.depois !== false) {
+        tcSituacao('a fila acabou: calculando a Melhor hunt…');
+        tcEnviar();
+        const fim = await tcIrParaMelhor(c.conta);
+        tcLog(fim.ok ? `fui para a Melhor hunt: ${fim.msg}` : `não fui para a Melhor hunt: ${fim.msg}`);
+        tcAvisar(`Acabou a fila (${tc.capt.size} espécies na semana). ${fim.ok ? `Fui para a Melhor hunt de XP: ${fim.msg}.` : `Não fui para a Melhor hunt: ${fim.msg}.`}`);
+        return tcSituacao(fim.ok ? `desligada: a fila acabou e fui para a Melhor hunt (${fim.msg})` : `desligada: a fila acabou (não fui para a Melhor hunt: ${fim.msg})`);
+      }
       tcAvisar(`Acabou a fila: não sobrou hunt liberada com espécie faltando (${tc.capt.size} espécies na semana).`);
       return tcSituacao('desligada: a fila acabou');
     }
@@ -4345,6 +4552,7 @@ function tcSalvar(novo) {
   if (Number.isInteger(novo?.conta) && novo.conta >= 0 && novo.conta < TOTAL) c.conta = novo.conta;
   if (Number(novo?.minutos) >= 1) c.minutos = Math.min(240, Math.round(Number(novo.minutos)));
   if (typeof novo?.ligado === 'boolean') c.ligado = novo.ligado;
+  if (typeof novo?.depois === 'boolean') c.depois = novo.depois;
   if (c.ligado && (!antes || c.conta !== contaAntes)) {
     // Ligou (ou trocou de conta): começa do zero na conta escolhida
     Object.assign(tc, { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: Date.now(), pedida: null, listaEm: 0 });
@@ -6173,6 +6381,7 @@ function createWindow() {
   setInterval(precoTalvezColetar, 60000);
   setInterval(() => trTalvezAvisar().catch(e => appLog(`torre: aviso (${e.message})`)), 60000); // 🗼
   setInterval(() => pyTalvezAvisar().catch(e => appLog(`prey: aviso (${e.message})`)), 5 * 60000); // 🎯
+  setTimeout(() => { abColetar().catch(() => {}); setInterval(() => abColetar().catch(e => appLog(`abates: ${e.message}`)), 10 * 60000); }, 90000); // 🗡
   // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
   setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);
   // 📡 A varredura do Radar confere a cada 30 s se já passou o intervalo dela (e espera o Monitor de Pokémons)

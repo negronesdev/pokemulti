@@ -55,6 +55,29 @@
   details.como { background:#1a2430; border:1px solid #23415a; border-radius:8px; padding:8px 12px; margin:10px 0 0; line-height:1.55; }
   details.como summary { cursor:pointer; color:#9fd0ff; }
   .estrelas { color:var(--ouro); letter-spacing:1px; }
+  /* Abas (05/12/2026): Últimos, Jogadores e Pokémon */
+  .abas { display:flex; gap:6px; margin:12px 0 4px; flex-wrap:wrap; }
+  .abas button { height:30px; padding:0 14px; border-radius:16px; background:#222228; border-color:#3a3a42; }
+  .abas button.on { background:var(--roxo); border-color:var(--roxo); }
+  .abas button small { color:#cfcfcf; margin-left:4px; }
+  .dica { color:var(--mut); font-size:12px; margin:4px 0 8px; line-height:1.5; }
+  .resumo { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  .grupo { display:grid; grid-template-columns:34px minmax(150px, 220px) 1fr; gap:10px; align-items:start; padding:8px 6px; border-bottom:1px solid var(--linha); }
+  .grupo:hover { background:#1b1b20; }
+  .grupo .pos { color:var(--mut); font-variant-numeric:tabular-nums; padding-top:6px; text-align:right; }
+  .grupo .quem b { font-size:14px; }
+  .grupo .quem .mut { display:block; margin-top:2px; }
+  .grupo .ret img, .grupo .ret .sem { width:44px; height:44px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; height:34px; padding:0 8px 0 2px; background:#202026; border:1px solid #33333b; border-radius:17px; cursor:pointer; font-size:12px; }
+  .chip:hover { border-color:#6b3fd6; background:#26223a; }
+  .chip.sel { border-color:var(--ouro); background:#2a2140; }
+  .chip img, .chip .sem { width:30px; height:30px; image-rendering:pixelated; object-fit:contain; }
+  .chip .sem { display:inline-flex; align-items:center; justify-content:center; color:#b89b3a; }
+  .chip .x { color:var(--ouro); font-weight:700; }
+  .chip.gente { padding:0 10px; color:#cdb6ff; }
+  .grupo.pok .quem { display:flex; gap:8px; align-items:center; }
+  .barra { height:6px; border-radius:3px; background:linear-gradient(90deg, #6b3fd6, #f2c94c); margin-top:6px; }
 </style>
 </head>
 <body>
@@ -98,14 +121,27 @@
       anúncios aqui, no seu PC, com o jogador e a hora; o mesmo anúncio visto por várias contas entra uma vez só. Ao abrir
       o jogo, entram também os anúncios das últimas mensagens do chat. O que saiu com o app fechado não aparece.
       Clique num shiny para ver a ficha dele: o app pede ao jogo pela conta conectada, como o clique no chat do jogo.
-      A ficha é a de agora: o pokémon pode ter subido de nível, sido vendido ou solto.
+      A ficha é a de agora: o pokémon pode ter subido de nível, sido vendido ou solto.<br>
+      <b>Três jeitos de ver</b>, sempre no período e no filtro escolhidos acima: <b>📜 Últimos</b>, um por linha, do mais novo
+      ao mais velho; <b>👥 Jogadores</b>, cada jogador com todos os shinies que pegou (o número em dourado é quantos daquele);
+      e <b>🐾 Pokémon</b>, cada espécie com quantos saíram e quem pegou. Clique num pokémon para ver a ficha e num jogador para
+      ver só os dele.
     </details>
-    <table>
-      <thead><tr><th></th><th>Pokémon</th><th>Jogador</th><th>Quando</th></tr></thead>
-      <tbody id="tb"></tbody>
-    </table>
+    <div class="abas" id="abas">
+      <button data-a="ult">📜 Últimos shinies <small id="cUlt"></small></button>
+      <button data-a="jog">👥 Jogadores <small id="cJog"></small></button>
+      <button data-a="pok">🐾 Pokémon <small id="cPok"></small></button>
+    </div>
+    <div class="dica" id="dica"></div>
+    <div id="vUlt">
+      <table>
+        <thead><tr><th></th><th>Pokémon</th><th>Jogador</th><th>Quando</th></tr></thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+    <div id="vJog" hidden></div>
+    <div id="vPok" hidden></div>
     <div class="vazio" id="vazio" hidden></div>
-    <div class="ranks" id="ranks"></div>
   </div>
   <aside class="lado" id="lado"><div class="vazio">Clique num shiny da lista para ver a ficha dele.</div></aside>
 </div>
@@ -114,6 +150,13 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nv = n => Number(n || 0).toLocaleString('pt-BR');
   let S = null, RET = { looks: {}, img: {} }, sel = null, ultimoTopo = 0, pedidos = new Set(), mostrar = 300;
+  let aba = 'ult';
+  try { aba = ['ult', 'jog', 'pok'].includes(localStorage.getItem('sh-aba')) ? localStorage.getItem('sh-aba') : 'ult'; } catch {}
+  const DICAS = {
+    ult: 'Cada linha é um shiny anunciado no chat, do mais novo para o mais velho. Clique numa linha para ver a ficha dele.',
+    jog: 'Todos os jogadores que pegaram shiny no período, de quem pegou mais para quem pegou menos, com cada pokémon que pegou. Clique num pokémon para ver a ficha, ou no nome para ver só os shinies dele.',
+    pok: 'Cada espécie que saiu shiny no período, da que mais saiu para a que menos saiu, e quem pegou. Clique na espécie para ver a ficha do mais recente, ou num jogador para ver só os shinies dele.'
+  };
   const IVK = [['hp', 'HP'], ['atk', 'Ataque'], ['def', 'Defesa'], ['spAtk', 'At. Esp.'], ['spDef', 'Def. Esp.'], ['speed', 'Veloc.']];
 
   function retrato(sp) {
@@ -148,8 +191,51 @@
     const ult = S.lista.at(-1);
     $('ult').innerHTML = ult ? `Último: ${esc(ult.nome)} de <span class="nick">${esc(ult.nick)}</span>, ${quando(ult.em)}` : 'Esperando o primeiro anúncio de shiny no chat do jogo.';
     const L = filtrados().slice().reverse();
-    const faltam = [...new Set(L.slice(0, mostrar).map(x => x.sp).filter(sp => sp > 0 && !(sp in (RET.looks || {})) && !pedidos.has(sp)))];
+    // Agrupados: por jogador e por espécie (L já vem do mais novo para o mais velho)
+    const porJog = new Map(), porPok = new Map();
+    for (const x of L) {
+      const j = porJog.get(x.nick) || porJog.set(x.nick, { nick: x.nick, total: 0, ult: x, esp: new Map() }).get(x.nick);
+      j.total++;
+      const e = j.esp.get(x.sp) || j.esp.set(x.sp, { sp: x.sp, nome: x.nome, n: 0, ult: x }).get(x.sp);
+      e.n++;
+      const k = x.sp > 0 ? x.sp : x.nome;
+      const p = porPok.get(k) || porPok.set(k, { sp: x.sp, nome: x.nome, total: 0, ult: x, gente: new Map() }).get(k);
+      p.total++;
+      p.gente.set(x.nick, (p.gente.get(x.nick) || 0) + 1);
+    }
+    const JOG = [...porJog.values()].sort((a, b) => b.total - a.total || b.ult.em - a.ult.em);
+    const POK = [...porPok.values()].sort((a, b) => b.total - a.total || b.ult.em - a.ult.em);
+    $('cUlt').textContent = nv(L.length);
+    $('cJog').textContent = nv(JOG.length);
+    $('cPok').textContent = nv(POK.length);
+    for (const b of $('abas').children) b.classList.toggle('on', b.dataset.a === aba);
+    $('dica').textContent = DICAS[aba];
+    $('vUlt').hidden = aba !== 'ult';
+    $('vJog').hidden = aba !== 'jog';
+    $('vPok').hidden = aba !== 'pok';
+    // Os retratos que faltam, só dos que aparecem na aba aberta
+    const vis = aba === 'ult' ? L.slice(0, mostrar).map(x => x.sp)
+      : aba === 'jog' ? JOG.slice(0, mostrar).flatMap(j => [...j.esp.keys()]) : POK.slice(0, mostrar).map(p => p.sp);
+    const faltam = [...new Set(vis.filter(sp => sp > 0 && !(sp in (RET.looks || {})) && !pedidos.has(sp)))];
     if (faltam.length) { faltam.forEach(sp => pedidos.add(sp)); api.shRetratos(faltam); }
+    const maisBtn = (n) => n > mostrar ? `<div class="mut" style="text-align:center;padding:10px"><button class="mais">Mostrar mais ${nv(Math.min(300, n - mostrar))}</button></div>` : '';
+    const chipPk = (sp, nome, n, ult) => `<span class="chip${sel === chave(ult) ? ' sel' : ''}" data-k="${esc(chave(ult))}" title="${esc(nome)}${n > 1 ? `: ${n} shinies` : ''} · clique para ver a ficha do mais recente">${retrato(sp)}${esc(nome)}${n > 1 ? ` <span class="x">×${n}</span>` : ''}</span>`;
+    const maxJ = JOG[0]?.total || 1, maxP = POK[0]?.total || 1;
+    $('vJog').innerHTML = JOG.slice(0, mostrar).map((j, i) => `<div class="grupo">
+        <div class="pos">${i + 1}º</div>
+        <div class="quem"><b class="nick gente-nome" data-nick="${esc(j.nick)}" style="cursor:pointer" title="Ver só os shinies de ${esc(j.nick)}">${esc(j.nick)}</b>
+          <span class="mut">${nv(j.total)} shin${j.total > 1 ? 'ies' : 'y'} · ${nv(j.esp.size)} espécie${j.esp.size > 1 ? 's' : ''}</span>
+          <span class="mut">último: ${quando(j.ult.em)}</span><div class="barra" style="width:${Math.max(4, j.total / maxJ * 100).toFixed(0)}%"></div></div>
+        <div class="chips">${[...j.esp.values()].sort((a, b) => b.n - a.n || b.ult.em - a.ult.em).map(e => chipPk(e.sp, e.nome, e.n, e.ult)).join('')}</div>
+      </div>`).join('') + maisBtn(JOG.length);
+    $('vPok').innerHTML = POK.slice(0, mostrar).map((p, i) => `<div class="grupo pok">
+        <div class="pos">${i + 1}º</div>
+        <div class="quem"><span class="ret chip-ret" data-k="${esc(chave(p.ult))}" style="cursor:pointer" title="Ver a ficha do mais recente">${retrato(p.sp)}</span>
+          <div><b>${esc(p.nome)}</b>${p.ult.mit ? '<span class="tag mit">MÍTICO</span>' : p.ult.lend ? '<span class="tag lend">LENDÁRIO</span>' : ''}
+          <span class="mut" style="display:block">${nv(p.total)} shin${p.total > 1 ? 'ies' : 'y'} · ${nv(p.gente.size)} jogador${p.gente.size > 1 ? 'es' : ''}</span>
+          <span class="mut" style="display:block">último: ${quando(p.ult.em)}</span><div class="barra" style="width:${Math.max(4, p.total / maxP * 100).toFixed(0)}%"></div></div></div>
+        <div class="chips">${[...p.gente].sort((a, b) => b[1] - a[1]).map(([nick, n]) => `<span class="chip gente" data-nick="${esc(nick)}" title="Ver só os shinies de ${esc(nick)}">${esc(nick)}${n > 1 ? ` <span class="x">×${n}</span>` : ''}</span>`).join('')}</div>
+      </div>`).join('') + maisBtn(POK.length);
     const topo = L[0]?.em || 0;
     $('tb').innerHTML = L.slice(0, mostrar).map(x => {
       const k = chave(x);
@@ -157,19 +243,19 @@
       return `<tr class="lin${sel === k ? ' sel' : ''}${x.em > ultimoTopo && ultimoTopo ? ' novo' : ''}" data-k="${esc(k)}">
         <td class="ret">${retrato(x.sp)}</td><td><b>${esc(x.nome)}</b>${tags}</td>
         <td class="nick">${esc(x.nick)}</td><td>${quando(x.em)}</td></tr>`;
-    }).join('') + (L.length > mostrar ? `<tr><td colspan="4" class="mut" style="text-align:center;padding:10px"><button id="mais">Mostrar mais ${nv(Math.min(300, L.length - mostrar))}</button></td></tr>` : '');
+    }).join('') + (L.length > mostrar ? `<tr><td colspan="4" class="mut" style="text-align:center;padding:10px"><button class="mais">Mostrar mais ${nv(Math.min(300, L.length - mostrar))}</button></td></tr>` : '');
     ultimoTopo = Math.max(ultimoTopo, topo);
     $('vazio').hidden = L.length > 0;
     $('vazio').innerHTML = S.lista.length ? 'Nenhum shiny com esses filtros.' : 'Nenhum shiny registrado ainda.<br>Deixe pelo menos uma conta aberta no jogo: cada shiny anunciado no chat entra aqui na hora.';
-    if ($('mais')) $('mais').onclick = () => { mostrar += 300; render(); };
-    // Os mais capturados e quem mais capturou, no período escolhido
-    const conta = (f) => { const m = new Map(); for (const x of L) m.set(f(x), (m.get(f(x)) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 10); };
-    $('ranks').innerHTML = L.length ? `<div><h3>Shinies que mais saíram</h3><ol>${conta(x => x.nome).map(([n, q]) => `<li>${esc(n)} <span class="mut">· ${nv(q)}</span></li>`).join('')}</ol></div>
-      <div><h3>Quem mais capturou</h3><ol>${conta(x => x.nick).map(([n, q]) => `<li class="nick">${esc(n)} <span class="mut">· ${nv(q)}</span></li>`).join('')}</ol></div>` : '';
+    document.querySelectorAll('button.mais').forEach(b => { b.onclick = () => { mostrar += 300; render(); }; });
   }
 
   document.addEventListener('click', e => {
-    const tr = e.target.closest('tr.lin');
+    const ab = e.target.closest('#abas button');
+    if (ab) { aba = ab.dataset.a; mostrar = 300; try { localStorage.setItem('sh-aba', aba); } catch {} return render(); }
+    const gente = e.target.closest('[data-nick]');
+    if (gente) { $('busca').value = gente.dataset.nick; aba = 'jog'; mostrar = 300; return render(); }
+    const tr = e.target.closest('tr.lin, .chip[data-k], .chip-ret[data-k]');
     if (!tr) return;
     const k = tr.dataset.k, x = S.lista.find(y => chave(y) === k);
     if (!x) return;

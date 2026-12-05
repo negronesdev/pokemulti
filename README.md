@@ -22,7 +22,7 @@ O instalador é feito a partir desse código, com os comentários retirados e o 
 
 Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.4.1 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`5e6767555e452f5ce668dc6b24676ef11941d4ae048dd9c5dd214e15c9b94afc`
+`ef120b8b9f9415357d94051b813319f80b7dced48940cc33b28c040d9e552cce`
 
 ## Android (versão de teste)
 

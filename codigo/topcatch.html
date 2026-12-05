@@ -35,12 +35,14 @@
   <label class="liga"><input type="checkbox" id="ligado"> Ligada</label>
   <span class="mut">Conta</span> <select id="conta"></select>
   <span class="mut">Tempo máximo por hunt</span> <input type="number" id="minutos" min="1" max="240"> <span class="mut">min</span>
+  <label class="mut" title="Quando não sobrar hunt liberada com espécie faltando, leva a conta para a hunt do cartão &quot;Melhor para XP do pokémon&quot; da 🗺 Melhor hunt"><input type="checkbox" id="depois"> no fim, ir para a Melhor hunt</label>
   <span class="sp"></span>
   <span class="mut" id="resumo"></span>
 </header>
 <main>
   <div class="nota">Vai de hunt em hunt atrás das espécies que ainda faltam no <b>Top Catch da semana</b>, primeiro as hunts com mais espécies faltando. Só troca de hunt com a <b>trava do combate</b> livre (a mesma do "Ir para o Centro Pokemon") e respeitando o tempo entre trocas do jogo. Quem lança as bolas é o próprio jogo (o "Lançar sem parar" do VIP). Se o pokémon cair numa hunt, ela é pulada. Enquanto estiver ligada, não troque de hunt na mão nessa conta.</div>
   <div class="caixa" id="caixaSit"><h2>Agora</h2><div id="situacao">…</div></div>
+  <div class="caixa" id="caixaMax" style="display:none"><h2>O máximo com o seu nível</h2><div id="maximo"></div></div>
   <div class="caixa"><h2>Fila (hunts liberadas com espécie faltando)</h2>
     <table><thead><tr><th>Hunt</th><th>Nível</th><th>Faltam</th></tr></thead><tbody id="fila"></tbody></table>
     <div class="mut" id="filaVazia" style="margin-top:6px"></div>
@@ -51,14 +53,16 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let mexendo = false;
-  const salvar = () => api.tcSalvar({ ligado: $('ligado').checked, conta: Number($('conta').value), minutos: Number($('minutos').value) });
+  const salvar = () => api.tcSalvar({ ligado: $('ligado').checked, conta: Number($('conta').value), minutos: Number($('minutos').value), depois: $('depois').checked });
   $('ligado').onchange = salvar;
+  $('depois').onchange = salvar;
   $('conta').onchange = salvar;
   $('minutos').onfocus = () => { mexendo = true; };
   $('minutos').onchange = () => { mexendo = false; salvar(); };
   api.onTc(s => {
     const c = s.cfg;
     $('ligado').checked = !!c.ligado;
+    $('depois').checked = c.depois !== false;
     $('caixaSit').classList.toggle('ligada', !!c.ligado);
     const sel = $('conta');
     if (sel.options.length !== s.nomes.length) sel.innerHTML = s.nomes.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join('');
@@ -66,6 +70,15 @@
     if (!mexendo && document.activeElement !== $('minutos')) $('minutos').value = c.minutos;
     $('situacao').textContent = c.ligado ? s.situacao : (s.situacao.startsWith('desligada') ? s.situacao : 'desligada');
     $('resumo').textContent = s.semana ? `${s.capturadas} espécies na semana` : '';
+    const a = s.alcance;
+    $('caixaMax').style.display = a ? '' : 'none';
+    if (a) {
+      const n = v => Number(v).toLocaleString('pt-BR');
+      $('maximo').innerHTML = `Com o treinador no Nv ${n(a.nivel)}, as hunts liberadas têm <b>${n(a.maximo)} espécies</b> diferentes: é o máximo que dá para pegar nelas nesta semana. `
+        + `Você já pegou <b>${n(a.pegas)}</b> delas e faltam <b>${n(a.faltam)}</b>.`
+        + (a.acima ? ` Outras ${n(a.acima)} só aparecem em hunts de nível maior${a.proxNivel ? ` (a próxima, no Nv ${n(a.proxNivel)}, traz ${n(a.proxNovas)})` : ''}.` : ' Nenhuma espécie fica de fora por nível.')
+        + (s.capturadas > a.pegas ? ` As ${n(s.capturadas - a.pegas)} espécies a mais na sua conta vieram de fora das hunts (ovos, boss, eventos).` : '');
+    }
     $('fila').innerHTML = s.fila.map(h => `<tr class="${h.slug === s.hunt ? 'atual' : ''}"><td>${esc(h.nome)}${h.pulo ? `<div class="pulo">pulada: ${esc(h.pulo)}</div>` : ''}</td><td>${h.nivel}</td><td>${esc(h.faltam.join(', '))}</td></tr>`).join('');
     $('filaVazia').textContent = s.fila.length ? '' : (c.ligado ? 'A fila aparece quando a conta mandar a lista da semana.' : 'Ligue para montar a fila.');
     const log = $('log'), noFim = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;

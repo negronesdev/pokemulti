@@ -1,6 +1,12 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.4.2', data: '05/12/2026', itens: [
+    ['🗡 Abates', 'Painel novo: quantos pokémon cada conta derrotou hoje, na semana e no mês, com um gráfico dos últimos 30 dias e as espécies que mais derrotou. O número vem da Pokédex do jogo e começa a contar a partir de hoje.'],
+    ['📡 Etiquetas do Radar sem piscar', 'A etiqueta de cada card do Mercado agora fica dentro do card, logo abaixo das marcas do pokémon, com o veredito e o valor de mercado. Ela não some mais quando o jogo redesenha a lista, e os anúncios não ficam presos em "avaliando".'],
+    ['✨ Monitor de Shiny em abas', 'Últimos, Jogadores e Pokémon: veja quem capturou e quais pokémon cada jogador pegou, ou quem já pegou cada espécie.'],
+    ['🏆 Top Catch até onde o seu nível alcança', 'A Caça do Top Catch mostra quantas espécies da semana o nível da conta consegue pegar e, se você marcar, leva a conta para a Melhor hunt quando a caça acaba.']
+  ] },
   { versao: '1.4.1', data: '04/12/2026', itens: [
     ['🔧 Melhor hunt e Pokédex de volta', 'A atualização 1.519 do jogo tirou dois arquivos que o app lia para montar o catálogo de espécies, e a Melhor hunt ficava parada em "Esperando o catálogo de espécies". Agora o app acompanha o jogo novo.'],
     ['🔋 Economia do jogo nas contas escondidas', 'Com o 🍃 Ultra leve ligado, a conta que sai da tela liga a economia de bateria ULTRA do próprio jogo, e desliga quando você volta para ela. A caçada continua igual e o PC trabalha menos.'],
