@@ -147,37 +147,46 @@ function applyZoom(wc) {
 }
 
 // Limite de quadros por segundo: troca o requestAnimationFrame da página por um que só deixa
-// passar N quadros por segundo. Todos os callbacks do mesmo quadro rodam juntos; os de quadros
-// pulados esperam o próximo liberado. Só a animação fica menos fluida, a caçada é no servidor.
+// passar N quadros por segundo. Só a animação fica menos fluida, a caçada é no servidor.
+// Espera a vez com setTimeout e só então pede o quadro. O jeito antigo pedia quadro a cada vsync (60 por segundo) e
+// pulava os que sobravam: no banco de teste de 04/12/2026 (WebGL a 15 quadros/s), a página caiu de 4% para 2% de um
+// núcleo, com o mesmo desenho.
 const FPS_SCRIPT = `(() => {
   if (window.__pkmFps) return;
   const raf = window.requestAnimationFrame.bind(window);
   const caf = window.cancelAnimationFrame.bind(window);
   const map = new Map();
-  let seq = 0, last = -1;
+  let seq = 0, last = -1e9;
   window.__pkmFps = { limit: 0 };
   window.requestAnimationFrame = cb => {
     const id = ++seq;
-    const run = ts => {
-      const lim = window.__pkmFps.limit;
-      if (lim && ts !== last && ts - last < 1000 / lim - 2) { map.set(id, raf(run)); return; }
-      last = ts;
-      map.delete(id);
-      cb(ts);
-    };
-    map.set(id, raf(run));
+    const lim = window.__pkmFps.limit;
+    const falta = lim ? 1000 / lim - 2 - (performance.now() - last) : 0;
+    const vai = () => map.set(id, { r: raf(ts => { map.delete(id); last = performance.now(); cb(ts); }) });
+    if (falta > 4) map.set(id, { t: setTimeout(vai, falta) }); else vai();
     return id;
   };
   window.cancelAnimationFrame = id => {
-    const r = map.get(id);
-    if (r != null) { caf(r); map.delete(id); }
+    const x = map.get(id); if (!x) return;
+    if (x.t != null) clearTimeout(x.t);
+    if (x.r != null) caf(x.r);
+    map.delete(id);
   };
 })();`;
 
 // A conta à vista (e a selecionada na grade) desenha a 30 quadros/s desde 06/11/2026 (pedido do usuário depois da análise:
 // com a janela à frente, ela era 0,5 a 0,8 núcleo e a placa de vídeo outros 0,55 a 0,75). O botão direito no 🍃 troca
 // para sem limite. As não selecionadas na grade seguem o 🎞.
-const fpsFor = i => (cfg.grid && i !== active ? cfg.gridFps : (cfg.fpsVista ?? 30));
+// Janela sem foco: no máximo 10 quadros/s. Com um monitor só, o Pokeidle e o ROMulti abertos se cobrem, e a janela de
+// trás seguia desenhando a 30 (o Chromium não sabe que está coberta, porque o app desliga a detecção para não congelar
+// minimizado). Medido em 04/12/2026 com a janela atrás do ROMulti: a conta à vista com 0,6 a 1,2 núcleo e a placa de
+// vídeo outros 0,6 a 0,9.
+const FPS_SEM_FOCO = 10;
+const semFoco = () => !!win && !win.isDestroyed() && !win.isFocused();
+const fpsFor = i => {
+  const f = cfg.grid && i !== active ? cfg.gridFps : (cfg.fpsVista ?? 30);
+  return semFoco() ? Math.min(f || FPS_SEM_FOCO, FPS_SEM_FOCO) : f;
+};
 function applyFps(wc, i) {
   if (wc.isDestroyed()) return;
   wc.executeJavaScript(`${FPS_SCRIPT}; window.__pkmFps.limit = ${Number(fpsFor(i)) || 0};`).catch(() => {});
@@ -220,7 +229,65 @@ function applyVisibility(focus = true) {
   });
   applyTwitchVisibility();
   if (focus) views[active].webContents.focus();
+  views.forEach((v, i) => ecoJogoAgendar(i, cfg.ultra && !(cfg.grid || i === active)));
   pushState();
+}
+
+// 🔋 ECONOMIA DO JOGO (04/12/2026, ideia do PokeIdle Multiview, MIT): com o 🍃 Ultra leve, a conta que sai da tela liga o
+// "ULTRA Economia de bateria" do PRÓPRIO jogo (⚙ → Desempenho): a página troca a tela inteira por uma caixa de texto e para
+// de repintar o HUD, o chat e os sprites. A caçada, o socket e tudo que o app escuta seguem iguais. O app liga pelos botões do
+// jogo, 5 s depois de a conta sair da tela, e desliga assim que ela volta; só desfaz o que ele fez (a marca `pkm-ultra`): o
+// ULTRA que a pessoa ligou à mão fica como está.
+const ECO_JOGO_ESPERA_MS = 5000;
+const ecoJogoTimer = [];
+const ECO_JOGO_JS = ligar => `(async () => {
+  const vez = window.__pkmEcoVez = (window.__pkmEcoVez || 0) + 1, velha = () => window.__pkmEcoVez !== vez;
+  const pr = await import('/preferencias.mjs').catch(() => null);
+  if (!pr?.ultraLigado) return 'sem preferencias.mjs';
+  const nossa = () => { try { return localStorage.getItem('pkm-ultra') === '1'; } catch { return false; } };
+  const marca = v => { try { v ? localStorage.setItem('pkm-ultra', '1') : localStorage.removeItem('pkm-ultra'); } catch {} };
+  const naTela = () => document.documentElement.classList.contains('modo-ultra');
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  for (let k = 0; k < (${ligar} ? 90 : 20); k++) { // ligar: espera até 3 min a conta entrar
+    if (velha()) return 'substituída';
+    if (${ligar}) {
+      if (pr.ultraLigado() && naTela()) return nossa() ? 'já estava (nosso)' : 'já estava (da pessoa)';
+      const app = document.querySelector('#app');
+      if (app && !app.classList.contains('hidden') && window.__pkmEu) {
+        let mexi = false;
+        if (!pr.ultraLigado()) {
+          mexi = true;
+          document.querySelector('#btn-config')?.click();
+          await espera(300);
+          if (velha()) return 'substituída';
+          document.querySelector('#cfg-ultra')?.click();
+          await espera(300);
+        }
+        if (naTela()) { marca(true); return 'liguei'; }
+        if (mexi && pr.ultraLigado()) pr.definirUltra(false);
+      }
+    } else {
+      if (!nossa()) return 'deixei como está';
+      if (!pr.ultraLigado() && !naTela()) { marca(false); return 'já estava desligado'; }
+      const sair = document.querySelector('#ultra-sair');
+      if (sair) sair.click(); else pr.definirUltra(false);
+      await espera(300);
+      if (!pr.ultraLigado() && !naTela()) { marca(false); return 'desliguei'; }
+    }
+    await espera(2000);
+  }
+  return 'não deu (a conta não ficou pronta)';
+})()`;
+function ecoJogoAgendar(i, ligar) {
+  clearTimeout(ecoJogoTimer[i]);
+  const wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  ecoJogoTimer[i] = setTimeout(() => {
+    if (wc.isDestroyed()) return;
+    wc.executeJavaScript(ECO_JOGO_JS(ligar)).then(r => {
+      if (r && r !== 'substituída' && r !== 'deixei como está' && !r.startsWith('já estava')) appLog(`economia do jogo: ${cfg.names[i]} ${r}`);
+    }).catch(() => {});
+  }, ligar ? ECO_JOGO_ESPERA_MS : 0);
 }
 
 function pushState() {
@@ -596,6 +663,23 @@ const HUNT_ESCUTA = `(() => {
       q: p.quality ?? p.qualidade, ivs: iv(p.ivs), z: p.tmElemental || '', zf: p.tmFisico === true, aoe: !!(p.tmAoe ?? p.tm_aoe),
       ref: refino(p.refino), slot: p.slot ?? null, ativo: p.id === eu.activeId }));
   };
+  // 🎯 Prey diária (04/12/2026, ideia do PokeIdle Multiview, MIT): as cartelas de hoje como o próprio jogo lê
+  // (shared/prey.mjs: preyDoMomento e cartelasLiberadas sobre o automation do estado). Cada cartela liberada: 'rolar' (a
+  // roletada grátis do dia ainda não saiu), 'escolher' (rolou e falta escolher o pokémon) ou 'ok'. Só lê.
+  window.__pkmPrey = async () => {
+    const eu = window.__pkmEu;
+    if (!eu || !eu.automation) return null;
+    const pr = await import('/shared/prey.mjs').catch(() => null);
+    if (!pr || !pr.preyDoMomento) return { erro: 'o jogo está sem a Prey' };
+    const hoje = pr.preyDoMomento(eu.automation, Date.now() + (window.__pkmOffset || 0));
+    const n = pr.cartelasLiberadas(eu.automation);
+    const cartelas = [];
+    for (let i = 0; i < n; i++) {
+      const c = hoje.cartelas[i];
+      cartelas.push({ estado: !c || !c.bonus ? 'rolar' : c.pk == null ? 'escolher' : 'ok', pk: c ? c.pk : null, bonus: c ? c.bonus : null, est: c ? c.est : null });
+    }
+    return { dia: hoje.dia, cartelas };
+  };
   // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs); do servidor, só o torre.info
   // que a janela da Torre também pede (no máximo um a cada 20 s). Nunca entra na Torre.
   window.__pkmTorre = async pedir => {
@@ -729,7 +813,9 @@ const HUNT_ESCUTA = `(() => {
     const vis = s => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden'); };
     const contaMs = s => { const n = parseFloat(String(document.querySelector(s)?.textContent || '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? Math.ceil(n * 1000) : 1000; };
     let travaMs, travaDe;
-    if (vis('#hunt-saida') && document.querySelector('#ir-centro')) { travaMs = document.querySelector('#ir-centro').disabled ? contaMs('#ir-centro-conta') : 0; travaDe = 'botão'; }
+    const ultra = document.documentElement.classList.contains('modo-ultra'); // 🔋 no ULTRA do jogo, os botões não se repintam
+    if (ultra) { travaMs = eu.huntSlug && !eu.noCentro ? Math.max(0, (Number(eu.centroLivreEm) || 0) - agoraSrv) : 0; travaDe = 'servidor'; }
+    else if (vis('#hunt-saida') && document.querySelector('#ir-centro')) { travaMs = document.querySelector('#ir-centro').disabled ? contaMs('#ir-centro-conta') : 0; travaDe = 'botão'; }
     else if (vis('#eco-ir-centro')) { travaMs = document.querySelector('#eco-ir-centro').disabled ? contaMs('#eco-ir-centro-conta') : 0; travaDe = 'botão'; }
     else { travaMs = eu.huntSlug && !eu.noCentro ? Math.max(0, (Number(eu.centroLivreEm) || 0) - agoraSrv) : 0; travaDe = 'servidor'; }
     const d = window.__pkmTcDados, semana = String(eu.topCatch?.s ?? '');
@@ -1533,7 +1619,9 @@ const precoOpcoes = () => {
     alertaPct: Math.min(90, Math.max(5, Number(cfg.precos.alertaPct) || 30)),
     alertaMinUnid: Math.max(0, Number(cfg.precos.alertaMinUnid ?? 20)),
     vendidosMin: !Number(cfg.precos.vendidosMin) ? 0 : Math.max(10, Number(cfg.precos.vendidosMin)),
-    alertas: cfg.precos.alertas !== false
+    alertas: cfg.precos.alertas !== false,
+    // 03/12/2026, pedido do usuário: as pedras não dão mais para revender. Fora da lista e dos avisos; a consulta ao jogo é a mesma
+    semStones: cfg.precos.semStones !== false
   });
 };
 
@@ -1593,6 +1681,7 @@ function procurarOportunidades(itens, p) {
   const o = precoOpcoes();
   const novas = [];
   for (const [id, l] of Object.entries(itens)) {
+    if (o.semStones && ehStone(p.nomes[id])) continue;
     for (const moeda of ['orb', 'gold']) {
       if (moeda === 'orb' && ehStone(p.nomes[id])) continue;
       const c = COL_PRECO[moeda];
@@ -1722,9 +1811,10 @@ function precoSalvarOpcoes(novo) {
   const o = precoOpcoes();
   for (const k of ['verificarMin', 'historicoMin', 'alertaPct', 'alertaMinUnid', 'vendidosMin']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
   if ('alertas' in (novo ?? {})) o.alertas = !!novo.alertas;
+  if ('semStones' in (novo ?? {})) o.semStones = !!novo.semStones;
   precoOpcoes(); // aplica os limites
   saveCfg();
-  appLog(`preços: verificar a cada ${o.verificarMin} min, histórico a cada ${o.historicoMin} min, alerta a -${o.alertaPct}% com ${o.alertaMinUnid}+ vendas, avisos ${o.alertas ? 'ligados' : 'desligados'}, vendidos ${o.vendidosMin ? `a cada ${o.vendidosMin} min` : 'desligado'}`);
+  appLog(`preços: verificar a cada ${o.verificarMin} min, histórico a cada ${o.historicoMin} min, alerta a -${o.alertaPct}% com ${o.alertaMinUnid}+ vendas, avisos ${o.alertas ? 'ligados' : 'desligados'}, pedras ${o.semStones ? 'fora' : 'dentro'}, vendidos ${o.vendidosMin ? `a cada ${o.vendidosMin} min` : 'desligado'}`);
   precosEnviar();
 }
 
@@ -4051,6 +4141,44 @@ async function trTalvezAvisar() {
   } finally { trConferindo = false; }
 }
 
+// ---------- 🎯 Prey diária (04/12/2026, ideia do PokeIdle Multiview, MIT) ----------
+// A roletada grátis da Prey renova às 18:00 de Brasília, junto com a Torre. A cada 5 min o app lê as cartelas de cada conta
+// (window.__pkmPrey, só leitura) e avisa no Windows: uma vez quando o dia novo abre com alguma conta pendente, e de novo
+// entre 60 e 10 min antes da virada se ainda faltar. Pendente = cartela liberada sem a roletada grátis ou sem o pokémon
+// escolhido. Clicar no aviso mostra a primeira conta pendente. Desliga com cfg.prey.avisar = false.
+const pyAvisou = new Set(); // "dia|abriu" e "dia|fim"
+let pyConferindo = false;
+async function pyColher(i) {
+  const wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return null;
+  return Promise.race([wc.executeJavaScript('window.__pkmPrey ? window.__pkmPrey() : null'), espera(10000).then(() => null)]).catch(() => null);
+}
+const pyTexto = c => c.estado === 'rolar' ? 'falta a roletada grátis' : 'falta escolher o pokémon';
+async function pyTalvezAvisar(agora = Date.now()) {
+  if (cfg.prey?.avisar === false || pyConferindo || !Notification.isSupported()) return;
+  const DIA = 864e5, virada = Math.ceil((agora - 21 * 3600e3) / DIA) * DIA + 21 * 3600e3, falta = virada - agora;
+  pyConferindo = true;
+  try {
+    const pend = [];
+    let dia = '';
+    for (let i = 0; i < TOTAL; i++) {
+      const r = await pyColher(i);
+      if (!r || r.erro || !Array.isArray(r.cartelas)) continue;
+      dia = r.dia || dia;
+      const p = r.cartelas.map((c, k) => (c.estado === 'ok' ? null : `cartela ${k + 1}: ${pyTexto(c)}`)).filter(Boolean);
+      if (p.length) pend.push({ i, txt: `${cfg.names[i]} (${p.join('; ')})` });
+    }
+    if (!dia || !pend.length) return;
+    const fim = falta <= 60 * 60000 && falta >= 10 * 60000, chave = `${dia}|${fim ? 'fim' : 'abriu'}`;
+    if (pyAvisou.has(chave) || (!fim && pyAvisou.has(`${dia}|abriu`))) return;
+    pyAvisou.add(chave);
+    appLog(`prey: avisei (${fim ? 'falta pouco para a virada' : 'dia novo'}): ${pend.map(x => x.txt).join(', ')}`);
+    const n = new Notification({ title: fim ? '🎯 A Prey renova às 18:00' : '🎯 Prey do dia liberada', body: pend.map(x => x.txt).join('\n') });
+    n.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); select(pend[0].i); });
+    n.show();
+  } finally { pyConferindo = false; }
+}
+
 // ---------- 🏆 Caça do Top Catch (19/11/2026, pedido do usuário; por enquanto só no app pessoal) ----------
 // Numa conta escolhida, vai de hunt em hunt atrás das espécies que ainda faltam no Top Catch da semana. A lista da
 // semana vem do próprio jogo (topcatch.pedir, a mesma da tela do Top Catch) e cada captura nova chega no evento
@@ -5847,7 +5975,7 @@ function createGameView(i) {
   wc.on('render-process-gone', () => setTimeout(() => wc.reload(), 3000));
   wc.on('unresponsive', () => setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 15000));
   ['did-start-loading', 'did-stop-loading'].forEach(ev => wc.on(ev, pushState));
-  wc.on('did-finish-load', () => applyZoom(wc));
+  wc.on('did-finish-load', () => { applyZoom(wc); ecoJogoAgendar(i, cfg.ultra && !(cfg.grid || i === active)); }); // 🔋 a página recarregou
   wc.on('dom-ready', () => {
     applyFps(wc, i);
     aplicarMovimento(wc); // no Ultra leve; depois de uma queda do processo, prende o debugger de novo
@@ -5962,6 +6090,10 @@ function createWindow() {
   applyVisibility();
 
   win.on('resize', layout);
+  // Foco: a conta à vista volta ao limite normal; sem foco, cai para FPS_SEM_FOCO (ver fpsFor)
+  const fpsDoFoco = () => views.forEach((v, i) => applyFps(v.webContents, i));
+  win.on('focus', fpsDoFoco);
+  win.on('blur', fpsDoFoco);
   win.on('unresponsive', () => appLog('janela principal sem resposta'));
   win.on('responsive', () => appLog('janela principal voltou a responder'));
   // ❓ Ajuda e o ícone perto do relógio (21/11/2026, iguais aos da venda). A Ajuda vem antes: o menu do ícone pergunta a ela
@@ -6019,8 +6151,16 @@ function createWindow() {
     const pidsLives = new Set(lv.map(v => de(v.webContents)?.pid).filter(Boolean));
     const lives = mb([...pidsLives].reduce((s, pid) => s + porPid.get(pid).memory.workingSetSize, 0));
     const gpu = met.find(m => m.type === 'GPU');
+    // 🔋 CPU dos últimos 5 min (04/12/2026, para medir a economia do jogo): o tempo de CPU acumulado de cada processo, em % de
+    // um núcleo. Processo que mudou de pid (recarregou) entra na próxima leitura.
+    const agoraCpu = Date.now(), seg = (agoraCpu - (memLog.em || 0)) / 1000, ant = memLog.cpu || new Map();
+    const usoDe = m => { const c = m?.cpu?.cumulativeCPUUsage, a = ant.get(m?.pid); return c != null && a != null && seg > 0 ? Math.max(0, (c - a) / seg * 100) : null; };
+    const cpuContas = views.map(v => { const u = usoDe(de(v.webContents)); return u == null ? '?' : Math.round(u); });
+    const cpuTotal = met.reduce((t, m) => { const u = usoDe(m); return u == null ? t : t + u; }, 0);
+    memLog.cpu = new Map(met.map(m => [m.pid, m.cpu?.cumulativeCPUUsage])); memLog.em = agoraCpu;
     appLog(`memória: app ${total} MB, livre no PC ${Math.round(os.freemem() / 1048576)} MB, ${lv.length} lives abertas` +
-      ` (contas ${contas.join('/')} MB, lives ${lives} MB, GPU ${gpu ? mb(gpu.memory.workingSetSize) : '?'} MB${cfg.ultra ? ', ultra leve' : ''})`);
+      ` (contas ${contas.join('/')} MB, lives ${lives} MB, GPU ${gpu ? mb(gpu.memory.workingSetSize) : '?'} MB${cfg.ultra ? ', ultra leve' : ''})` +
+      (cpuContas.some(x => x !== '?') ? `; CPU 5 min: app ${Math.round(cpuTotal)}%, contas ${cpuContas.join('/')}% (100% = 1 núcleo)` : ''));
     if (cfg.ultra) faxina(de);
   };
   appLog(`abriu (versão ${app.getVersion()}, Electron ${process.versions.electron})`);
@@ -6032,6 +6172,7 @@ function createWindow() {
   setTimeout(precoColetar, 150000);
   setInterval(precoTalvezColetar, 60000);
   setInterval(() => trTalvezAvisar().catch(e => appLog(`torre: aviso (${e.message})`)), 60000); // 🗼
+  setInterval(() => pyTalvezAvisar().catch(e => appLog(`prey: aviso (${e.message})`)), 5 * 60000); // 🎯
   // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
   setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);
   // 📡 A varredura do Radar confere a cada 30 s se já passou o intervalo dela (e espera o Monitor de Pokémons)

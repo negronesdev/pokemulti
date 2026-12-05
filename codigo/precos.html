@@ -79,6 +79,7 @@
   <label>só se vendeu <input type="number" id="o-alertaMinUnid" min="0"> + un. na semana</label>
   <label title="Lê a Tabela de preços do jogo para saber quantos foram vendidos em cada dia. 0 desliga.">Contar os vendidos a cada <input type="number" id="o-vendidosMin" min="0" max="1440"> min</label>
   <label><input type="checkbox" id="o-alertas"> notificação do Windows</label>
+  <label title="Tira as pedras de evolução (Fire Stone, Rock Stone…) da lista e dos avisos. Os fragmentos continuam. O histórico delas segue guardado."><input type="checkbox" id="o-semStones"> não monitorar pedras</label>
 </div>
 <div class="controles">
   <span class="rot">Moeda</span>
@@ -181,6 +182,7 @@
       : 'Ainda sem verificação — a primeira sai alguns minutos depois de abrir o app, ou clique em "Verificar agora".';
     for (const k of ['verificarMin', 'historicoMin', 'alertaPct', 'alertaMinUnid', 'vendidosMin']) if (document.activeElement !== $('o-' + k)) $('o-' + k).value = o[k];
     $('o-alertas').checked = o.alertas;
+    $('o-semStones').checked = o.semStones;
 
     const lista = $('lista');
     if (!regs.length) { lista.innerHTML = '<div class="vazio">Ainda sem dados.</div>'; $('det').innerHTML = ''; renderAlertas(); return; }
@@ -191,7 +193,7 @@
       return { id, s, atual: s.length ? s[s.length - 1].v : null, pct: variacao(s), vm: vsMedia(ultimo[id]) };
     }).filter(l => l.atual != null && (!busca || (rot(l.id) + ' ' + nome(l.id)).toLowerCase().includes(busca))
       // Pedido do usuário (23/10/2026): as stones só interessam em coins; em gemas ficam de fora
-      && !(op.moeda === 'orb' && ehStone(l.id)));
+      && !((op.moeda === 'orb' || o.semStones) && ehStone(l.id)));
     const por = { barato: l => l.vm, alta: l => -l.pct, queda: l => l.pct };
     if (op.ordem === 'nome') linhas.sort((a, b) => rot(a.id).localeCompare(rot(b.id)));
     else {
@@ -221,7 +223,7 @@
 
   function renderAlertas() {
     const box = $('alertas');
-    const al = (dados?.alertas ?? []).slice().reverse();
+    const al = (dados?.alertas ?? []).filter(a => !(dados.opcoes.semStones && ehStone(a.id))).reverse();
     box.innerHTML = `<h2>🔔 Oportunidades avisadas (${al.length})</h2>`;
     if (!al.length) { box.insertAdjacentHTML('beforeend', `<div class="mut">Nenhuma ainda. O aviso sai quando o menor anúncio fica ${dados?.opcoes?.alertaPct ?? 30}% ou mais abaixo da média de venda de 7 dias.</div>`); return; }
     for (const a of al.slice(0, 60)) {
@@ -430,6 +432,7 @@
   $('cfg').onclick = () => { $('opcoes').classList.toggle('aberto'); $('cfg').classList.toggle('on'); };
   for (const k of ['verificarMin', 'historicoMin', 'alertaPct', 'alertaMinUnid', 'vendidosMin']) $('o-' + k).onchange = () => api.pcOpcoes({ [k]: Number($('o-' + k).value) });
   $('o-alertas').onchange = () => api.pcOpcoes({ alertas: $('o-alertas').checked });
+  $('o-semStones').onchange = () => api.pcOpcoes({ semStones: $('o-semStones').checked });
   window.onresize = () => regs.length && detalhe(regs[regs.length - 1].itens);
   api.onPcVend(v => {
     if (!dados) return;

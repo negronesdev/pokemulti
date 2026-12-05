@@ -16,10 +16,13 @@
 // juntas) e se ela tem Mega (`megasDaEspecie`) — as mesmas funções que dão as pistas do Mini Games.
 (async () => {
   const imp = (m) => import(`/shared/${m}.mjs`);
+  // As heranças de Orre saíram do jogo na 1.519 (04/12/2026): sem o arquivo, o passo é pulado, como no cliente novo.
+  // Antes, um import que falhava derrubava o catálogo inteiro (a Melhor hunt ficava em "Esperando o catálogo…").
+  const opc = (m) => imp(m).catch(() => null);
   const [outland, cruz, ramif, teto, megas, planilhas, especiais, orre, baseOut, ajustes, lookOrre, lookOut, mistico] = await Promise.all([
     imp('outland'), imp('evolucoes-cruzadas'), imp('evolucoes-ramificadas'), imp('teto-captura'), imp('megas'),
-    imp('golpes-planilhas'), imp('golpes-especiais'), imp('herdar-golpes-orre'), imp('herdar-base-outland'),
-    imp('ajustes-especie-espelho'), imp('herdar-looktype-orre'), imp('herdar-looktype-outland'), imp('mistico'),
+    imp('golpes-planilhas'), imp('golpes-especiais'), opc('herdar-golpes-orre'), imp('herdar-base-outland'),
+    imp('ajustes-especie-espelho'), opc('herdar-looktype-orre'), imp('herdar-looktype-outland'), opc('mistico'),
   ]);
   // Versão 3 (26/11/2026): a passiva de PvP de cada espécie (shared/pvp-passivas.mjs: BST até 500, a última evolução).
   // Se o jogo tirar o arquivo, o catálogo sai sem elas.
@@ -32,6 +35,7 @@
     const x = await json(`/assets/${f}.json`);
     if (x?.creatures?.length) lista.push(...x.creatures);
   }
+  if (outland.isEspelhoFantasmaPokeId) lista.splice(0, lista.length, ...lista.filter((c) => !outland.isEspelhoFantasmaPokeId(c.pokeId)));
   outland.aplicarRemapOutlandLista(lista);
   const lab = await json('/assets/creatures-sprites-lab.json');
   for (const p of lab?.patches ?? []) {
@@ -45,8 +49,9 @@
     for (const k of ['baseHp', 'baseAtk', 'baseDef', 'baseSpAtk', 'baseSpDef', 'baseSpeed']) if (typeof o[k] === 'number') c[k] = o[k];
     if (Array.isArray(o.attacks)) c.attacks = o.attacks.map((a) => ({ ...a }));
   }
+  ajustes.aplicarAjustesTipos?.((id) => lista.filter((c) => c.pokeId === id));
   planilhas.aplicarGolpesDasPlanilhas((id) => lista.filter((c) => c.pokeId === id));
-  lookOrre.herdarLooktypeOrre(lista);
+  lookOrre?.herdarLooktypeOrre(lista);
   lookOut.herdarLooktypeOutland(lista);
   baseOut.herdarBaseOutland(lista);
   cruz.aplicarCadeiasTruncadas(lista);
@@ -59,7 +64,7 @@
     if (outland.isOutlandPokeId(c.pokeId)) { c.evolvesToId = 0; c.evolveLevel = 0; }
     porId.set(c.pokeId, c);
   }
-  orre.herdarGolpesOrre(lista);
+  orre?.herdarGolpesOrre(lista);
   cruz.aplicarEvolucoesEntreGeracoes(lista);
   ramif.alinharNivelPadraoRamificado(lista);
   cruz.corrigirNiveisDeEvolucao(lista);
@@ -125,7 +130,7 @@
       t: [c.type1, c.type2].filter(Boolean),
       b: [c.baseHp, c.baseAtk, c.baseDef, c.baseSpAtk, c.baseSpDef, c.baseSpeed].map((v) => Number(v) || 0),
       g: (c.attacks ?? []).map((a) => [a.name, CAT[a.category] ?? 2, Number(a.power) || 0, Number(a.cooldownMs) || 0, Number(a.learnLevel) || 1, a.type || '']),
-      ...(mistico.ehLendarioOuMitico(c.pokeId) ? { l: 1 } : {}),
+      ...(mistico?.ehLendarioOuMitico?.(c.pokeId) ? { l: 1 } : {}),
       ...(megas.megasDaEspecie(c.pokeId).length ? { m: 1 } : {}),
       ...(evolui.length ? { e: evolui } : {}),
       ...(lk != null ? { i: posDoLook.get(lk) } : {}),

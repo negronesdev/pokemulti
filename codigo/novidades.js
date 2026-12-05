@@ -1,6 +1,12 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.4.1', data: '04/12/2026', itens: [
+    ['🔧 Melhor hunt e Pokédex de volta', 'A atualização 1.519 do jogo tirou dois arquivos que o app lia para montar o catálogo de espécies, e a Melhor hunt ficava parada em "Esperando o catálogo de espécies". Agora o app acompanha o jogo novo.'],
+    ['🔋 Economia do jogo nas contas escondidas', 'Com o 🍃 Ultra leve ligado, a conta que sai da tela liga a economia de bateria ULTRA do próprio jogo, e desliga quando você volta para ela. A caçada continua igual e o PC trabalha menos.'],
+    ['🎯 Aviso da Prey diária', 'Avisa no Windows quando o dia novo da Prey abre e alguma conta ainda não fez a roletada grátis ou não escolheu o pokémon, e de novo uma hora antes das 18:00.'],
+    ['📈 Pedras fora do Monitor de Preços', 'Como as pedras não podem mais ser revendidas, o Monitor de Preços pode tirá-las da lista e dos avisos (⚙ Configurar → não monitorar pedras). Os fragmentos continuam.']
+  ] },
   { versao: '1.4.0', data: '03/12/2026', itens: [
     ['🗼 Painel da Torre', 'Os chefes da Torre Eterna, até onde cada conta aguenta, o ganho esperado e um aviso antes das 18h. Durante a subida, o app não troca a conta de hunt.'],
     ['⚔ Equipes de torneio', 'Lê as regras do torneio e recomenda a equipe e a posição de cada pokémon: com os que você já tem ou a melhor possível. Pode comparar com times reais de torneios já encerrados. As porcentagens são estimativas, para comparar equipes entre si.'],
