@@ -1,6 +1,11 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.4.3', data: '08/12/2026', itens: [
+    ['🎟 Passe de Batalha automático', 'Na janela 🛒 Reposição, cada conta ganha a caixa "Resgatar o Passe de Batalha do dia sozinho". Marcada, o app resgata o dia logo depois da meia-noite e a sequência não zera. Só o resgate: ele não compra o Premium do passe.'],
+    ['🗳 Voto em um clique, de verdade', 'Quando o voto de uma conta libera, a janela do IdleHub dela aparece sozinha na frente, já carregada. É só clicar em votar; depois, a próxima conta aparece.'],
+    ['⚔ Campeonatos oficiais nas Equipes', 'Em "Torneios que já acabaram" aparecem também o Amador e o Mundial. Enquanto os replays estiverem abertos no jogo, o app guarda os times e as lutas para comparar com a sua equipe.']
+  ] },
   { versao: '1.4.2', data: '05/12/2026', itens: [
     ['🗡 Abates', 'Painel novo: quantos pokémon cada conta derrotou hoje, na semana e no mês, com um gráfico dos últimos 30 dias e as espécies que mais derrotou. O número vem da Pokédex do jogo e começa a contar a partir de hoje.'],
     ['📡 Etiquetas do Radar sem piscar', 'A etiqueta de cada card do Mercado agora fica dentro do card, logo abaixo das marcas do pokémon, com o veredito e o valor de mercado. Ela não some mais quando o jogo redesenha a lista, e os anúncios não ficam presos em "avaliando".'],

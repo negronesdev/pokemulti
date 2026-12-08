@@ -69,7 +69,8 @@
     Em cada conta, a <b>lista do que recomprar</b>: quando o estoque de um item ficar <b>abaixo</b> do primeiro número, o app compra na loja do jogo até chegar no segundo.
     No máximo <b>9.999 por compra</b> (o limite do jogo, o mesmo do "Máx"), uma de cada vez e na ordem da lista: a próxima só sai depois de a anterior aparecer no estoque.
     O <b>teto por dia</b> soma todos os itens da conta: passou dele, ela só volta a comprar depois da meia-noite.
-    Se a compra de um item não aparecer duas vezes seguidas, ele é desmarcado sozinho e o registro avisa.
+    Se a compra de um item não aparecer duas vezes seguidas, ele é desmarcado sozinho e o registro avisa.<br>
+    🎟 Com a caixa do <b>Passe de Batalha</b> marcada, o app resgata o dia do passe da conta sozinho (confere a cada 10 min; o dia vira à meia-noite). Só o resgate: não compra o Premium.
   </div>
   <div id="contas"></div>
   <h2>Registro</h2>
@@ -111,11 +112,13 @@
         <div class="linha mut">
           <span>gastar no máximo</span><input type="number" data-c="tetoDia" min="0" step="1000000"><span>coins por dia, somando a lista (0 = sem teto)</span>
         </div>
+        <div class="linha"><label class="liga"><input type="checkbox" data-c="passe">🎟 Resgatar o Passe de Batalha do dia sozinho</label><span class="mut ps-info"></span></div>
         <div class="info"></div>
         <div class="erro"></div>`;
       sec.querySelector('[data-c=ligado]').addEventListener('change', () => salvarDepois(i, 0));
       sec.querySelector('[data-c=tetoDia]').addEventListener('input', () => salvarDepois(i, 700));
       sec.querySelector('.agora').onclick = () => api.repAgora(i);
+      sec.querySelector('[data-c=passe]').addEventListener('change', e => api.passeSalvar(i, e.target.checked));
       sec.querySelector('.add').onclick = () => {
         const usados = new Set(rascunho[i].map(chave));
         const x = S.catalogo.find(y => !usados.has(chave(y)));
@@ -233,6 +236,9 @@
         }
       }
       estadoLinhas(i);
+      const ps = sec.querySelector('[data-c=passe]'), pu = S.passe?.ult?.[i];
+      if (document.activeElement !== ps) ps.checked = !!S.passe?.contas?.[i];
+      sec.querySelector('.ps-info').textContent = pu ? ` · ${hora(pu.em)}: ${pu.txt}` : '';
       const [txt, tom] = estadoDe(c, e);
       const et = sec.querySelector('.estado');
       et.textContent = txt;

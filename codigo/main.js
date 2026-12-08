@@ -448,8 +448,12 @@ const WS_ESCUTA = `(() => {
         const d = ev.data;
         if (typeof d !== 'string') return;
         // A resposta que o 📚 estudo pediu: fica com o app e não chega ao jogo
-        if (window.__pkmEstudo?.pend && d.indexOf('"t":"comunidade"') >= 0) {
-          try { const m = JSON.parse(d); if (m.t === 'comunidade' && window.__pkmEstudo.pend(m)) { ev.stopImmediatePropagation(); return; } } catch {}
+        // A resposta do resgate automático do 🎟 passe também fica com o app (senão a janela do passe abriria sozinha)
+        if (window.__pkmPasseEsp && d.indexOf('"t":"passe"') >= 0) {
+          try { const m = JSON.parse(d); if (m.t === 'passe' && window.__pkmPasseEsp(m)) { ev.stopImmediatePropagation(); return; } } catch {}
+        }
+        if (window.__pkmEstudo?.pend && (d.indexOf('"t":"comunidade"') >= 0 || d.indexOf('"t":"campeonato"') >= 0)) {
+          try { const m = JSON.parse(d); if ((m.t === 'comunidade' || m.t === 'campeonato') && window.__pkmEstudo.pend(m)) { ev.stopImmediatePropagation(); return; } } catch {}
         }
         // A vigia de sessão zumbi (main.js) olha quando chegou o último pedaço do combate
         if (d.indexOf('"t":"batalha"') >= 0) window.__pkmBatalhaEm = Date.now();
@@ -480,13 +484,20 @@ const WS_ESCUTA = `(() => {
         const fic = d.indexOf('"ranking.ficha"') >= 0;
         const tor = d.indexOf('"t":"torre"') >= 0; // 🗼 a resposta do torre.info
         const com = d.indexOf('"t":"comunidade"') >= 0; // ⚔ os torneios da comunidade
-        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !shy && !fic && !tor && !com) return;
+        const ami = d.indexOf('"t":"amigos"') >= 0; // 💬 as mensagens privadas entre amigos
+        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !shy && !fic && !tor && !com && !ami) return;
         try {
           const m = JSON.parse(d);
           if (m.t === 'erro') window.__pkmErro = { em: Date.now(), chave: String(m.chave || ''), msg: String(m.msg || '') };
           if (com && m.t === 'comunidade' && Array.isArray(m.lista)) window.__pkmTorneios = { em: Date.now(), lista: m.lista };
           if (tor && m.t === 'torre' && m.info) window.__pkmTorreInfo = { em: Date.now(), info: m.info };
           if (shy) { try { window.__pkmShinyChat?.(m); } catch {} }
+          // 💬 Cada mensagem privada que a conta recebe ou manda (a mesma que o jogo põe na conversa): as 200 últimas
+          if (ami && m.t === 'amigos' && m.dm) {
+            const L = (window.__pkmDms ||= []), x = m.dm;
+            L.push({ id: x.id ?? null, de: String(x.de || ''), para: String(x.para || ''), tx: String(x.texto ?? '').slice(0, 2000), ts: Number(x.ts) || Date.now(), tp: Number(x.tipo) || 0, v: x.valor ?? null });
+            if (L.length > 200) L.shift();
+          }
           if (fic && m.t === 'ranking.ficha') { try { window.__pkmShinyFichaResp?.(m); } catch {} }
           if (m.t === 'welcome' && Array.isArray(m.catalogoBolas)) {
             window.__pkmCatBolas = m.catalogoBolas.map(b => ({ id: b.id, nome: b.nome, preco: b.priceGold, compravel: !!b.compravel }));
@@ -663,6 +674,29 @@ const HUNT_ESCUTA = `(() => {
       q: p.quality ?? p.qualidade, ivs: iv(p.ivs), z: p.tmElemental || '', zf: p.tmFisico === true, aoe: !!(p.tmAoe ?? p.tm_aoe),
       ref: refino(p.refino), slot: p.slot ?? null, ativo: p.id === eu.activeId }));
   };
+  // 🎟 Passe de Batalha (07/12/2026, pedido do dono): o dia do passe como o próprio jogo lê (shared/passe-batalha.mjs,
+  // estadoDoPasse sobre eu.passe) e o resgate, a mesma mensagem do botão "Resgatar o dia". A resposta do resgate fica com o
+  // app (senão a janela do passe abriria sozinha na tela). Nunca compra o Premium.
+  window.__pkmPasse = async () => {
+    const eu = window.__pkmEu;
+    if (!eu) return null;
+    if (!eu.passe || typeof eu.passe !== 'object') return { erro: 'o jogo ainda não mandou o passe' };
+    const pb = await import('/shared/passe-batalha.mjs').catch(() => null);
+    if (!pb || !pb.estadoDoPasse) return { erro: 'o jogo está sem o passe' };
+    const agora = Date.now() + (window.__pkmOffset || 0), st = pb.estadoDoPasse({ passe: eu.passe }, agora);
+    return { nivel: Number(eu.level) || 0, nivelMin: pb.PASSE_NIVEL_MIN, dia: pb.diaDoPasse(agora), degrau: st.degrau, jaPegouHoje: !!st.jaPegouHoje, vipPendenteHoje: !!st.vipPendenteHoje };
+  };
+  window.__pkmPasseResgatar = () => new Promise(fim => {
+    if (window.__pkmPasseEsp || window.__pkmSock?.readyState !== 1) return fim({ erro: window.__pkmPasseEsp ? 'ocupado' : 'sem conexão' });
+    const acaba = r => { clearTimeout(relogio); window.__pkmPasseEsp = null; fim(r); };
+    const relogio = setTimeout(() => acaba({ erro: 'o jogo não respondeu' }), 12000);
+    window.__pkmPasseEsp = m => {
+      if (m.resgate) { acaba({ ok: { degrau: Number(m.resgate.degrau) || null, premios: Array.isArray(m.resgate.premios) ? m.resgate.premios.length : 0 } }); return true; }
+      if (m.recusa) { acaba({ erro: String(m.recusa) }); return true; }
+      return false;
+    };
+    if (!window.__pkmEnviar({ t: 'passe.resgatar' })) acaba({ erro: 'sem conexão' });
+  });
   // 🎯 Prey diária (04/12/2026, ideia do PokeIdle Multiview, MIT): as cartelas de hoje como o próprio jogo lê
   // (shared/prey.mjs: preyDoMomento e cartelasLiberadas sobre o automation do estado). Cada cartela liberada: 'rolar' (a
   // roletada grátis do dia ainda não saiu), 'escolher' (rolou e falta escolher o pokémon) ou 'ok'. Só lê.
@@ -737,7 +771,7 @@ const HUNT_ESCUTA = `(() => {
     window.__pkmEstudo.pend = m => {
       if (m.recusa) { acaba({ erro: String(m.recusa) }); return true; }
       if (tipo === 'fita' && m.fita && String(m.fita.partida) === chave) { acaba({ ok: m.fita }); return true; }
-      if (tipo === 'info' && !m.fita && !m.andou && String(m.campeonato?.id).replace('tc-', '') === chave.replace('tc-', '') && Array.isArray(m.inscritos)) { acaba({ ok: m }); return true; }
+      if (tipo === 'info' && !m.fita && !m.andou && String(m.campeonato?.id).replace('tc-', '') === chave.replace('tc-', '') && (Array.isArray(m.inscritos) || m.chave)) { acaba({ ok: m }); return true; }
       return false;
     };
     if (!window.__pkmEnviar(msg)) acaba({ erro: 'sem conexão' });
@@ -1514,7 +1548,8 @@ function repEnviar() {
         pend: e.pend && { tipo: e.pend.tipo, id: e.pend.id, qtd: e.pend.qtd }, ultima: e.ultima, pausa: e.pausa, regras: e.regras
       };
     }),
-    log: repLogs.slice(-100)
+    log: repLogs.slice(-100),
+    passe: { contas: psCfg().contas.slice(0, TOTAL), ult: psUlt.slice(0, TOTAL) }
   });
 }
 
@@ -4037,7 +4072,7 @@ async function eqDados() {
   }
   return { nomes: cfg.names.slice(0, TOTAL), especies, anuncios, reais: etTodos(), flags: boa.flags, matriz: boa.matriz, passivas: boa.passivas, regras: boa.regras,
     contas: contas.map(c => ({ erro: c.erro || '', lista: c.lista || null, torneios: c.torneios || [] })),
-    passados: (contas.find(c => c.passados?.length)?.passados || []).map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
+    passados: [...etOficiais(), ...(contas.find(c => c.passados?.length)?.passados || [])].map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
 }
 function abrirEquipes() {
   if (!licenca.premium()) return licenca.pedirPremium('As ⚔ Equipes de torneio');
@@ -4062,7 +4097,9 @@ ipcMain.handle('eq:precos', (_e, ids) => {
 // ---- 📚 Estudo dos torneios (03/12/2026, pedido do dono): guarda no PC a chave, os times do pódio e os replays dos torneios da
 // comunidade que já acabaram (o jogo os mostra a qualquer um por 1 dia). Um pedido a cada 2 s, só quando a pessoa clica; o que
 // já foi baixado não é pedido de novo. Fica em torneios/<id>/ na pasta de dados.
-const ET_ENTRE_MS = 2000, ET_ID = /^tc-[1-9]\d{0,11}$/, ET_PARTIDA = /^(?:[VP]\d{1,2}-\d{1,4}|GF)$/;
+// Desde 07/12/2026 também os campeonatos oficiais (Amador e Mundial), de id = a data: as mesmas lutas do PvP Ranqueado
+const ET_ENTRE_MS = 2000, ET_ID = /^(?:tc-[1-9]\d{0,11}|20\d\d-[01]\d-[0-3]\d)$/, ET_PARTIDA = /^(?:[VP]\d{1,2}-\d{1,4}|GF\d?)$/;
+const etOficial = id => /^\d/.test(id);
 const etPasta = id => path.join(app.getPath('userData'), 'torneios', id);
 let etRodando = null;
 const etEnviar = () => { if (eqWin && !eqWin.isDestroyed()) eqWin.webContents.send('etestado', etRodando ? { ...etRodando, parar: undefined } : null); };
@@ -4080,7 +4117,8 @@ async function etBaixar(id) {
   etEnviar();
   let fim = '';
   try {
-    const r = await etPedir({ t: 'comunidade.info', id }, 'info', id);
+    const tp = etOficial(id) ? 'campeonato' : 'comunidade';
+    const r = await etPedir({ t: tp + '.info', id }, 'info', id);
     if (!r.ok) throw new Error(r.erro);
     const { lista, eu, criador, ...info } = r.ok;
     fs.writeFileSync(path.join(p, 'info.json'), JSON.stringify(info));
@@ -4093,7 +4131,7 @@ async function etBaixar(id) {
     for (const x of falta) {
       if (etRodando.parar) { fim = 'parado'; break; }
       await espera(ET_ENTRE_MS);
-      const f = await etPedir({ t: 'comunidade.fita', id, partida: x.id }, 'fita', x.id);
+      const f = await etPedir({ t: tp + '.fita', id, partida: x.id }, 'fita', x.id);
       if (!f.ok) { if (++erros >= 5) throw new Error(f.erro); await espera(5000); continue; }
       erros = 0;
       const arq = path.join(p, x.id + '.json.gz');
@@ -4102,6 +4140,7 @@ async function etBaixar(id) {
       etRodando.feito++;
       etEnviar();
     }
+    if (!L.length && info.campeonato?.replaysAbertos === false) fim = 'os replays deste já fecharam (o jogo só mostra até fecharem as inscrições do campeonato seguinte); a chave ficou guardada';
     fim ||= `pronto: ${etRodando.feito} de ${L.length} lutas guardadas`;
   } catch (e) { fim = `parou: ${e.message}`; }
   appLog(`estudo: ${id} ${fim}`);
@@ -4128,7 +4167,8 @@ function etTimes(id) {
       });
     } catch {}
   }
-  const t = { v: 1, n: fitas.length, id, nome: String(info.campeonato?.nome || id), regras: info.campeonato?.regras || {}, times: [...J.values()] };
+  const c = info.campeonato || {}, nome = c.nome || (c.tipo ? `Campeonato ${c.tipo === 'amador' ? 'Amador' : 'Mundial'} #${c.numero || '?'}` : id);
+  const t = { v: 1, n: fitas.length, id, nome: String(nome), regras: c.regras || {}, times: [...J.values()] };
   try { fs.writeFileSync(path.join(p, 'times.json'), JSON.stringify(t)); } catch {}
   return t;
 }
@@ -4136,6 +4176,19 @@ function etTodos() {
   let l = [];
   try { l = fs.readdirSync(path.join(app.getPath('userData'), 'torneios')).filter(x => ET_ID.test(x)); } catch {}
   return l.map(id => { try { return etTimes(id); } catch { return null; } }).filter(Boolean);
+}
+// Os campeonatos oficiais que já acabaram: Amador todo dia 15 (desde 10/2026) e Mundial no último dia do mês (desde 09/2026), à meia-noite de Brasília
+function etOficiais() {
+  const out = [], agora = Date.now(), d2 = n => String(n).padStart(2, '0');
+  for (let k = 0; k < 4; k++) {
+    const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - k);
+    const a = d.getUTCFullYear(), m = d.getUTCMonth() + 1, ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+    for (const [tipo, dia, desde] of [['Amador', 15, 2026 * 12 + 10], ['Mundial', ultimo, 2026 * 12 + 9]]) {
+      const n = a * 12 + m - desde + 1, id = `${a}-${d2(m)}-${d2(dia)}`, lutasEm = Date.parse(`${id}T03:00:00Z`);
+      if (n >= 1 && lutasEm < agora - 36e5) out.push({ id, nome: `Campeonato ${tipo} #${n}`, lutasEm, inscritos: 0, replays: true, campeao: '', regras: {} });
+    }
+  }
+  return out.sort((x, y) => y.lutasEm - x.lutasEm);
 }
 ipcMain.on('et:baixar', (_e, id) => { etBaixar(String(id)); });
 ipcMain.on('et:parar', () => { if (etRodando) etRodando.parar = true; });
@@ -4200,6 +4253,51 @@ async function trTalvezAvisar() {
     n.show();
   } finally { trConferindo = false; }
 }
+
+// ---------- 🎟 Passe de Batalha automático (07/12/2026, pedido do dono) ----------
+// Com a caixa marcada na janela 🛒, a cada 10 min o app lê o passe de cada conta (window.__pkmPasse) e, se o dia ainda
+// não foi resgatado (ou se o Premium do dia ficou pendente, para quem já tem o Premium), manda o mesmo resgate do botão
+// "Resgatar o dia". O dia do passe vira à meia-noite de Brasília. Só resgata: não compra o Premium nem gasta nada.
+// No máximo 3 tentativas por conta e por dia, 20 min entre elas. Liga por conta em cfg.passe.contas[i].
+const psTentou = new Map(); // "conta|dia|free/vip" -> { n, em }
+const psUlt = [];           // o último resgate de cada conta, para a janela
+let psRodando = false;
+function psCfg() { const p = (cfg.passe ??= {}); if (!Array.isArray(p.contas)) p.contas = []; return p; }
+const psLer = (wc, js, ms) => Promise.race([wc.executeJavaScript(js), espera(ms).then(() => null)]).catch(e => ({ erro: e.message }));
+async function psRodar() {
+  const P = psCfg();
+  if (psRodando || !P.contas.some(Boolean)) return;
+  psRodando = true;
+  try {
+    for (let i = 0; i < TOTAL; i++) {
+      const wc = views[i]?.webContents;
+      if (!P.contas[i] || !wc || wc.isDestroyed() || wc.isLoading()) continue;
+      const st = await psLer(wc, 'window.__pkmPasse ? window.__pkmPasse() : null', 10000);
+      if (!st || st.erro || st.nivel < st.nivelMin) continue;
+      const tipo = !st.jaPegouHoje ? 'free' : st.vipPendenteHoje ? 'vip' : '';
+      if (!tipo) continue;
+      const k = `${i}|${st.dia}|${tipo}`, t = psTentou.get(k) || { n: 0, em: 0 };
+      if (t.n >= 3 || Date.now() - t.em < 20 * 60000) continue;
+      psTentou.set(k, { n: t.n + 1, em: Date.now() });
+      const r = await psLer(wc, 'window.__pkmPasseResgatar ? window.__pkmPasseResgatar() : null', 15000);
+      const dia = r?.ok?.degrau ?? st.degrau;
+      const txt = r?.ok ? `resgatei o dia ${dia} do passe${tipo === 'vip' ? ' (Premium)' : ''}` : `o resgate do passe não saiu (${r?.erro || 'sem resposta'})`;
+      if (r?.ok) psTentou.set(k, { n: 3, em: Date.now() });
+      psUlt[i] = { em: Date.now(), txt, ok: !!r?.ok };
+      appLog(`passe: ${cfg.names[i] || 'conta ' + (i + 1)} ${txt}`);
+      repEnviar();
+      await espera(3000);
+    }
+  } finally { psRodando = false; }
+}
+ipcMain.on('passe:salvar', (_e, i, ligado) => {
+  i = Number(i);
+  if (!(i >= 0 && i < TOTAL)) return;
+  psCfg().contas[i] = !!ligado;
+  saveCfg();
+  repEnviar();
+  if (ligado) setTimeout(() => psRodar().catch(e => appLog(`passe: ${e.message}`)), 1500);
+});
 
 // ---------- 🎯 Prey diária (04/12/2026, ideia do PokeIdle Multiview, MIT) ----------
 // A roletada grátis da Prey renova às 18:00 de Brasília, junto com a Torre. A cada 5 min o app lê as cartelas de cada conta
@@ -5759,13 +5857,17 @@ function avisarVoto(i) {
   clearTimeout(votoAvisoT);
   votoAvisoT = setTimeout(votoAvisar, 30000);
 }
+// Desde 08/12/2026 (pedido do dono) a janela da 1ª conta aparece sozinha na frente, já carregada: falta só o clique de
+// votar, que continua sendo da pessoa (a página tem a verificação do Cloudflare). O aviso do Windows segue junto.
 function votoAvisar() {
   const contas = votoFila.filter(i => votos[i]?.pode);
-  if (!contas.length || !Notification.isSupported()) return;
+  if (!contas.length) return;
+  if (!votoWins.some(w => w && !w.isDestroyed() && w.isVisible())) votoMostrarProxima();
+  if (!Notification.isSupported()) return;
   const nomes = contas.map(i => cfg.names[i]).join(', ');
   const n = new Notification({
     title: contas.length > 1 ? `${contas.length} votos disponíveis no IdleHub` : 'Voto disponível no IdleHub',
-    body: `${nomes}: ${contas.length > 1 ? 'as janelas já estão prontas. Clique para abrir a primeira; depois de votar, a próxima abre sozinha.' : 'a janela já está pronta. Clique para abrir e votar.'}`
+    body: `${nomes}: ${contas.length > 1 ? 'a janela da primeira já abriu na frente. Depois de votar, a próxima abre sozinha.' : 'a janela já abriu na frente. É só clicar em votar.'}`
   });
   n.on('click', () => votoMostrarProxima());
   n.show();
@@ -6381,6 +6483,7 @@ function createWindow() {
   setInterval(precoTalvezColetar, 60000);
   setInterval(() => trTalvezAvisar().catch(e => appLog(`torre: aviso (${e.message})`)), 60000); // 🗼
   setInterval(() => pyTalvezAvisar().catch(e => appLog(`prey: aviso (${e.message})`)), 5 * 60000); // 🎯
+  setTimeout(() => { psRodar().catch(() => {}); setInterval(() => psRodar().catch(e => appLog(`passe: ${e.message}`)), 10 * 60000); }, 120000); // 🎟
   setTimeout(() => { abColetar().catch(() => {}); setInterval(() => abColetar().catch(e => appLog(`abates: ${e.message}`)), 10 * 60000); }, 90000); // 🗡
   // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
   setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);

@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('api', {
   onHuDados: fn => ipcRenderer.on('hudados', (_e, s) => fn(s)),
   onHuRitmo: fn => ipcRenderer.on('huritmo', (_e, s) => fn(s)),
   repSalvar: (i, novo) => ipcRenderer.send('rep:salvar', i, novo),
+  passeSalvar: (i, ligado) => ipcRenderer.send('passe:salvar', i, ligado),
   repAgora: i => ipcRenderer.send('rep:agora', i),
   onRepState: fn => ipcRenderer.on('repstate', (_e, s) => fn(s)),
   onEcState: fn => ipcRenderer.on('ecstate', (_e, s) => fn(s)),
