@@ -41,13 +41,13 @@ xattr -cr /Applications/PokeMulti.app
 
 ## Android (versão de teste)
 
-Também há uma versão de teste para celular: as 4 contas, cada uma com o seu login, rodando em segundo plano, com a vigia das contas, o Mercado com histórico de preços, o Sniper com teto de gasto por dia e as lives.
+Também há uma versão de teste para celular: as 4 contas, cada uma com o seu login, rodando em segundo plano, com a vigia das contas, o Mercado com histórico de preços, o Sniper (itens e pokémon, com teto de gasto por dia) e as lives. A conta fora da tela liga a economia de bateria do próprio jogo e gasta bem menos.
 
-**[Baixar o PokeMulti para Android 0.4](https://github.com/negronesdev/pokemulti/releases/download/android-v0.4/PokeMulti-Android.apk)** (Android 9 ou mais novo)
+**[Baixar o PokeMulti para Android 0.6](https://github.com/negronesdev/pokemulti/releases/download/android-v0.6/PokeMulti-Android.apk)** (Android 9 ou mais novo)
 
 - O app não está na Play Store: o Android pede para permitir a instalação do arquivo e pode mostrar o aviso do Play Protect.
 - A mesma conta do jogo aberta no celular e no PC ao mesmo tempo não funciona: o jogo derruba a outra sessão.
-- Impressão digital (SHA-256) do `PokeMulti-Android.apk`: `54947a4b869d18f3f1ee81ee46fc10cd3bc018e8ecc36bb619c00a8cff97b1a3`
+- Impressão digital (SHA-256) do `PokeMulti-Android.apk`: `cec9ab6ecb0e3f5ec538005b4cd372b5d78cb642a9ab302a1d720d7079e80383`
 
 ## O Windows mostrou um aviso
 
