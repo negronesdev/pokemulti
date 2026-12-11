@@ -6,9 +6,9 @@ Programa para Windows que abre até 4 contas do pokeidle.io em uma janela, com S
 
 ## Como funciona
 
-1. Baixe e instale. É grátis, sem cadastro, e os primeiros 7 dias são de Premium, com todos os recursos.
+1. Baixe e instale, sem cadastro.
 2. Entre nas suas contas, na própria página do jogo, dentro do programa. Os logins ficam só no seu PC.
-3. Depois dos 7 dias, o programa continua grátis, só com o jogo nas 4 contas. Para manter as ferramentas (Sniper, monitores do Mercado, Precificador, lives e as outras), ele mostra o valor da mensalidade e o QR do Pix. Envie o comprovante pelo WhatsApp ou pelo Instagram, e você recebe uma key que libera o Premium por 30 dias. Também dá para pagar em USDT, na rede Solana, pela aba "Pagar com cripto": o programa confere o pagamento sozinho e libera o Premium em segundos, por 30 dias ou permanente.
+3. Os planos aparecem dentro do programa. O Premium é liberado por uma key: envie o comprovante do Pix pelo WhatsApp ou pelo Instagram e receba a key, ou pague em USDT, na rede Solana, pela aba "Pagar com cripto", e o programa confere o pagamento sozinho e libera o Premium em segundos.
 
 ## O código está aberto para você conferir
 
@@ -16,13 +16,13 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 - Você entra na própria página do jogo, dentro do programa. O programa não pede e não guarda a sua senha.
 - Os logins e os ajustes ficam na pasta `Documentos\PokeMulti-dados`, no seu PC. Não temos servidor, e nada é enviado para nós.
-- Ele se conecta com o jogo; com a Twitch, a Kick e o TopIdle, se você usar as lives e o aviso de voto; com o GitHub, para saber se saiu versão nova; com `pokeidle.io` e `cloudflare.com`, só para conferir a data; e com a rede Solana, só se você ligar o monitor do caixa.
+- Ele se conecta com o jogo; com a Twitch e a Kick, se você usar as lives; com o IdleHub, se usar o aviso de voto; com o Discord, se ligar os avisos no Discord; com o GitHub, para saber se saiu versão nova; com `pokeidle.io` e `cloudflare.com`, só para conferir a data; e com a rede Solana, só se você ligar o monitor do caixa.
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.4.3 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.4.4 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`8d939447a67af12f6e31a1887182472f1ed272f3d59835beb6aec709569925c5`
+`6ae2043085a5ab647b133f80d6358691cc43dc6a684cb8c8a7b2f4cda1d0b172`
 
 ## Android (versão de teste)
 

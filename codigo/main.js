@@ -61,6 +61,8 @@ app.on('will-quit', () => appLog('saiu (will-quit)'));
 const GAME_URL = 'https://pokeidle.io/app';
 const TOTAL = 4;
 const BAR_H = 44;
+const JOGOS_W = 52; // 🎮 o menu dos jogos, à esquerda do jogo (jogos.html)
+let jogosView = null;
 
 // ---------- Config persistente (nomes das abas, opções) ----------
 const cfgPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -94,7 +96,7 @@ function saveCfg() {
 // a cada 48 e 60 s — e o servidor derruba quem fica ~60 s calado. Sem essa trava, segue a cada 25 s.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling');
 app.commandLine.appendSwitch('enable-features', 'BackForwardCacheMemoryControls');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=768'); // 768 desde 09/12/2026
 
 let win, bar, twbar;
 const views = [];
@@ -128,17 +130,22 @@ function layout() {
     const fora = { x: W + 50, y: 0, width: 1100, height: 720 };
     twViews.forEach((m, i) => m.forEach((v, id) => v.setBounds(tocaFora(i, id) ? fora : box)));
   }
+  // 🎮 O menu dos jogos ocupa a faixa da esquerda; o jogo, o Início e a grade começam depois dele
+  const x0 = jogosView ? JOGOS_W : 0, wj = Math.max(200, w - x0);
+  if (jogosView) jogosView.setBounds({ x: 0, y: BAR_H, width: JOGOS_W, height: area });
+  if (inicioView) inicioView.setBounds({ x: x0, y: BAR_H, width: wj, height: area }); // 🏠
+  const todas = views;
   if (cfg.grid) {
     // 2x2 com uma linha fina entre os quadros
     const gap = 2;
-    const cw = Math.floor((w - gap) / 2), ch = Math.floor((area - gap) / 2);
-    views.forEach((v, i) => v.setBounds({
-      x: (i % 2) * (cw + gap),
+    const cw = Math.floor((wj - gap) / 2), ch = Math.floor((area - gap) / 2);
+    [views].forEach(lista => lista.forEach((v, i) => v.setBounds({
+      x: x0 + (i % 2) * (cw + gap),
       y: BAR_H + Math.floor(i / 2) * (ch + gap),
       width: cw, height: ch
-    }));
+    })));
   } else {
-    views.forEach(v => v.setBounds({ x: 0, y: BAR_H, width: w, height: area }));
+    todas.forEach(v => v.setBounds({ x: x0, y: BAR_H, width: wj, height: area }));
   }
 }
 
@@ -177,9 +184,9 @@ const FPS_SCRIPT = `(() => {
 // A conta à vista (e a selecionada na grade) desenha a 30 quadros/s desde 06/11/2026 (pedido do usuário depois da análise:
 // com a janela à frente, ela era 0,5 a 0,8 núcleo e a placa de vídeo outros 0,55 a 0,75). O botão direito no 🍃 troca
 // para sem limite. As não selecionadas na grade seguem o 🎞.
-// Janela sem foco: no máximo 10 quadros/s. Com um monitor só, o Pokeidle e o ROMulti abertos se cobrem, e a janela de
+// Janela sem foco: no máximo 10 quadros/s. Com um monitor só, o app e outra janela abertos se cobrem, e a janela de
 // trás seguia desenhando a 30 (o Chromium não sabe que está coberta, porque o app desliga a detecção para não congelar
-// minimizado). Medido em 04/12/2026 com a janela atrás do ROMulti: a conta à vista com 0,6 a 1,2 núcleo e a placa de
+// minimizado). Medido em 04/12/2026 com a janela atrás de outra: a conta à vista com 0,6 a 1,2 núcleo e a placa de
 // vídeo outros 0,6 a 0,9.
 const FPS_SEM_FOCO = 10;
 const semFoco = () => !!win && !win.isDestroyed() && !win.isFocused();
@@ -218,7 +225,7 @@ const desacelera = () => cfg.throttleHidden || cfg.ultra;
 function applyVisibility(focus = true) {
   layout();
   views.forEach((v, i) => {
-    const visible = cfg.grid || i === active;
+    const visible = !cfg.inicio && (cfg.grid || i === active); // com o 🏠 Início aberto, por baixo
     v.setVisible(visible);
     const wc = v.webContents;
     // No modo grade, só a conta selecionada toca som
@@ -228,8 +235,9 @@ function applyVisibility(focus = true) {
     applyFps(wc, i);
   });
   applyTwitchVisibility();
-  if (focus) views[active].webContents.focus();
-  views.forEach((v, i) => ecoJogoAgendar(i, cfg.ultra && !(cfg.grid || i === active)));
+  if (inicioView) inicioView.setVisible(!!cfg.inicio);
+  if (focus) (cfg.inicio && inicioView ? inicioView : contaAVista()).webContents.focus();
+  views.forEach((v, i) => ecoJogoAgendar(i, cfg.ultra && !(!cfg.inicio && !naRo() && (cfg.grid || i === active))));
   pushState();
 }
 
@@ -292,8 +300,11 @@ function ecoJogoAgendar(i, ligar) {
 
 function pushState() {
   if (!bar) return;
-  bar.webContents.send('state', {
+  const enviar = s => { bar.webContents.send('state', s); if (jogosView && !jogosView.webContents.isDestroyed()) jogosView.webContents.send('state', s); };
+  enviar({
     active,
+    inicio: !!cfg.inicio,
+    jogo: 'pokeidle',
     names: cfg.names,
     muteHidden: cfg.muteHidden,
     throttleHidden: cfg.throttleHidden,
@@ -352,6 +363,7 @@ const normCanal = c => {
 };
 
 function twCreate(i, c) {
+  if (!licenca.contaLiberada(i)) return; // plano grátis: lives só na Conta 1
   const part = `persist:conta${i + 1}`;
   // A Twitch tem um preload: a página diz que não decodifica AV1 nem HEVC (ver twitch-preload.js)
   const v = new WebContentsView({
@@ -375,6 +387,15 @@ function twCreate(i, c) {
     // Página nova: o CSS de fora da janela (ver `twAplicarCssFora`) sumiu junto com a antiga
     twAplicarCssFora(wc, tocaFora(i, id) && !twAVista(i, id), true);
   });
+  // ⚡ Na Kick também (10/12/2026): o player dela lê a qualidade do sessionStorage "stream_quality" (um número: a altura)
+  // ao iniciar, e sem ele abre no automático (720p medido). Com 160, a página da live gastou 13% de um núcleo em vez de 18%,
+  // fora a decodificação na GPU. Só na live que está ali pelos pontos, e uma recarga só (depois o valor já está lá).
+  if (c.plat === 'kick') wc.on('dom-ready', () => {
+    const id = canalId(c);
+    if (c.video === false || twAVista(i, id) || (cfg.twitch.ouvir?.conta === i && cfg.twitch.ouvir?.id === id)) return;
+    wc.executeJavaScript(`(() => { if (sessionStorage.getItem('stream_quality') === '160') return false; sessionStorage.setItem('stream_quality', '160'); location.reload(); return true; })()`)
+      .then(r => { if (r) twAutoLog(`Conta ${i + 1}: ${c.login} na Kick recarregada para ficar em 160p`); }).catch(() => {});
+  });
   // A live no "ouvir" volta com som depois de recarregar (o player pode guardar "mudo")
   wc.on('did-finish-load', () => {
     const o = cfg.twitch.ouvir;
@@ -397,6 +418,7 @@ function abrirPopupNaSessao(part) {
         return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 760, autoHideMenuBar: true, webPreferences: { partition: part } } };
       }
     } catch {}
+    appLog(`link de uma live aberto no navegador: ${url}`);
     shell.openExternal(url);
     return { action: 'deny' };
   };
@@ -492,7 +514,7 @@ const WS_ESCUTA = `(() => {
           if (com && m.t === 'comunidade' && Array.isArray(m.lista)) window.__pkmTorneios = { em: Date.now(), lista: m.lista };
           if (tor && m.t === 'torre' && m.info) window.__pkmTorreInfo = { em: Date.now(), info: m.info };
           if (shy) { try { window.__pkmShinyChat?.(m); } catch {} }
-          // 💬 Cada mensagem privada que a conta recebe ou manda (a mesma que o jogo põe na conversa): as 200 últimas
+          // 💬 Cada mensagem privada que a conta recebe ou manda (a mesma que o jogo põe na conversa): as 200 últimas, só aqui
           if (ami && m.t === 'amigos' && m.dm) {
             const L = (window.__pkmDms ||= []), x = m.dm;
             L.push({ id: x.id ?? null, de: String(x.de || ''), para: String(x.para || ''), tx: String(x.texto ?? '').slice(0, 2000), ts: Number(x.ts) || Date.now(), tp: Number(x.tipo) || 0, v: x.valor ?? null });
@@ -1312,6 +1334,7 @@ async function sniperLer() {
   if (mudou) saveCfg();
   if (registro.length) {
     registro.sort((a, b) => a.em - b.em);
+    for (const l of registro) if (/\bCOMPROU\b/.test(l.txt)) dcAviso('sniper', '🎯 O Sniper comprou', l.txt);
     registroComLimite(path.join(app.getPath('userData'), 'sniper.log'));
     try { fs.appendFileSync(path.join(app.getPath('userData'), 'sniper.log'), registro.map(l => `${new Date(l.em).toLocaleString('pt-BR')}  ${l.txt}`).join('\n') + '\n'); } catch {}
   }
@@ -1327,7 +1350,6 @@ async function sniperLer() {
 }
 
 function abrirSniper() {
-  if (!licenca.premium()) return licenca.pedirPremium('O 🎯 Sniper');
   if (sniperWin && !sniperWin.isDestroyed()) { if (sniperWin.isMinimized()) sniperWin.restore(); return sniperWin.focus(); }
   sniperWin = new BrowserWindow({
     width: 760, height: 940, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -1554,7 +1576,6 @@ function repEnviar() {
 }
 
 function abrirReposicao() {
-  if (!licenca.premium()) return licenca.pedirPremium('A 🛒 Reposição');
   if (repWin && !repWin.isDestroyed()) { if (repWin.isMinimized()) repWin.restore(); return repWin.focus(); }
   repWin = new BrowserWindow({
     width: 860, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -1753,6 +1774,7 @@ function procurarOportunidades(itens, p) {
   const titulo = novas.length === 1 ? '📉 Oportunidade no RMT' : `📉 ${novas.length} oportunidades no RMT`;
   const corpo = novas.slice(0, 4).map(a => `${rotuloItem(a.id)}: ${fmt(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (−${a.desconto}% da média ${fmt(a.media)})`).join('\n');
   const n = new Notification({ title: titulo, body: corpo });
+  dcAviso('mercado', titulo, corpo);
   n.on('click', () => { abrirPrecos({ item: novas[0].id, moeda: novas[0].moeda }); });
   n.show();
 }
@@ -1833,7 +1855,6 @@ function precosEnviar(foco) {
 }
 
 function abrirPrecos(foco) {
-  if (!licenca.premium()) return licenca.pedirPremium('O 📈 Monitor de Preços');
   if (precosWin && !precosWin.isDestroyed()) {
     if (precosWin.isMinimized()) precosWin.restore();
     precosWin.focus();
@@ -2464,6 +2485,7 @@ async function pkmAvaliarObservadas(soEstas = null, filtros = null) {
         title: novos.length === 1 ? '🐉 Pechincha de pokémon no RMT' : `🐉 ${novos.length} pechinchas de pokémon no RMT`,
         body: novos.slice(0, 4).map(a => `${p.especies[a.especie]} N${(a.nota ?? 0).toFixed(2)}: ${fmt(a.preco)} ${a.moeda ? 'gemas' : 'coins'} (vale ~${fmt(a.estimado)}, −${a.desconto}%)`).join('\n')
       });
+      dcAviso('mercado', n.title, n.body);
       n.on('click', () => abrirPokemons({ especie: novos[0].especie }));
       n.show();
     }
@@ -2620,7 +2642,6 @@ function pkmEnviar(foco) {
 }
 
 function abrirPokemons(foco) {
-  if (!licenca.premium()) return licenca.pedirPremium('O 🐉 Monitor de Pokémons');
   if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); }
   if (pkmWin && !pkmWin.isDestroyed()) {
     if (pkmWin.isMinimized()) pkmWin.restore();
@@ -2907,6 +2928,7 @@ function rdAvisar(novos) {
     title: novos.length === 1 ? `📡 ${RD.ROTULO[novos[0].av.v]} no Mercado` : `📡 ${novos.length} oportunidades no Mercado`,
     body: novos.slice(0, 4).map(({ a, av }) => `${rdFavoritados.has(a.id) ? '⭐ ' : ''}${RD.ROTULO[av.v]} · ${a.shiny ? '✨ ' : ''}${a.nome} Nv ${rdFmt(a.nivel)}: ${rdFmt(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ~${rdFmt(av.med)}, ${av.vs}%)`).join('\n')
   });
+  dcAviso('mercado', n.title, n.body);
   n.on('click', () => abrirRadar());
   n.show();
 }
@@ -2915,7 +2937,7 @@ function rdAvisar(novos) {
 // Espera o Monitor de Pokémons (usa o mesmo canal de pedido e resposta) e o Mercado aberto na tela da Conta 1.
 async function rdVarrer(forcar = false) {
   const o = rdOpcoes();
-  if (rdVarrendo || !licenca.premium() || !cfg.radarUsado) return;
+  if (rdVarrendo || !cfg.radarUsado) return;
   if (!forcar && (!o.varrer || Date.now() - rdUltVarredura < o.varrerMin * 60000 - 5000)) return;
   if (pkmOcupado) return;
   if (await pkmMercadoAberto()) { rdAviso = 'Varredura esperando: o Mercado está aberto na Conta 1 (os anúncios que você vê lá já são avaliados).'; return rdEnviarLogo(); }
@@ -2953,7 +2975,6 @@ function rdEnviar() {
 }
 
 function abrirRadar() {
-  if (!licenca.premium()) return licenca.pedirPremium('O 📡 Radar do Mercado');
   // O Radar precisa das vendas do Monitor de Pokémons: abrir um liga a coleta das vendas (pela Conta 1)
   let mudou = false;
   if (!cfg.radarUsado) { cfg.radarUsado = true; mudou = true; }
@@ -3136,6 +3157,7 @@ async function shColher(i) {
   }
 }
 function shAvisar(novos) {
+  dcShinyMeu(novos).catch(() => {});
   const o = shOpcoes();
   if (o.avisar === 'nada' || !novos.length || !Notification.isSupported()) return;
   const quero = o.lista.split(/[,;\n]/).map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -3145,6 +3167,7 @@ function shAvisar(novos) {
     title: vale.length === 1 ? `✨ Shiny ${vale[0].nome}` : `✨ ${vale.length} shinies capturados`,
     body: vale.slice(0, 4).map(x => `${x.nick} ${x.ovo ? 'chocou' : 'capturou'} ${x.lend ? (x.mit ? 'o mítico ' : 'o lendário ') : ''}${x.nome}`).join('\n')
   });
+  dcAviso('shiny', n.title, n.body);
   n.on('click', () => abrirShiny());
   n.show();
 }
@@ -3245,7 +3268,6 @@ function shRetratos() {
   shWin.webContents.send('shretratos', { looks: d.looks, img: d.img });
 }
 function abrirShiny() {
-  if (!licenca.premium()) return licenca.pedirPremium('O ✨ Monitor de Shiny');
   if (shWin && !shWin.isDestroyed()) { if (shWin.isMinimized()) shWin.restore(); return shWin.focus(); }
   shWin = new BrowserWindow({
     width: 1240, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -3734,7 +3756,6 @@ function prJogoEnviar() {
   prWin.webContents.send('prjogo', d ? { em: d.em, especies, icones: ico ? { ...d.icones, png: ico } : null, sprites: spr ? { ...d.sprites, png: spr } : null } : null);
 }
 function abrirPrecificador() {
-  if (!licenca.premium()) return licenca.pedirPremium('O 💲 Precificador');
   if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); }
   if (prWin && !prWin.isDestroyed()) { if (prWin.isMinimized()) prWin.restore(); return prWin.focus(); }
   prWin = new BrowserWindow({
@@ -3767,7 +3788,6 @@ function ecEnviar() {
   });
 }
 function abrirEconomia() {
-  if (!licenca.premium()) return licenca.pedirPremium('A 💰 Economia');
   if (ecWin && !ecWin.isDestroyed()) { if (ecWin.isMinimized()) ecWin.restore(); return ecWin.focus(); }
   ecWin = new BrowserWindow({
     width: 1200, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -3796,7 +3816,6 @@ function pdEnviar() {
   pdWin.webContents.send('pdjogo', png ? { em: d.em, especies, sprites: { ...d.sprites, png } } : { montando: jogoMontando, erro: jogoErro }, { cores: !!cfg.pokedex?.cores });
 }
 function abrirPokedex() {
-  if (!licenca.premium()) return licenca.pedirPremium('A 🔍 Pokédex');
   if (pdWin && !pdWin.isDestroyed()) { if (pdWin.isMinimized()) pdWin.restore(); return pdWin.focus(); }
   // Onde ficou da última vez (se ainda cabe numa tela); na primeira, encostada à direita da janela do app
   const b = cfg.pokedex?.bounds, wb = win.getBounds();
@@ -3948,7 +3967,6 @@ function huRitmoEnviar() {
   huWin.webContents.send('huritmo', { site: s?.t ?? null, siteEm: s?.em ?? 0, baixando: ritmoBaixando, erro: ritmoErro, corridas: ritmoMedLer().corridas });
 }
 function abrirHunts({ oculta = false } = {}) {
-  if (!licenca.premium()) { if (!oculta) licenca.pedirPremium('A 🗺 Melhor hunt'); return; }
   if (huWin && !huWin.isDestroyed()) {
     if (oculta) return;
     if (!huWin.isVisible()) huWin.show(); // estava aberta escondida pela Caça do Top Catch
@@ -4039,6 +4057,29 @@ async function huIr(i, slug) {
   }
 }
 ipcMain.handle('hu:ir', (_e, i, slug) => huIr(i, slug));
+// 📖 Abre a ficha de uma espécie na Pokédex do jogo, na tela da conta (11/12/2026, pedido do dono). O mesmo caminho do link
+// de Pokédex do chat (um `.m-dex-link` clicado dentro de #chat-msgs, que o jogo trata abrindo a ficha da espécie). Só abre
+// a tela do jogo: não pede nada ao servidor. A janela do Melhor hunt minimiza para a ficha aparecer (ela fica por cima).
+ipcMain.handle('hu:dex', async (_e, i, sp) => {
+  i = Number(i); sp = Number(sp);
+  const wc = views[i]?.webContents;
+  if (!Number.isSafeInteger(sp) || sp <= 0) return { ok: false, msg: 'espécie desconhecida' };
+  if (!wc || wc.isDestroyed()) return { ok: false, msg: 'a conta não está aberta' };
+  const ok = await wc.executeJavaScript(`(() => {
+    const box = document.querySelector('#chat-msgs');
+    if (!box) return false;
+    const a = document.createElement('span');
+    a.className = 'm-dex-link'; a.dataset.especie = '${sp}'; a.style.display = 'none';
+    box.appendChild(a); a.click(); a.remove();
+    return true;
+  })()`).catch(() => false);
+  if (!ok) return { ok: false, msg: 'a conta ainda não carregou o jogo' };
+  select(i);
+  if (win.isMinimized()) win.restore();
+  if (huWin && !huWin.isDestroyed()) huWin.minimize();
+  win.focus();
+  return { ok: true };
+});
 // Onde a conta está agora (leve, a cada 4 s com a janela aberta): se mudou desde a última leitura, a janela refaz a conta.
 // 30/11/2026: depois de sair da hunt pelo jogo, o Ir dela ficava desligado ("já está aqui") até o próximo recálculo.
 ipcMain.handle('hu:onde', async (_e, i) => {
@@ -4075,7 +4116,6 @@ async function eqDados() {
     passados: [...etOficiais(), ...(contas.find(c => c.passados?.length)?.passados || [])].map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
 }
 function abrirEquipes() {
-  if (!licenca.premium()) return licenca.pedirPremium('As ⚔ Equipes de torneio');
   if (eqWin && !eqWin.isDestroyed()) { if (eqWin.isMinimized()) eqWin.restore(); return eqWin.focus(); }
   eqWin = new BrowserWindow({
     width: 1080, height: 880, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Equipes de torneio',
@@ -4087,6 +4127,32 @@ function abrirEquipes() {
 }
 ipcMain.on('eq:abrir', () => abrirEquipes());
 ipcMain.handle('eq:dados', () => eqDados());
+// 🛒 Só à venda (11/12/2026, pedido do dono): os anúncios de uma espécie AGORA no Mercado, pela Conta 1 (as 24 mais baratas
+// que passam nos filtros do próprio servidor: potência e shiny). A janela pede uma espécie de cada vez, com 1,2 s entre elas.
+ipcMain.handle('eq:vendaDe', async (_e, especie, f) => {
+  especie = Number(especie);
+  if (!(especie > 0)) return { erro: 'espécie inválida' };
+  for (let k = 0; pkmOcupado && k < 30; k++) await espera(1000);
+  if (pkmOcupado) return { erro: 'o Monitor de Pokémons está usando o Mercado agora; tente de novo em instantes' };
+  if (await pkmMercadoAberto()) return { erro: 'o Mercado está aberto na tela da Conta 1; feche para a busca não trocar a página que você está vendo' };
+  const fs_ = {};
+  if (f?.potMin > 1) fs_.potenciaMin = Math.round(f.potMin);
+  if (f?.potMax < 5) fs_.potenciaMax = Math.round(f.potMax);
+  if (f?.soShiny) fs_.soShiny = true;
+  pkmOcupado = true;
+  try {
+    const r = await pkmPedir({ t: 'market.listar', tipo: 'pokemon', moeda: '', busca: '', ordem: 'baratos', criterios: [], elementos: [], pagina: 0, especieId: especie, ...fs_ }, 'vitrine');
+    if (r?.erro) return { erro: pkmErroDaConta(r.erro) };
+    const lista = [];
+    for (const l of r.linhas || []) {
+      if (l.tipo !== 'pokemon' || !l.ficha) continue;
+      const a = rdCompactar(l);
+      if (a.especie !== especie || !a.ivs || !(a.qualidade > 0) || !(a.preco > 0)) continue;
+      lista.push({ id: a.id, preco: a.preco, moeda: a.moeda, sp: a.especie, lv: a.nivel, shiny: a.shiny, pot: a.potencia || 1, q: a.qualidade, ivs: Object.fromEntries(IV_CHAVES.map((k, j) => [k, a.ivs[j]])), z: a.z, aoe: a.aoe, ref: null, temRef: false, nota: a.nota, compravelEm: a.compravelEm });
+    }
+    return { lista, total: Number(r.total) || lista.length };
+  } finally { await espera(1200); pkmOcupado = false; }
+});
 // O preço do meio, em gemas, das vendas de P3 e P4 sem shiny nem TM de 14 dias para cá, de cada espécie pedida
 ipcMain.handle('eq:precos', (_e, ids) => {
   const quer = new Set((Array.isArray(ids) ? ids : []).slice(0, 10).map(Number)), desde = Date.now() - 14 * 864e5, g = {};
@@ -4219,7 +4285,6 @@ async function trDados(pedir) {
   return { nomes: cfg.names.slice(0, TOTAL), contas, precos, especies, avisar: cfg.torre?.avisar !== false };
 }
 function abrirTorre() {
-  if (!licenca.premium()) return licenca.pedirPremium('O 🗼 Painel da Torre');
   if (trWin && !trWin.isDestroyed()) { if (trWin.isMinimized()) trWin.restore(); return trWin.focus(); }
   trWin = new BrowserWindow({
     width: 1080, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Painel da Torre Eterna',
@@ -4249,6 +4314,7 @@ async function trTalvezAvisar() {
     if (!contas.length) return;
     appLog(`torre: avisei que falta entrar: ${contas.join(', ')}`);
     const n = new Notification({ title: '🗼 A Torre renova às 18:00', body: `Ainda não entrou hoje: ${contas.join(', ')}.` });
+    dcAviso('lembretes', n.title, n.body);
     n.on('click', () => abrirTorre());
     n.show();
   } finally { trConferindo = false; }
@@ -4299,6 +4365,254 @@ ipcMain.on('passe:salvar', (_e, i, ligado) => {
   if (ligado) setTimeout(() => psRodar().catch(e => appLog(`passe: ${e.message}`)), 1500);
 });
 
+// ---------- 🔔 Avisos no Discord (09/12/2026, pedido do dono, ideia vinda do Hubzy) ----------
+// A pessoa cria um webhook num canal do Discord dela (Editar canal → Integrações → Webhooks), cola o link na janela 🔔
+// e escolhe quais avisos quer. O app manda para lá os mesmos avisos que mostra no Windows (cada tipo ligado à parte) e
+// três que só existem aqui: shiny pego pelas suas contas, mensagem privada recebida e compra do Sniper. Sem servidor
+// nosso: o PC fala direto com o Discord. Um envio a cada 2,5 s no máximo (o Discord aceita 30 por minuto por webhook),
+// e menção nenhuma (@everyone escrito numa mensagem privada não chama ninguém).
+const DC_TIPOS = [
+  ['shinyMeu', '✨ Shiny pego pelas suas contas', true],
+  ['dm', '💬 Mensagem privada recebida', true],
+  ['sniper', '🎯 Compra do Sniper', true],
+  ['voto', '🗳 Voto liberado no IdleHub', true],
+  ['parou', '🛟 Conta caiu ou travou', true],
+  ['lembretes', '🗼 Lembretes da Torre, da Prey e do Top Catch', true],
+  ['mercado', '📡 Oportunidades do Mercado (Radar, Pechinchas e Preços)', false],
+  ['shiny', '✨ Shinies do servidor (o filtro do Monitor de Shiny)', false],
+  ['caixa', '🏦 Alarmes da Caixa do projeto', false]
+];
+const DC_URL = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d{5,25}\/[\w-]{20,120}$/;
+const DC_COR = { shinyMeu: 0xf2c94c, dm: 0x8b5cf6, sniper: 0x3fb950, voto: 0x5865f2, parou: 0xe5484d, lembretes: 0xd9a441, mercado: 0x2f81f7, shiny: 0xf2c94c, caixa: 0xe5484d, teste: 0x8b5cf6 };
+function dcCfg() {
+  const c = (cfg.discord ??= {});
+  if (typeof c.url !== 'string') c.url = '';
+  if (!c.tipos || typeof c.tipos !== 'object') c.tipos = {};
+  for (const [k, , pad] of DC_TIPOS) if (typeof c.tipos[k] !== 'boolean') c.tipos[k] = pad;
+  if (!Array.isArray(c.log)) c.log = [];
+  return c;
+}
+const dcFila = [];
+let dcEnviando = false, dcWin = null;
+function dcAviso(tipo, titulo, texto) {
+  const c = dcCfg();
+  if (!DC_URL.test(c.url) || (tipo !== 'teste' && !c.tipos[tipo])) return;
+  if (dcFila.length >= 25) dcFila.shift();
+  dcFila.push({ tipo, titulo: String(titulo || '').slice(0, 250), texto: String(texto || '').slice(0, 1800), em: Date.now() });
+  if (!dcEnviando) dcEsvaziar().catch(e => appLog(`discord: ${e.message}`));
+}
+async function dcEsvaziar() {
+  dcEnviando = true;
+  try {
+    while (dcFila.length) {
+      const a = dcFila.shift(), c = dcCfg();
+      if (!DC_URL.test(c.url)) { dcFila.length = 0; break; }
+      let st = 0, erro = '';
+      try {
+        const r = await fetch(c.url, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({ username: 'PokeMulti', allowed_mentions: { parse: [] },
+            embeds: [{ title: a.titulo, description: a.texto, color: DC_COR[a.tipo] ?? 0x8b5cf6, timestamp: new Date(a.em).toISOString() }] })
+        });
+        st = r.status;
+        if (st === 429) { const j = await r.json().catch(() => ({})); dcFila.unshift(a); await espera(Math.min(60000, (Number(j.retry_after) || 5) * 1000)); continue; }
+        if (!r.ok) erro = `o Discord respondeu ${st}`;
+      } catch (e) { erro = e.name === 'TimeoutError' ? 'o Discord não respondeu' : e.message; }
+      c.log.push({ em: Date.now(), tipo: a.tipo, titulo: a.titulo, ok: !erro, erro });
+      if (c.log.length > 30) c.log.splice(0, c.log.length - 30);
+      if (st === 401 || st === 404) c.erro = 'O Discord recusou o link: o webhook foi apagado ou o link está errado. Crie outro e cole aqui.';
+      else if (!erro) c.erro = '';
+      if (erro) appLog(`discord: não mandou "${a.titulo}" (${erro})`);
+      saveCfg();
+      dcEnviar();
+      await espera(2500);
+    }
+  } finally { dcEnviando = false; }
+}
+// Os nicks das contas, para saber se o shiny anunciado no chat foi de uma delas (lidos a cada 5 min no máximo)
+let dcNicks = { em: 0, set: new Set() };
+async function dcNossos() {
+  if (Date.now() - dcNicks.em < 300000 && dcNicks.set.size) return dcNicks.set;
+  const s = new Set();
+  for (let i = 0; i < TOTAL; i++) {
+    const wc = views[i]?.webContents;
+    if (!wc || wc.isDestroyed()) continue;
+    const n = await Promise.race([wc.executeJavaScript('(window.__pkmEu && window.__pkmEu.nick) || ""').catch(() => ''), espera(3000).then(() => '')]);
+    if (n) s.add(String(n).toLowerCase());
+  }
+  dcNicks = { em: Date.now(), set: s };
+  return s;
+}
+async function dcShinyMeu(novos) {
+  const c = dcCfg();
+  if (!c.tipos.shinyMeu || !DC_URL.test(c.url)) return;
+  const eu = await dcNossos();
+  for (const x of novos) {
+    if (!eu.has(String(x.nick).toLowerCase())) continue;
+    dcAviso('shinyMeu', `✨ ${x.nick} ${x.ovo ? 'chocou' : 'capturou'} ${x.lend ? (x.mit ? 'o mítico ' : 'o lendário ') : 'um '}${x.nome} shiny!`,
+      'A ficha dele (nível, nota e IVs) fica no ✨ Monitor de Shiny do PokeMulti.');
+  }
+}
+// As mensagens privadas que as contas RECEBEM (a escuta do jogo guarda em window.__pkmDms), conferidas a cada minuto.
+// Só as de até 30 min atrás: as que já estavam na conta quando o app abriu não viram aviso.
+const dcDmVistos = Array.from({ length: TOTAL }, () => new Set());
+async function dcDms() {
+  const c = dcCfg();
+  if (!c.tipos.dm || !DC_URL.test(c.url)) return;
+  for (let i = 0; i < TOTAL; i++) {
+    const wc = views[i]?.webContents;
+    if (!wc || wc.isDestroyed() || wc.isLoading()) continue;
+    const r = await Promise.race([wc.executeJavaScript('(() => { const e = window.__pkmEu; return e ? { nick: String(e.nick || ""), lista: (window.__pkmDms || []).slice(-50) } : null; })()').catch(() => null), espera(5000).then(() => null)]);
+    if (!r || !Array.isArray(r.lista)) continue;
+    const vistos = dcDmVistos[i], eu = r.nick.toLowerCase();
+    for (const x of r.lista) {
+      const k = `${x.id ?? ''}|${x.ts}`;
+      if (vistos.has(k)) continue;
+      vistos.add(k);
+      if (!eu || String(x.de).toLowerCase() === eu || Date.now() - Number(x.ts) > 30 * 60000) continue;
+      const tx = x.tp === 1 ? `💰 Enviou ${Math.max(0, Math.floor(Number(x.v) || 0)).toLocaleString('pt-BR')} coins` : x.tp === 3 ? '⚔ Convite para PvP amistoso' : x.tp === 2 ? '📦 Mandou um pokémon' : String(x.tx || '').slice(0, 500);
+      dcAviso('dm', `💬 ${String(x.de).slice(0, 30)} → ${cfg.names[i] || 'Conta ' + (i + 1)}`, tx);
+    }
+    if (vistos.size > 600) dcDmVistos[i] = new Set([...vistos].slice(-300));
+  }
+}
+function dcEnviar() {
+  if (!dcWin || dcWin.isDestroyed()) return;
+  const c = dcCfg();
+  dcWin.webContents.send('dcstate', { url: c.url, valido: DC_URL.test(c.url), tipos: c.tipos, lista: DC_TIPOS.map(([k, nome]) => ({ k, nome })), log: c.log.slice(-15).reverse(), erro: c.erro || '' });
+}
+function abrirAvisos() {
+  if (dcWin && !dcWin.isDestroyed()) { if (dcWin.isMinimized()) dcWin.restore(); return dcWin.focus(); }
+  dcWin = new BrowserWindow({
+    width: 760, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    title: 'Avisos no Discord',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
+  });
+  dcWin.on('page-title-updated', e => e.preventDefault());
+  dcWin.loadFile(path.join(__dirname, 'avisos.html'));
+  dcWin.webContents.on('did-finish-load', dcEnviar);
+  dcWin.on('closed', () => { dcWin = null; });
+}
+ipcMain.on('dc:abrir', () => abrirAvisos());
+ipcMain.handle('dc:salvar', (_e, novo) => {
+  const c = dcCfg();
+  if (novo && typeof novo.url === 'string') {
+    const u = novo.url.trim();
+    if (u && !DC_URL.test(u)) return { erro: 'Esse não parece um link de webhook do Discord. Ele começa com https://discord.com/api/webhooks/' };
+    if (u !== c.url) { c.url = u; c.erro = ''; }
+  }
+  if (novo && novo.tipos && typeof novo.tipos === 'object') for (const [k] of DC_TIPOS) if (typeof novo.tipos[k] === 'boolean') c.tipos[k] = novo.tipos[k];
+  saveCfg();
+  dcEnviar();
+  return { ok: true };
+});
+ipcMain.on('dc:teste', () => dcAviso('teste', '🔔 Teste do PokeMulti', `Os avisos do PokeMulti vão chegar aqui. Contas: ${cfg.names.slice(0, TOTAL).join(', ')}.`));
+
+// ---------- 🏠 Início (09/12/2026, pedido do dono, no estilo do Hubzy) ----------
+// Uma camada por cima da área das contas (que seguem caçando por baixo), aberta pela aba 🏠 da barra: o resumo de cada
+// conta (onde está, pokémon em campo, saldos, abates e shinies de hoje, drops raros), as lives (pontos e baús de hoje), o
+// monitor de CPU e memória por parte, e "Meus jogos". Só lê:
+// a cada 5 s com a aba aberta, nada com ela fechada.
+let inicioView = null, inicioTimer = null;
+const INICIO_RAROS = [[70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'], [70018, 'Osso do Sacrifício']];
+const INICIO_JS = `(() => {
+  const e = window.__pkmEu;
+  if (!e) return null;
+  const n = v => Number(v) || 0, p = (e.pokemons || []).find(x => x.id === e.activeId), h = (window.__pkmHuntBase?.hunts || []).find(x => x.slug === e.huntSlug);
+  const xb = Number(e.xpNivel), xp = Number(e.xpProximo), xa = Number(e.xp), pct = xp > xb && Number.isFinite(xa) ? Math.max(0, Math.min(100, (xa - xb) / (xp - xb) * 100)) : null;
+  return { con: window.__pkmSock?.readyState === 1, nick: String(e.nick || ''), nivel: n(e.level), pct, coins: n(e.gold), gemas: n(e.orbs), diamantes: n(e.diamonds),
+    raros: ${JSON.stringify(INICIO_RAROS.map(x => x[0]))}.map(id => n(e.items?.[id])),
+    onde: e.torre && !e.noCentro ? 'Torre, andar ' + n(e.torre.andar) : e.noCentro ? 'Centro Pokémon' : h ? String(h.nome || h.name || h.slug) + (h.nivel ? ' · nível ' + n(h.nivel) : '') : e.boss?.arena ? 'Boss' : e.huntSlug || 'Fora de hunt',
+    pk: p ? { nome: String(p.nome || ''), nivel: n(p.level), shiny: !!p.shiny } : null };
+})()`;
+const inicioPontos = { dia: '', base: {} };       // os pontos de cada canal no começo do dia (para o "+ hoje")
+let inicioCpu = { em: 0, por: new Map() };        // o tempo de CPU de cada processo na leitura anterior
+function criarInicio() {
+  inicioView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+  inicioView.setBackgroundColor('#0d0d12');
+  inicioView.setVisible(false);
+  inicioView.webContents.loadFile(path.join(__dirname, 'inicio.html'));
+  inicioView.webContents.on('before-input-event', (e, input) => handleKeys(e, input, false));
+  inicioView.webContents.on('did-finish-load', () => inicioEnviar().catch(() => {}));
+  win.contentView.addChildView(inicioView);
+  if (cfg.inicio) inicioTimer = setInterval(() => inicioEnviar().catch(() => {}), 5000); // fechou o app com o Início aberto
+}
+function abrirInicio(abrir = !cfg.inicio) {
+  cfg.inicio = !!abrir;
+  saveCfg();
+  applyVisibility(false);
+  clearInterval(inicioTimer);
+  if (cfg.inicio) { inicioEnviar().catch(() => {}); inicioTimer = setInterval(() => inicioEnviar().catch(() => {}), 5000); }
+}
+async function inicioDados() {
+  const dia0 = new Date(); dia0.setHours(0, 0, 0, 0);
+  const contas = await Promise.all(Array.from({ length: TOTAL }, async (_, i) => {
+    const wc = views[i]?.webContents, base = { i, nome: String(cfg.names[i] || `Conta ${i + 1}`), con: false, carregando: !!wc && !wc.isDestroyed() && wc.isLoading() };
+    if (!wc || wc.isDestroyed() || wc.isLoading()) return base;
+    const r = await Promise.race([wc.executeJavaScript(INICIO_JS).catch(() => null), espera(4000).then(() => null)]);
+    return r ? { ...base, ...r } : base;
+  }));
+  // Abates e shinies de hoje
+  const ab = abLer(), hoje = abDia(), sh = shLer().lista;
+  for (const c of contas) {
+    const a = ab.contas[c.i];
+    c.abates = a?.ult ? abEntre(a, hoje).n : null;
+    const nick = String(c.nick || '').toLowerCase();
+    c.shinies = nick ? sh.filter(s => s.em >= dia0.getTime() && String(s.nick).toLowerCase() === nick).map(s => String(s.nome || '')) : [];
+    c.voto = !!votos[c.i]?.pode;
+  }
+  // As lives: cada canal, se está tocando, os pontos e o ganho de hoje
+  if (inicioPontos.dia !== hoje) { inicioPontos.dia = hoje; inicioPontos.base = {}; }
+  const lives = [];
+  const ganho = { twitch: 0, kick: 0 };
+  for (let i = 0; i < TOTAL; i++) for (const c of cfg.twitch.canais[i] || []) {
+    const id = canalId(c), plat = c.plat === 'kick' ? 'kick' : 'twitch', pts = i === TW_AUTO_CONTA ? twAuto.pontos[id] ?? null : null;
+    if (pts != null) { inicioPontos.base[id] ??= pts; ganho[plat] += Math.max(0, pts - inicioPontos.base[id]); }
+    lives.push({ conta: i, login: c.login, plat, tocando: !!twViews[i]?.has(id) && !cfg.twitch.pausado, pontos: pts });
+  }
+  // CPU (o tempo acumulado entre duas leituras) e memória, por parte
+  const met = app.getAppMetrics(), porPid = new Map(met.map(m => [m.pid, m]));
+  const de = wc => (!wc || wc.isDestroyed() ? null : porPid.get(wc.getOSProcessId()) ?? null);
+  const mb = m => (m?.memory?.workingSetSize ?? 0) / 1024;
+  const agora = Date.now(), seg = (agora - inicioCpu.em) / 1000;
+  const cpuDe = m => { const c = m?.cpu?.cumulativeCPUUsage, a = inicioCpu.por.get(m?.pid); return c != null && a != null && seg > 0 ? Math.max(0, (c - a) / seg * 100) : 0; };
+  const pidsContas = new Set(views.map(v => de(v.webContents)?.pid).filter(Boolean));
+  const pidsPlat = { twitch: new Set(), kick: new Set() };
+  twViews.forEach(m => m.forEach((v, id) => { const p = de(v.webContents)?.pid; if (p) pidsPlat[String(id).startsWith('kick:') ? 'kick' : 'twitch'].add(p); }));
+  const soma = (pids, f) => [...pids].reduce((s, p) => s + f(porPid.get(p)), 0);
+  const total = met.reduce((s, m) => s + mb(m), 0), cpuTotal = met.reduce((s, m) => s + cpuDe(m), 0);
+  // A placa de vídeo em parte própria (10/12/2026): antes, ia para "PokeMulti"
+  const pidsGpu = new Set(met.filter(m => m.type === 'GPU').map(m => m.pid));
+  const parte = { contas: soma(pidsContas, mb), twitch: soma(pidsPlat.twitch, mb), kick: soma(pidsPlat.kick, mb), gpu: soma(pidsGpu, mb) };
+  parte.app = Math.max(0, total - parte.contas - parte.twitch - parte.kick - parte.gpu);
+  for (const c of contas) c.mem = Math.round(mb(de(views[c.i]?.webContents)));
+  inicioCpu = { em: agora, por: new Map(met.map(m => [m.pid, m.cpu?.cumulativeCPUUsage])) };
+  const nucleos = os.cpus().length;
+  return {
+    em: agora, contas, lives, ganho, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
+    raros: INICIO_RAROS.map(x => x[1]),
+    monitor: { cpu: Math.round(cpuTotal / nucleos * 10) / 10, nucleos, ram: Math.round(total), ramPc: Math.round(os.totalmem() / 1048576),
+      parte: Object.fromEntries(Object.entries(parte).map(([k, v]) => [k, Math.round(v)])) },
+    jogos: [{ id: 'pokeidle', nome: 'PokeIdle', on: contas.filter(c => c.con).length, total: TOTAL }]
+  };
+}
+async function inicioEnviar() {
+  if (!inicioView || inicioView.webContents.isDestroyed() || !cfg.inicio) return;
+  const d = await inicioDados();
+  if (!inicioView.webContents.isDestroyed()) inicioView.webContents.send('inicio', d);
+}
+ipcMain.on('inicio:abrir', () => abrirInicio());
+ipcMain.on('inicio:conta', (_e, i) => { i = Number(i); if (i >= 0 && i < TOTAL) select(i); });
+ipcMain.on('inicio:ferramenta', (_e, qual) => {
+  const f = { hunts: () => abrirHunts(), radar: () => abrirRadar(), shiny: () => abrirShiny(), abates: () => abrirAbates(), avisos: () => abrirAvisos(), lives: () => { if (!cfg.twitch.open) toggleTwitch(); } }[qual];
+  if (f) f();
+});
+
+// Edição de venda: um jogo só (o PokeIdle)
+const naRo = () => false;
+const contaAVista = () => views[active];
+function selecionar(i) { select(i); }
+
 // ---------- 🎯 Prey diária (04/12/2026, ideia do PokeIdle Multiview, MIT) ----------
 // A roletada grátis da Prey renova às 18:00 de Brasília, junto com a Torre. A cada 5 min o app lê as cartelas de cada conta
 // (window.__pkmPrey, só leitura) e avisa no Windows: uma vez quando o dia novo abre com alguma conta pendente, e de novo
@@ -4332,6 +4646,7 @@ async function pyTalvezAvisar(agora = Date.now()) {
     pyAvisou.add(chave);
     appLog(`prey: avisei (${fim ? 'falta pouco para a virada' : 'dia novo'}): ${pend.map(x => x.txt).join(', ')}`);
     const n = new Notification({ title: fim ? '🎯 A Prey renova às 18:00' : '🎯 Prey do dia liberada', body: pend.map(x => x.txt).join('\n') });
+    dcAviso('lembretes', n.title, n.body);
     n.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); select(pend[0].i); });
     n.show();
   } finally { pyConferindo = false; }
@@ -4412,7 +4727,6 @@ async function abColetar() {
   abEnviar();
 }
 function abrirAbates() {
-  if (!licenca.premium()) return licenca.pedirPremium('Os 🗡 Abates');
   if (abWin && !abWin.isDestroyed()) { if (abWin.isMinimized()) abWin.restore(); return abWin.focus(); }
   abWin = new BrowserWindow({
     width: 1100, height: 780, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -4426,6 +4740,48 @@ function abrirAbates() {
   if (!jogoLer()) jogoMontar();
 }
 ipcMain.on('ab:abrir', () => abrirAbates());
+
+// ---------- 📈 Previsão de nível (10/12/2026, pedido de um jogador no chat: "em 10 horas, nível ~1400?") ----------
+// Para o treinador e o pokémon em campo de cada conta: o nível daqui a N horas no ritmo de agora. O ritmo é o XP medido
+// na hunt atual (o mesmo __pkmRitmo do 🗺: recomeça ao trocar de hunt ou de pokémon); a curva de XP é a do jogo
+// (xpTotalParaNivelCliente). A janela confere a curva com o xpNivel que o jogo manda e, se não bater, só mostra o próximo nível.
+const NV_JS = `(() => {
+  const e = window.__pkmEu;
+  if (!e) return null;
+  const n = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const p = (e.pokemons || []).find(x => x.id === e.activeId);
+  const r = window.__pkmRitmo, prontos = window.__pkmRitmosProntos || [];
+  const c = r && Date.now() - r.ultimo <= 120000 ? r : prontos.filter(x => x.pk === e.activeId).at(-1) || null;
+  return { nick: String(e.nick || ''), onde: e.torre ? 'Torre' : String(e.huntSlug || ''),
+    tr: { level: n(e.level), xp: n(e.xp), xpNivel: n(e.xpNivel), xpProximo: n(e.xpProximo) },
+    pk: p ? { nome: String(p.apelido || p.nome || ''), shiny: !!p.shiny, level: n(p.level), xp: n(p.xp), xpNivel: n(p.xpNivel), xpProximo: n(p.xpProximo) } : null,
+    ritmo: c ? { xpTr: n(c.xpTr), xpPk: n(c.xpPk), ms: c.ultimo - c.inicio, abates: c.abates, slug: c.slug, agora: c === r } : null };
+})()`;
+let nvWin = null, nvRelogio = null;
+async function nvEnviar() {
+  if (!nvWin || nvWin.isDestroyed()) return;
+  const contas = await Promise.all(Array.from({ length: TOTAL }, async (_, i) => {
+    const wc = views[i]?.webContents;
+    const d = wc && !wc.isDestroyed() && !wc.isLoading() ? await sniperJs(wc, NV_JS, 5000) : null;
+    return { nome: cfg.names[i] || `Conta ${i + 1}`, ...(d || {}) };
+  }));
+  if (nvWin && !nvWin.isDestroyed()) nvWin.webContents.send('nvstate', { contas, ativa: active, em: Date.now() });
+}
+function abrirPrevisao() {
+  if (nvWin && !nvWin.isDestroyed()) { if (nvWin.isMinimized()) nvWin.restore(); return nvWin.focus(); }
+  nvWin = new BrowserWindow({
+    width: 760, height: 640, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Previsão de nível',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
+  });
+  nvWin.on('page-title-updated', e => e.preventDefault());
+  nvWin.loadFile(path.join(__dirname, 'previsao.html'));
+  nvWin.webContents.on('did-finish-load', () => nvEnviar());
+  // Só lê as contas enquanto a janela está aberta
+  nvRelogio = setInterval(() => nvEnviar().catch(() => {}), 15000);
+  nvWin.on('closed', () => { nvWin = null; clearInterval(nvRelogio); nvRelogio = null; });
+}
+ipcMain.on('nv:abrir', () => abrirPrevisao());
+ipcMain.on('nv:atualizar', () => nvEnviar().catch(() => {}));
 ipcMain.on('ab:atualizar', () => abColetar().catch(e => appLog(`abates: ${e.message}`)));
 
 // ---------- 🏆 Caça do Top Catch (19/11/2026, pedido do usuário; por enquanto só no app pessoal) ----------
@@ -4459,6 +4815,7 @@ function tcLog(msg) {
 function tcAvisar(corpo) {
   if (!Notification.isSupported()) return;
   const c = tcCfg(), n = new Notification({ title: `Top Catch: ${cfg.names[c.conta]}`, body: corpo });
+  dcAviso('lembretes', n.title, n.body);
   n.on('click', () => abrirTopCatch());
   n.show();
 }
@@ -4660,7 +5017,6 @@ function tcSalvar(novo) {
   tcEnviar();
 }
 function abrirTopCatch() {
-  if (!licenca.premium()) return licenca.pedirPremium('A 🏆 Caça do Top Catch');
   if (tcWin && !tcWin.isDestroyed()) { if (tcWin.isMinimized()) tcWin.restore(); return tcWin.focus(); }
   tcWin = new BrowserWindow({
     width: 760, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -4818,7 +5174,7 @@ function temaPaleta(i) {
   return x && x.fundo ? { fundo: x.fundo, painel: x.painel, destaque: x.destaque } : null;
 }
 function temaAplicar(i) {
-  if (!licenca.premium()) return; // plano grátis: nenhum script nosso no jogo
+  if (!licenca.contaLiberada(i)) return;
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed() || !/^https:\/\/pokeidle\.io\//.test(wc.getURL())) return;
   wc.executeJavaScript(`(${temaInstalar.toString()})(); window.__pkmTema(${JSON.stringify(temaPaleta(i))}); true`).catch(() => {});
@@ -4826,7 +5182,6 @@ function temaAplicar(i) {
 let temaWin = null;
 const temaEnviar = () => { if (temaWin && !temaWin.isDestroyed()) temaWin.webContents.send('temastate', { cfg: temasCfg(), temas: TEMAS, nomes: cfg.names }); };
 function abrirTemas() {
-  if (!licenca.premium()) return licenca.pedirPremium('Os 🎨 Temas');
   if (temaWin && !temaWin.isDestroyed()) { if (temaWin.isMinimized()) temaWin.restore(); return temaWin.focus(); }
   temaWin = new BrowserWindow({
     width: 620, height: 640, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -5162,6 +5517,7 @@ function caixaAlertar(c, lista) {
   avisar.sort((a, b) => CAIXA_NIVEL[b.nivel] - CAIXA_NIVEL[a.nivel]);
   const ic = { vermelho: '🔴', laranja: '🟠', amarelo: '🟡' }[avisar[0].nivel];
   const n = new Notification({ title: `${ic} Caixa do projeto${avisar.length > 1 ? ` (${avisar.length} avisos)` : ''}`, body: avisar.slice(0, 3).map(a => a.txt).join('\n') });
+  dcAviso('caixa', n.title, n.body);
   n.on('click', () => abrirCaixa());
   n.show();
 }
@@ -5305,7 +5661,6 @@ function caixaVisto() {
   pushState();
 }
 function abrirCaixa() {
-  if (!licenca.premium()) return licenca.pedirPremium('O 🏦 Caixa do projeto');
   if (caixaWin && !caixaWin.isDestroyed()) { if (caixaWin.isMinimized()) caixaWin.restore(); caixaWin.focus(); return caixaVisto(); }
   caixaWin = new BrowserWindow({
     width: 1040, height: 920, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
@@ -5595,6 +5950,110 @@ async function twBauConferir() {
   } finally { twBauRodando = false; }
 }
 
+// ---- ⚡ Resgate automático das recompensas da Kick (10/12/2026, pedido do dono: "opção para resgatar recompensas da Kick
+// automático"). O jogo vende 3 bônus de 1 h (XP, captura e shiny) por pontos do canal, resgatados numa recompensa do
+// canal oficial na Kick; o jogo credita quando a Kick avisa (as horas acumulam). Ligado no ⚡ da barra de lives (vem
+// desligado: gasta pontos, e os termos da Kick, como os da Twitch, não gostam de meios automáticos; quem decide é o
+// dono). A cada 2 min, na Conta 1 (a que tem a Kick logada e vinculada no jogo): o bônus que está desligado ou com menos
+// de 10 min é resgatado no canal oficial com mais pontos que pague o custo. Ordem: shiny, captura, XP. Os pontos de cada
+// canal são separados, então um canal pobre não segura os outros. O pedido é o mesmo que o site da Kick faz ao clicar
+// em "Resgatar" (POST /api/v2/channels/<canal>/rewards/<id>/redeem com um transaction_id ULID), com o login da Conta 1.
+const KK_RES_MS = VEND_TESTE ? 300 : 2 * 60000;
+const KK_RES_FOLGA = 10 * 60000;        // resgata quando falta menos que isto
+const KK_RES_ORDEM = ['shiny', 'captura', 'xp'];
+const KK_RES_TITULO = { xp: /\bxp\b/i, captura: /captur/i, shiny: /shiny/i };
+let kkResRodando = false;
+const kkRecompensasCache = new Map(); // slug -> { em, lista }
+const kkResHoje = () => (cfg.twitch.kickResDia?.dia === repHoje() ? cfg.twitch.kickResDia.n : 0);
+function ulid(agora = Date.now()) {
+  const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  let t = '', x = agora;
+  for (let k = 0; k < 10; k++) { t = A[x % 32] + t; x = Math.floor(x / 32); }
+  const r = require('crypto').randomBytes(16);
+  for (let k = 0; k < 16; k++) t += A[r[k] % 32];
+  return t;
+}
+// Quais resgatar agora: [{ tipo, slug, custo }]. `ate` junta o que o jogo diz (kk.bonus) com o que o app já resgatou e o
+// jogo ainda não mostrou; `pontos` é o saldo de cada canal (gasta do saldo ao escolher, para não contar o mesmo duas vezes).
+// Os bônus que a pessoa marcou no menu do ⚡ (todos, se nunca mexeu)
+const kkResTipos = () => (Array.isArray(cfg.twitch.kickResTipos) ? cfg.twitch.kickResTipos : KK_RES_ORDEM).filter(t => KK_RES_ORDEM.includes(t));
+function kkResEscolher(kk, pontos, local = {}, agora = Date.now(), tipos = KK_RES_ORDEM) {
+  if (!kk || !(kk.vinculado ?? !!kk.login)) return [];
+  const saldo = { ...pontos }, canais = (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)), out = [];
+  for (const tipo of KK_RES_ORDEM.filter(t => tipos.includes(t))) {
+    const r = (kk.recompensas ?? []).find(x => x.tipo === tipo), custo = Number(r?.custo) || 0;
+    if (!custo) continue;
+    const ate = Math.max(Number(kk.bonus?.[tipo]) || 0, Number(local[tipo]) || 0);
+    if (ate - agora >= KK_RES_FOLGA) continue;
+    const slug = canais.filter(s => (saldo[s] ?? 0) >= custo).sort((a, b) => saldo[b] - saldo[a])[0];
+    if (!slug) continue;
+    saldo[slug] -= custo;
+    out.push({ tipo, slug, custo });
+  }
+  return out;
+}
+async function kickToken(ses) {
+  try {
+    const cs = await ses.cookies.get({ name: 'session_token' });
+    return decodeURIComponent(cs.find(c => /kick\.com$/.test(c.domain.replace(/^\./, '')))?.value ?? '');
+  } catch { return ''; }
+}
+// A recompensa do jogo no canal: a de custo igual e com o nome do bônus (lista pública, guardada por 30 min)
+async function kkRecompensaDo(ses, slug, tipo, custo) {
+  let c = kkRecompensasCache.get(slug);
+  if (!c || Date.now() - c.em > 30 * 60000) {
+    const r = await ses.fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/rewards?is_enabled=true`, { headers: { accept: 'application/json' } });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !Array.isArray(j?.data)) return null;
+    c = { em: Date.now(), lista: j.data };
+    kkRecompensasCache.set(slug, c);
+  }
+  // Só a de 1 h, com o custo que o jogo mostra: os canais também têm pacotes de 3, 5 e 10 h ("(3h)"), bem mais caros
+  const ok = x => x.is_enabled !== false && !x.is_paused && !x.is_user_input_required && KK_RES_TITULO[tipo].test(String(x.title ?? '')) && !/\(\s*\d+\s*h\s*\)/i.test(String(x.title ?? ''));
+  return c.lista.find(x => ok(x) && Number(x.cost) === custo) ?? null;
+}
+async function kkResgatarConferir() {
+  if (!cfg.twitch.kickRes || kkResRodando || cfg.twitch.pausado) return;
+  kkResRodando = true;
+  try {
+    const i = TW_AUTO_CONTA, wc = views[i]?.webContents;
+    if (!wc || wc.isDestroyed() || wc.isLoading()) return;
+    const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
+    if (!kk || !(kk.vinculado ?? !!kk.login)) { twAuto.kickRes = 'a Conta 1 não vinculou a Kick no jogo'; return; }
+    const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
+    if (!tok) { twAuto.kickRes = 'a Conta 1 não está logada na Kick'; return; }
+    const local = (cfg.twitch.kickResAte ??= {});
+    // Só pede os saldos quando algum bônus está para acabar
+    const precisa = kkResTipos().some(t => (kk.recompensas ?? []).some(r => r.tipo === t) && Math.max(Number(kk.bonus?.[t]) || 0, Number(local[t]) || 0) - Date.now() < KK_RES_FOLGA);
+    if (!precisa) { twAuto.kickRes = ''; return; }
+    const pontos = await kickPontos(i, (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
+    for (const [s, n] of Object.entries(pontos)) twAuto.pontos[`kick:${s}`] = n;
+    const fila = kkResEscolher(kk, pontos, local, Date.now(), kkResTipos());
+    twAuto.kickRes = fila.length ? '' : 'nenhum canal com pontos para o bônus que falta';
+    for (const { tipo, slug, custo } of fila) {
+      const rec = await kkRecompensaDo(ses, slug, tipo, custo);
+      if (!rec) { twAutoLog(`Kick: ${slug} não tem a recompensa de ${tipo} do jogo; pulei`); continue; }
+      const r = await ses.fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/rewards/${encodeURIComponent(rec.id)}/redeem`, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ transaction_id: ulid(), message: '' })
+      });
+      const txt = (await r.text().catch(() => '')).slice(0, 300);
+      if (!r.ok) { twAutoLog(`Kick: resgate de ${tipo} em ${slug} recusado (${r.status}: ${txt})`); twAuto.kickRes = `a Kick recusou o resgate (${r.status})`; continue; }
+      const minutos = Number(kk.minutos) || 60;
+      local[tipo] = Math.max(Number(kk.bonus?.[tipo]) || 0, Number(local[tipo]) || 0, Date.now()) + minutos * 60000;
+      cfg.twitch.kickResDia = { dia: repHoje(), n: kkResHoje() + 1 };
+      twAuto.pontos[`kick:${slug}`] = (pontos[slug] ?? custo) - custo;
+      saveCfg();
+      twAutoLog(`Kick: resgatei o bônus de ${tipo} em ${slug} por ${custo} pontos (${kkResHoje()} hoje)`);
+      appLog(`kick: resgatei o bônus de ${tipo} em ${slug} (${custo} pontos)`);
+    }
+    pushTwitchState();
+    twTelaEnviar();
+  } catch (e) {
+    twAutoLog(`Kick: o resgate automático deu erro (${e.message})`);
+  } finally { kkResRodando = false; }
+}
+
 // A que ficou parada leva um empurrão; parada de novo na conferência seguinte, é recarregada
 const twParadas = new Map();
 function twDestravar(i, estados) {
@@ -5822,6 +6281,7 @@ const votoTimers = [];
 
 async function votoChecar(i) {
   clearTimeout(votoTimers[i]);
+  if (!licenca.contaLiberada(i)) return;
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed()) return;
   let d = null;
@@ -5869,6 +6329,7 @@ function votoAvisar() {
     title: contas.length > 1 ? `${contas.length} votos disponíveis no IdleHub` : 'Voto disponível no IdleHub',
     body: `${nomes}: ${contas.length > 1 ? 'a janela da primeira já abriu na frente. Depois de votar, a próxima abre sozinha.' : 'a janela já abriu na frente. É só clicar em votar.'}`
   });
+  dcAviso('voto', n.title, n.body);
   n.on('click', () => votoMostrarProxima());
   n.show();
 }
@@ -6116,6 +6577,7 @@ async function pushTwitchState() {
     } : null,
     auto: conta === TW_AUTO_CONTA ? { ...twAuto, proxima: twAuto.proxima } : null,
     bau: { ligado: !!cfg.twitch.bau, hoje: twBauHoje() },
+    kickRes: { ligado: !!cfg.twitch.kickRes, hoje: kkResHoje(), aviso: twAuto.kickRes || '' },
     pausado: !!cfg.twitch.pausado,
     total: cfg.twitch.canais.reduce((s, l) => s + l.length, 0)
   });
@@ -6158,7 +6620,6 @@ function twAbrirLogin(i, plat = 'twitch') {
 }
 
 function toggleTwitch() {
-  if (!licenca.premium()) return licenca.pedirPremium('O 📺 painel de lives');
   cfg.twitch.open = !cfg.twitch.open;
   saveCfg();
   layout();
@@ -6168,6 +6629,8 @@ function toggleTwitch() {
 
 function select(i, focus = true) {
   if (i < 0 || i >= TOTAL) return;
+  if (cfg.inicio) { cfg.inicio = false; clearInterval(inicioTimer); }
+  cfg.jogo = 'pokeidle';
   active = i;
   cfg.active = i;
   saveCfg();
@@ -6262,8 +6725,11 @@ function createGameView(i) {
   wc.setWindowOpenHandler(({ url }) => {
     try {
       const host = new URL(url).hostname;
-      // Canal da Twitch clicado no jogo (tela "Bônus Twitch"): abre no painel desta conta
-      if ((isTwitchHost(host) || isKickHost(host)) && twAdd(i, url)) return { action: 'deny' };
+      // Canal da Twitch clicado no jogo (tela "Bônus Twitch"): abre no painel desta conta. Nunca no navegador (11/12/2026)
+      if (isTwitchHost(host) || isKickHost(host)) {
+        if (!twAdd(i, url)) appLog(`Conta ${i + 1}: o jogo pediu ${url} e não entrou nas lives do app; o navegador não foi aberto`);
+        return { action: 'deny' };
+      }
       // "Votar no IdleHub" do jogo: abre na janela de voto da conta, e o selo da barra volta a conferir em 3 min
       if (isVotoHost(host)) { abrirVoto(i, url); return { action: 'deny' }; }
       const authLike = /pokeidle\.io$|accounts\.google\.com|google\.com$|discord\.com$|facebook\.com$/.test(host);
@@ -6291,7 +6757,7 @@ function createGameView(i) {
     aplicarMovimento(wc); // no Ultra leve; depois de uma queda do processo, prende o debugger de novo
     // A escuta vai nas 4 contas (a Reposição e a Melhor hunt usam em todas); o Sniper também (cada conta compra a
     // lista dela); o pedido-e-resposta dos monitores, só na Conta 1
-    if (!licenca.premium()) return; // plano grátis: só o jogo, sem nenhum script nosso
+    if (!licenca.contaLiberada(i)) return; // plano grátis: a conta 2, 3 ou 4 está sem o jogo
     wc.executeJavaScript(WS_ESCUTA + HUNT_ESCUTA + FICHA_PRECO_SCRIPT + RADAR_SCRIPT + SHINY_SCRIPT + `;window.__pkmRadar.ligar(${rdOpcoes().etiquetas})`).catch(() => {});
     wc.executeJavaScript((i === PRECO_CONTA ? PEDIR_SCRIPT : '') + SNIPER_SCRIPT).then(() => sniperEnviarConfig(i)).catch(() => {});
     if (i === TW_AUTO_CONTA) wc.executeJavaScript(TELA_PONTOS_SCRIPT).then(twTelaEnviar).catch(() => {});
@@ -6314,7 +6780,11 @@ function createGameView(i) {
   // Atalhos dentro do jogo
   wc.on('before-input-event', (e, input) => handleKeys(e, input));
 
-  wc.loadURL(GAME_URL);
+  if (!licenca.contaLiberada(i)) {
+    // plano grátis: esta conta mostra o que o Premium libera, sem o jogo
+    wc.on('will-navigate', (e, u) => { if (u.startsWith('https://pokemulti.app/premium')) { e.preventDefault(); licenca.pedirPremium('contas'); } });
+    wc.loadFile(path.join(__dirname, 'conta-premium.html'), { query: { n: String(i + 1) } });
+  } else wc.loadURL(GAME_URL);
   win.contentView.addChildView(v);
   return v;
 }
@@ -6326,7 +6796,7 @@ function proximaConta(passo) { select((active + passo + TOTAL) % TOTAL); }
 
 function handleKeys(e, input, tab = true) {
   if (input.type !== 'keyDown') return;
-  if (input.control && /^[1-4]$/.test(input.key)) { select(Number(input.key) - 1); e.preventDefault(); }
+  if (input.control && /^[1-4]$/.test(input.key)) { selecionar(Number(input.key) - 1); e.preventDefault(); }
   else if (input.key === 'Tab' && !input.alt && !input.meta && (input.control || tab)) {
     e.preventDefault();
     if (!input.isAutoRepeat) proximaConta(input.shift ? -1 : 1);
@@ -6336,8 +6806,8 @@ function handleKeys(e, input, tab = true) {
   else if (input.control && input.key === '-') { changeGridZoom(-0.05); e.preventDefault(); }
   else if (input.control && input.key === '0') { changeGridZoom(0); e.preventDefault(); }
   else if (input.control && input.key.toLowerCase() === 't') { toggleTwitch(); e.preventDefault(); }
-  else if (input.key === 'F5') { views[active].webContents.reload(); e.preventDefault(); }
-  else if (input.key === 'F12') { views[active].webContents.toggleDevTools(); e.preventDefault(); }
+  else if (input.key === 'F5') { contaAVista().webContents.reload(); e.preventDefault(); }
+  else if (input.key === 'F12') { contaAVista().webContents.toggleDevTools(); e.preventDefault(); }
 }
 
 function createWindow() {
@@ -6362,6 +6832,14 @@ function createWindow() {
   win.contentView.addChildView(bar);
 
   for (let i = 0; i < TOTAL; i++) views.push(createGameView(i));
+  criarInicio(); // 🏠 por cima das contas
+  // 🎮 O menu dos jogos à esquerda
+  jogosView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+  jogosView.setBackgroundColor('#111116');
+  jogosView.webContents.loadFile(path.join(__dirname, 'jogos.html'));
+  jogosView.webContents.on('before-input-event', (e, input) => handleKeys(e, input, false));
+  jogosView.webContents.on('did-finish-load', pushState);
+  win.contentView.addChildView(jogosView);
 
   // Barra das lives (fica por cima do painel da Twitch)
   twbar = new WebContentsView({
@@ -6395,8 +6873,7 @@ function createWindow() {
 
   active = Math.min(Math.max(cfg.active || 0, 0), TOTAL - 1);
   // Com as lives pausadas (⏸ no painel), as páginas só voltam ao retomar
-  if (!licenca.premium()) tw.open = false; // plano grátis: sem lives
-  else if (!tw.pausado) for (let i = 0; i < TOTAL; i++) tw.canais[i].forEach(c => twCreate(i, c));
+  if (!tw.pausado) for (let i = 0; i < TOTAL; i++) tw.canais[i].forEach(c => twCreate(i, c));
   applyVisibility();
 
   win.on('resize', layout);
@@ -6467,23 +6944,29 @@ function createWindow() {
     const usoDe = m => { const c = m?.cpu?.cumulativeCPUUsage, a = ant.get(m?.pid); return c != null && a != null && seg > 0 ? Math.max(0, (c - a) / seg * 100) : null; };
     const cpuContas = views.map(v => { const u = usoDe(de(v.webContents)); return u == null ? '?' : Math.round(u); });
     const cpuTotal = met.reduce((t, m) => { const u = usoDe(m); return u == null ? t : t + u; }, 0);
+    // A CPU das lives, da GPU e do processo principal (10/12/2026)
+    const somaCpu = pids => Math.round([...pids].reduce((t, pid) => t + (usoDe(porPid.get(pid)) ?? 0), 0));
+    const pidsDe = lista => new Set(lista.map(v => de(v.webContents)?.pid).filter(Boolean));
+    const cpuMais = cpuContas.some(x => x !== '?') ? `, lives ${somaCpu(pidsLives)}%, GPU ${gpu ? Math.round(usoDe(gpu) ?? 0) : '?'}%, principal ${Math.round(usoDe(met.find(m => m.type === 'Browser')) ?? 0)}%` +
+      '' : '';
     memLog.cpu = new Map(met.map(m => [m.pid, m.cpu?.cumulativeCPUUsage])); memLog.em = agoraCpu;
     appLog(`memória: app ${total} MB, livre no PC ${Math.round(os.freemem() / 1048576)} MB, ${lv.length} lives abertas` +
-      ` (contas ${contas.join('/')} MB, lives ${lives} MB, GPU ${gpu ? mb(gpu.memory.workingSetSize) : '?'} MB${cfg.ultra ? ', ultra leve' : ''})` +
-      (cpuContas.some(x => x !== '?') ? `; CPU 5 min: app ${Math.round(cpuTotal)}%, contas ${cpuContas.join('/')}% (100% = 1 núcleo)` : ''));
+      ` (contas ${contas.join('/')} MB, lives ${lives} MB, GPU ${gpu ? mb(gpu.memory.workingSetSize) : '?'} MB` +
+      `${cfg.ultra ? ', ultra leve' : ''})` +
+      (cpuContas.some(x => x !== '?') ? `; CPU 5 min: app ${Math.round(cpuTotal)}%, contas ${cpuContas.join('/')}%${cpuMais} (100% = 1 núcleo)` : ''));
     if (cfg.ultra) faxina(de);
   };
   appLog(`abriu (versão ${app.getVersion()}, Electron ${process.versions.electron})`);
   setTimeout(memLog, 60000);
   setInterval(memLog, 5 * 60000);
 
-  if (!licenca.premium()) return; // plano grátis: nenhuma rotina dos recursos (monitores, Sniper, Reposição, Caixa, voto, lives)
   // Monitor de Preços: primeira conferência 2,5 min depois de abrir (o jogo já logou), depois a cada 10 min
   setTimeout(precoColetar, 150000);
   setInterval(precoTalvezColetar, 60000);
   setInterval(() => trTalvezAvisar().catch(e => appLog(`torre: aviso (${e.message})`)), 60000); // 🗼
   setInterval(() => pyTalvezAvisar().catch(e => appLog(`prey: aviso (${e.message})`)), 5 * 60000); // 🎯
   setTimeout(() => { psRodar().catch(() => {}); setInterval(() => psRodar().catch(e => appLog(`passe: ${e.message}`)), 10 * 60000); }, 120000); // 🎟
+  setInterval(() => dcDms().catch(e => appLog(`discord: mensagens (${e.message})`)), 60000); // 🔔
   setTimeout(() => { abColetar().catch(() => {}); setInterval(() => abColetar().catch(e => appLog(`abates: ${e.message}`)), 10 * 60000); }, 90000); // 🗡
   // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
   setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);
@@ -6530,6 +7013,7 @@ function createWindow() {
     setInterval(twListaVigiar, 60000);
   }, 2 * 60 * 1000);
   setInterval(() => twBauConferir().catch(() => {}), TW_BAU_MS);
+  setInterval(() => kkResgatarConferir().catch(() => {}), KK_RES_MS);
 }
 
 // ---------- 🛟 Vigia de conexão: a conta que perde a conexão com o jogo é recarregada sozinha ----------
@@ -6645,6 +7129,7 @@ async function vigiaAbertura(i, wc) {
 function vigiaAvisar(i, corpo) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title: `PokeMulti: ${cfg.names[i]}`, body: corpo });
+  dcAviso('parou', n.title, n.body);
   n.on('click', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); select(i); } });
   n.show();
 }
@@ -6655,7 +7140,7 @@ async function vigiaTick() {
   try {
     for (let i = 0; i < TOTAL; i++) {
       const wc = views[i]?.webContents, v = vigia[i];
-      if (!wc || wc.isDestroyed() || wc.isLoading()) continue;
+      if (!wc || wc.isDestroyed() || wc.isLoading() || !licenca.contaLiberada(i)) continue;
       // Conta que ainda não conectou nesta abertura do app: confere se o jogo abriu
       if (!v.jaConectou) await vigiaAbertura(i, wc);
       if (wc.isDestroyed() || wc.isLoading()) continue;
@@ -6707,7 +7192,7 @@ function flushAll() {
 // ---------- IPC vindo da barra de abas ----------
 ipcMain.on('select', (_e, i) => select(i));
 ipcMain.on('proxima', (_e, passo) => proximaConta(passo < 0 ? -1 : 1));
-ipcMain.on('reload', (_e, i) => views[i ?? active]?.webContents.reload());
+ipcMain.on('reload', (_e, i) => (i == null ? contaAVista() : views[i])?.webContents.reload());
 ipcMain.on('reloadAll', () => views.forEach(v => v.webContents.reload()));
 ipcMain.on('rename', (_e, { i, name }) => {
   if (typeof name === 'string' && name.trim()) { cfg.names[i] = name.trim().slice(0, 24); saveCfg(); pushState(); }
@@ -6964,6 +7449,28 @@ ipcMain.on('tw:bau', () => {
   pushTwitchState();
   twBauConferir().catch(() => {});
 });
+// O ⚡ abre um menu: ligar/desligar e quais bônus resgatar
+ipcMain.on('tw:kickRes', () => {
+  const mudou = () => { saveCfg(); pushTwitchState(); kkResgatarConferir().catch(() => {}); };
+  const tipos = kkResTipos(), nomes = { shiny: '✨ Shiny Boost (1000 pontos)', captura: '🎯 Capture Boost (500 pontos)', xp: '⭐ XP (200 pontos)' };
+  Menu.buildFromTemplate([
+    { label: 'Resgatar sozinho os bônus da Kick', type: 'checkbox', checked: !!cfg.twitch.kickRes, click: () => {
+      cfg.twitch.kickRes = !cfg.twitch.kickRes;
+      twAutoLog(`Resgate automático da Kick ${cfg.twitch.kickRes ? 'ligado' : 'desligado'}`);
+      mudou();
+    } },
+    { type: 'separator' },
+    { label: 'Quais bônus (nesta ordem):', enabled: false },
+    ...KK_RES_ORDEM.map(t => ({ label: nomes[t], type: 'checkbox', checked: tipos.includes(t), click: () => {
+      const novo = tipos.includes(t) ? tipos.filter(x => x !== t) : [...tipos, t];
+      cfg.twitch.kickResTipos = KK_RES_ORDEM.filter(x => novo.includes(x));
+      twAutoLog(`Resgate da Kick: bônus marcados ${cfg.twitch.kickResTipos.join(', ') || 'nenhum'}`);
+      mudou();
+    } })),
+    { type: 'separator' },
+    { label: `Resgatados hoje: ${kkResHoje()}`, enabled: false }
+  ]).popup({ window: win });
+});
 ipcMain.on('tw:lista', () => { cfg.twitch.lista = !cfg.twitch.lista; saveCfg(); layout(); pushTwitchState(); });
 ipcMain.on('tw:add', (_e, s) => twAdd(active, s));
 ipcMain.on('tw:select', (_e, login) => {
@@ -7005,7 +7512,7 @@ ipcMain.on('clearSession', async (_e, i) => {
   await session.fromPartition(`persist:conta${i + 1}`).clearStorageData();
   Object.assign(vigia[i], vigiaNovo());
   Object.assign(abrir[i], abrirNovo());
-  views[i].webContents.loadURL(GAME_URL);
+  if (licenca.contaLiberada(i)) views[i].webContents.loadURL(GAME_URL);
 });
 
 // ---------- Importar login feito no navegador ----------
@@ -7023,6 +7530,7 @@ function lerLoginDaAreaDeTransferencia() {
 }
 
 async function gravarLogin(i, dados) {
+  if (!licenca.contaLiberada(i)) return licenca.pedirPremium('contas');
   const wc = views[i].webContents;
   if (new URL(wc.getURL() || 'about:blank').origin !== new URL(GAME_URL).origin) {
     await wc.loadURL(GAME_URL).catch(() => {});

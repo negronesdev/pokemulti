@@ -19,6 +19,9 @@
   #conta { max-width:130px; min-width:40px; flex-shrink:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #bau { opacity:.6; white-space:nowrap; }
   #bau.ligado { opacity:1; border-color:#2fbf71; color:#5cf29a; }
+  #kkres { opacity:.6; white-space:nowrap; }
+  #kkres.ligado { opacity:1; border-color:#53fc18; color:#53fc18; }
+  #kkres.aviso { border-color:#e3b341; }
   #pausa.pausado { background:#f5c518; border-color:#f5c518; color:#000; font-weight:700; }
   .pausadas { margin:6px 2px; padding:10px; border-radius:8px; background:#2a2414; border:1px solid #6b5a1f; color:#f3e3b0; line-height:1.5; }
   .pausadas b { color:#fff; }
@@ -61,6 +64,7 @@
   <button id="ouvindo" style="display:none"></button>
   <span class="qtd" id="qtd"></span>
   <button id="bau"></button>
+  <button id="kkres"></button>
   <button id="pausa"></button>
   <button id="auto" style="display:none">🔄</button>
   <button id="lst" title="Mostrar/esconder a lista de lives"></button>
@@ -104,6 +108,16 @@
       ? `Baú ligado: o app clica sozinho no baú das lives da Twitch com vídeo aberto. Resgatados hoje: ${bau.hoje}. Clique para desligar.`
       : 'Baú desligado. Ligado, o app clica sozinho no baú das lives da Twitch com vídeo aberto (+50 pontos a cada 15 min). Nunca gasta pontos.') +
       '\nOs termos da Twitch proíbem meios automáticos de forma geral: ligar é decisão sua.';
+
+    // ⚡ O resgate automático das recompensas do jogo na Kick (bônus de XP, captura e shiny), com os pontos da Conta 1
+    const kr = st.kickRes ?? {};
+    $('kkres').textContent = kr.ligado ? `⚡ ${kr.hoje}` : '⚡';
+    $('kkres').className = (kr.ligado ? 'ligado' : '') + (kr.ligado && kr.aviso ? ' aviso' : '');
+    $('kkres').title = (kr.ligado
+      ? `Resgate da Kick ligado: quando um bônus do jogo (shiny, captura ou XP) está desligado ou com menos de 10 min, o app resgata a recompensa no canal oficial com mais pontos. Resgatados hoje: ${kr.hoje}.${kr.aviso ? `\nAgora: ${kr.aviso}.` : ''}\nClique para desligar.`
+      : 'Resgate da Kick desligado. Ligado, o app gasta os pontos da Kick da Conta 1 nos bônus do jogo (shiny, depois captura, depois XP), sempre que um deles estiver para acabar.') +
+      '\nOs termos da Kick não gostam de meios automáticos: ligar é decisão sua.';
+    $('kkres').disabled = !!st.pausado;
 
     // Verificação automática das lives com pontos (só aparece na conta que tem ela ligada)
     const a = st.auto, hora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -200,6 +214,7 @@
   $('lst').onclick = () => api.twLista();
   $('auto').onclick = () => api.twAuto();
   $('bau').onclick = () => api.twBau();
+  $('kkres').onclick = () => api.twKickRes();
   $('pausa').onclick = () => api.twPausa();
   $('ouvindo').onclick = () => api.twPararOuvir();
 

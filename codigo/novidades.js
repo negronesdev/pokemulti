@@ -1,6 +1,16 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.4.4', data: '11/12/2026', itens: [
+    ['⭐ Plano novo', 'Sem o Premium, o PokeMulti abre a Conta 1 com todas as ferramentas, sem nenhuma desligada. O Premium libera as 4 contas ao mesmo tempo, com as ferramentas em cada uma.'],
+    ['🏠 Início', 'Uma tela com o resumo de tudo: cada conta (nível, onde está, saldos e abates de hoje), as lives e os pontos do dia, e quanto do PC o app está usando. Tem dois jeitos de ver, em cartões ou em lista, e as ferramentas ficam na lateral.'],
+    ['🔔 Avisos no Discord', 'Shiny das suas contas, mensagens privadas, compras do Sniper, voto liberado, conta que caiu e o que mais você escolher, no canal do Discord que você quiser. Chega no celular.'],
+    ['📈 Previsão de nível', 'Em que nível o treinador e o pokémon em campo vão estar daqui a algumas horas, no ritmo da hunt de agora.'],
+    ['🛒 Equipes só com o que está à venda', 'Em Equipes de torneio, o botão "Só à venda" monta a melhor equipe só com pokémon à venda agora no Mercado, com o preço de cada um, o total e o botão para abrir o anúncio no jogo.'],
+    ['💰 Preços como 70M e 2B no Sniper', 'Os campos de preço do Sniper mostram e aceitam 70K, 70M, 700M e 2B, além do número inteiro.'],
+    ['📖 Pokédex na Melhor hunt', 'Clique no nome do seu pokémon ou de uma hunt para abrir a ficha da espécie na Pokédex do próprio jogo.'],
+    ['📺 Kick mais leve e com recompensas', 'As lives da Kick abrem na qualidade mais baixa, e o ⚡ da barra de lives pode resgatar sozinho os bônus do canal oficial (shiny, captura, XP) com os pontos da Kick.']
+  ] },
   { versao: '1.4.3', data: '08/12/2026', itens: [
     ['🎟 Passe de Batalha automático', 'Na janela 🛒 Reposição, cada conta ganha a caixa "Resgatar o Passe de Batalha do dia sozinho". Marcada, o app resgata o dia logo depois da meia-noite e a sequência não zera. Só o resgate: ele não compra o Premium do passe.'],
     ['🗳 Voto em um clique, de verdade', 'Quando o voto de uma conta libera, a janela do IdleHub dela aparece sozinha na frente, já carregada. É só clicar em votar; depois, a próxima conta aparece.'],

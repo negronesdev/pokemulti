@@ -1,5 +1,6 @@
 // O plano da edição de venda (mudou em 10/11/2026): 7 dias de Premium grátis; depois o app continua abrindo, no plano
-// grátis, só com o jogo nas 4 contas (os recursos ficam desligados: ver `premium()` e os encaixes do gerar-venda.js), até
+// grátis: 1 conta com todos os recursos, e as Contas 2 a 4 sem o jogo (desde 09/12/2026: ver `contaLiberada()` e os
+// encaixes do gerar-venda.js; até 08/12 era o jogo nas 4 contas e os recursos desligados), até
 // receber uma key, que o vendedor envia à mão depois de conferir o Pix. Cada key vale para um PC e até uma data. Nada sai deste PC:
 // o cliente é quem copia o código, e a hora vem do cabeçalho de um site público.
 // O limite é conhecido: o app é JavaScript, e quem souber programar consegue remover a trava. Quem apagar o arquivo E o
@@ -312,7 +313,7 @@ function avisar(e) {
   if (e.dias > AVISO_DIAS || ultimoAviso === hoje) return;
   ultimoAviso = hoje;
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title: 'PokeMulti', body: `${e.modo === 'teste' ? 'Seu Premium grátis' : 'Seu Premium'} termina em ${e.dias} ${e.dias === 1 ? 'dia' : 'dias'}. Depois, o app continua grátis só com o jogo nas 4 contas. Clique para ver como renovar.` });
+  const n = new Notification({ title: 'PokeMulti', body: `${e.modo === 'teste' ? 'Seu Premium grátis' : 'Seu Premium'} termina em ${e.dias} ${e.dias === 1 ? 'dia' : 'dias'}. Depois, o app continua grátis com 1 conta e todas as ferramentas. Clique para ver como renovar.` });
   n.on('click', () => { recursoPedido = ''; abrirJanela(); });
   n.show();
 }
@@ -328,7 +329,7 @@ function vigiar() {
     if (premiumAoAbrir && !e.premium) {
       appLog('licença: o Premium venceu com o app aberto; reabrindo no plano grátis');
       salvar();
-      if (Notification.isSupported()) new Notification({ title: 'PokeMulti', body: 'Seu Premium terminou. O app vai reabrir no plano grátis, com o jogo nas 4 contas.' }).show();
+      if (Notification.isSupported()) new Notification({ title: 'PokeMulti', body: 'Seu Premium terminou. O app vai reabrir no plano grátis, com 1 conta e todas as ferramentas.' }).show();
       return reabrir();
     }
     enviarBarra();
@@ -336,7 +337,7 @@ function vigiar() {
   }, VIGIA_MS);
 }
 
-// Confere o plano. O app sempre abre: com o Premium, ou no plano grátis, só com o jogo nas 4 contas.
+// Confere o plano. O app sempre abre: com o Premium (4 contas), ou no plano grátis (1 conta, com todos os recursos).
 async function iniciar({ log }) {
   appLog = log;
   registrarIpc();
@@ -374,6 +375,8 @@ async function iniciar({ log }) {
 }
 // Os recursos ficam ligados só se o app abriu com o Premium (o grátis tem só o jogo nas 4 contas)
 const premium = () => premiumAoAbrir;
+// A conta abre o jogo? No Premium, as 4; no grátis, só a Conta 1 (índice 0)
+const contaLiberada = i => premiumAoAbrir || Number(i) === 0;
 // Clicou num recurso do Premium no plano grátis: a tela do Premium abre dizendo qual
 function pedirPremium(recurso) {
   recursoPedido = String(recurso ?? '');
@@ -387,4 +390,4 @@ function ligarBarra(wc, w) {
   wc.on('did-finish-load', enviarBarra);
 }
 
-module.exports = { iniciar, ligarBarra, premium, pedirPremium, verificarAgora, atualizarAgora };
+module.exports = { iniciar, ligarBarra, premium, contaLiberada, pedirPremium, verificarAgora, atualizarAgora };

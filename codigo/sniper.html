@@ -18,7 +18,9 @@
   button.prim { background:#6b3fd6; border-color:#6b3fd6; }
   button:disabled { opacity:.5; cursor:default; }
   input[type=number], input[type=text], select { height:26px; background:#000; color:#fff; border:1px solid #444; border-radius:5px; padding:0 6px; font:inherit; }
-  input[type=number] { width:86px; }
+  input[type=number], input.din { width:86px; }
+  input.din { height:26px; background:#000; color:#fff; border:1px solid #444; border-radius:5px; padding:0 6px; font:inherit; font-variant-numeric:tabular-nums; }
+  input.din.ruim { border-color:#e5484d; }
   .modo { font-weight:700; padding:4px 10px; border-radius:6px; }
   .modo.sim { background:#3a3320; color:var(--av); }
   .modo.real { background:#3a1f1f; color:#ff8a80; }
@@ -70,8 +72,8 @@
     <div class="linha" style="margin-top:8px"><label title="A janela do sorteio não abre para os anúncios que o Sniper pediu. Os pedidos não mudam, e um aviso aparece quando ele ganha."><input type="checkbox" id="esconderSorteio"> Esconder o sorteio dos pedidos do Sniper <span class="mut">(vale para as 4 contas)</span></label></div>
     <div class="linha" style="margin-top:8px">
       <span class="mut" id="tetoTit">Teto de gasto por dia desta conta</span>
-      <input type="number" id="tetoGold" min="0" title="0 = sem teto"> <span class="mut">coins</span>
-      <input type="number" id="tetoOrb" min="0" title="0 = sem teto"> <span class="mut">gemas</span>
+      <input type="text" class="din" id="tetoGold" title="0 = sem teto. Aceita 70M, 2B, 70K"> <span class="mut">coins</span>
+      <input type="text" class="din" id="tetoOrb" title="0 = sem teto. Aceita 70M, 2B, 70K"> <span class="mut">gemas</span>
       <span class="mut">(0 = sem teto)</span>
     </div>
     <div id="gastoHoje" class="mut" style="margin-top:4px"></div>
@@ -112,7 +114,7 @@
     <div class="form">
       <label>Espécie<input type="text" id="pk-especie" list="lista-especies" placeholder="Qualquer pokémon"></label>
       <label>Moeda<select id="pk-moeda"><option value="orb">Gemas</option><option value="gold">Coins</option></select></label>
-      <label>Preço máximo<input type="number" id="pk-preco" min="1" placeholder="obrigatório"></label>
+      <label>Preço máximo<input type="text" class="din" id="pk-preco" placeholder="ex.: 70M" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"></label>
       <label>Comprar até (0 = sem limite)<input type="number" id="pk-qtd" min="0" value="1"></label>
       <label>Nota mínima<input type="number" id="pk-notaMin" step="0.01" placeholder="qualquer"></label>
       <label>Nível mínimo<input type="number" id="pk-nivelMin" placeholder="qualquer"></label>
@@ -157,6 +159,41 @@
     ? ehPk(b) && a.moeda === b.moeda && (a.especie || 0) === (b.especie || 0) && JSON.stringify(a.filtros || {}) === JSON.stringify(b.filtros || {})
     : !ehPk(b) && a.itemId === b.itemId && a.moeda === b.moeda);
   const temMenor = v => v && v.menor != null && isFinite(v.menor);
+  // 💰 Os campos de preço (11/12/2026, pedido do dono): mostram 70M, 700M, 2B (e 70K) e aceitam digitar assim.
+  // Só abrevia quando o número fica exato (1,5B sim; 1.234.567 continua inteiro, com pontos).
+  const din = v => {
+    v = Number(v) || 0;
+    for (const [div, s] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) {
+      if (Math.abs(v) < div || (div === 1e3 && Math.abs(v) < 1e4)) continue;
+      const x = v / div;
+      if (Math.abs(x * 100 - Math.round(x * 100)) < 1e-6) return x.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + s;
+    }
+    return v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+  };
+  // "70M", "1,5b", "2 bi", "70k", "70.000", "70000" -> número; o que não entender -> NaN
+  const lerDin = t => {
+    t = String(t ?? '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!t) return 0;
+    const m = t.match(/^([\d.,]+)(k|mil|m|mi|kk|b|bi|t|tri)?$/);
+    if (!m) return NaN;
+    const mult = { k: 1e3, mil: 1e3, m: 1e6, mi: 1e6, kk: 1e6, b: 1e9, bi: 1e9, t: 1e12, tri: 1e12 }[m[2]] || 1;
+    let n = m[1];
+    if (mult > 1) n = n.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');   // 1,5M e 1.5M = 1,5 milhão
+    else n = n.replace(/\./g, '').replace(',', '.');                           // 70.000 = setenta mil
+    const v = Number(n) * mult;
+    return Number.isFinite(v) ? Math.round(v) : NaN;
+  };
+  // Liga um campo de preço: mostra abreviado, aceita abreviado, devolve o número (ou NaN) em `aoMudar`
+  const campoDin = (inp, aoMudar) => {
+    inp.oninput = () => inp.classList.toggle('ruim', Number.isNaN(lerDin(inp.value)));
+    inp.addEventListener('change', () => {
+      const v = lerDin(inp.value);
+      inp.classList.toggle('ruim', Number.isNaN(v));
+      if (Number.isNaN(v)) return;
+      inp.value = din(v);
+      aoMudar(v);
+    });
+  };
   const fmt = v => {
     if (v == null || !isFinite(v)) return '—';
     const a = Math.abs(v);
@@ -216,8 +253,8 @@
     $('esconderSorteio').checked = cg.esconderSorteio !== false;
     // Teto do dia: o que a conta já gastou hoje vem da página dela (ou o guardado, com a página fechada)
     const teto = cfg.tetoDia || { gold: 0, orb: 0 };
-    if (document.activeElement !== $('tetoGold')) $('tetoGold').value = teto.gold || 0;
-    if (document.activeElement !== $('tetoOrb')) $('tetoOrb').value = teto.orb || 0;
+    if (document.activeElement !== $('tetoGold')) $('tetoGold').value = din(teto.gold || 0);
+    if (document.activeElement !== $('tetoOrb')) $('tetoOrb').value = din(teto.orb || 0);
     $('tetoTit').textContent = `Teto de gasto por dia da ${nomeDa(conta)}`;
     const hoje = new Date().toLocaleDateString('sv'), g = [st?.gasto, cfg.gasto].find(x => x && x.dia === hoje) || { gold: 0, orb: 0 };
     const parte = (m, nome) => `${fmt(g[m] || 0)}${teto[m] > 0 ? ' de ' + fmt(teto[m]) : ''} ${nome}${teto[m] > 0 && (g[m] || 0) >= teto[m] ? ' (teto atingido)' : ''}`;
@@ -254,7 +291,7 @@
         const vista = st?.ultimaVista?.[chave(a)];
         const tr = document.createElement('tr');
         tr.innerHTML = `<td class="nome"></td>
-          <td><input type="number" min="1" data-c="precoMax"> <span class="mut">${moedaTxt(a.moeda)}</span></td>
+          <td><input type="text" class="din" data-c="precoMax" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"> <span class="mut">${moedaTxt(a.moeda)}</span></td>
           <td><input type="number" min="0" data-c="qtdMax" title="0 = sem limite" style="width:64px"></td>
           <td>${(cfg.comprados?.[chave(a)] || 0)}</td>
           <td class="mut">${temMenor(vista) ? fmt(vista.menor) + ' <small>' + hora(vista.em) + '</small>' : '—'}</td>
@@ -266,18 +303,19 @@
         const vivo = st?.nomesAlvos?.[a.itemId];
         td.querySelector('.t').textContent = ehPk(a) ? (a.nome || 'Qualquer pokémon') : (vivo && !/^item \d+$/.test(vivo) ? vivo : a.nome || 'item ' + a.itemId);
         td.querySelector('small').textContent = ehPk(a) ? (resumoFiltros(a.filtros) || 'sem filtros') : '';
-        tr.querySelector('[data-c=precoMax]').value = a.precoMax;
+        tr.querySelector('[data-c=precoMax]').value = din(a.precoMax);
         tr.querySelector('[data-c=qtdMax]').value = a.qtdMax;
         tr.querySelector('[data-c=ativo]').checked = a.ativo;
         for (const inp of tr.querySelectorAll('input')) {
           inp.onfocus = () => { editando = true; };
-          inp.onchange = () => {
+          const gravar = v => {
             const novo = cfg.alvos.map(x => ({ ...x }));
-            const c = inp.dataset.c;
-            novo[i][c] = c === 'ativo' ? inp.checked : Number(inp.value);
+            novo[i][inp.dataset.c] = v;
             editando = false;
             salvar({ alvos: novo });
           };
+          if (inp.classList.contains('din')) campoDin(inp, v => { if (v >= 1) gravar(v); else inp.classList.add('ruim'); });
+          else inp.onchange = () => gravar(inp.dataset.c === 'ativo' ? inp.checked : Number(inp.value));
           inp.onblur = () => { editando = false; };
         }
         tr.querySelector('.x').onclick = () => salvar({ alvos: cfg.alvos.filter((_, j) => j !== i) });
@@ -323,11 +361,12 @@
     return e ? Number(e[0]) : null;
   };
 
+  campoDin($('pk-preco'), () => {});
   $('pk-add').onclick = () => {
     const nomeDigitado = $('pk-especie').value.trim();
     const especie = especiePorNome(nomeDigitado);
     if (especie === null) return alert('Espécie não encontrada. Escolha uma da lista (as que o Monitor de Pokémons já viu no Mercado), ou deixe vazio para qualquer pokémon.');
-    const preco = Number($('pk-preco').value);
+    const preco = lerDin($('pk-preco').value);
     if (!(preco > 0)) return alert('Coloque o preço máximo.');
     const v = id => $(id).value;
     const alvo = {
@@ -364,7 +403,7 @@
   };
   $('esconderSorteio').onchange = e => api.snSalvar({ esconderSorteio: e.target.checked });
   $('intervalo').onchange = () => api.snSalvar({ intervalo: Number($('intervalo').value) });
-  $('tetoGold').onchange = $('tetoOrb').onchange = () => salvar({ tetoDia: { gold: Number($('tetoGold').value) || 0, orb: Number($('tetoOrb').value) || 0 } });
+  for (const id of ['tetoGold', 'tetoOrb']) campoDin($(id), () => salvar({ tetoDia: { gold: lerDin($('tetoGold').value) || 0, orb: lerDin($('tetoOrb').value) || 0 } }));
   $('zerar').onclick = () => { if (confirm(`Zerar a contagem de comprados da ${nomeDa(conta)}?`)) salvar({ zerar: true }); };
 
   api.onSnState(s => {

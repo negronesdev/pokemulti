@@ -118,17 +118,16 @@
   const $ = id => document.getElementById(id);
   let d = null;
 
-  // O plano grátis tem o jogo nas 4 contas; o Premium, as ferramentas
-  const RECURSOS = 'Sniper, monitores de Preços e de Pokémons, Precificador, Economia, Reposição, Melhor hunt, Pokédex do Mini Games, lives da Twitch e da Kick, Caixa do projeto, Caça do Top Catch e Temas';
+  // O plano grátis tem 1 conta com todas as ferramentas; o Premium, as 4 contas ao mesmo tempo (desde 09/12/2026)
   function titulos() {
     if (d.modo === 'gratis') {
-      $('titulo').textContent = d.recurso ? `${d.recurso} é do Premium`
+      $('titulo').textContent = d.recurso === 'contas' ? 'As 4 contas juntas são do Premium' : d.recurso ? `${d.recurso} é do Premium`
         : d.motivo === 'vencida' ? `Seu Premium venceu em ${d.ateTxt}` : `Seus ${d.testeDias} dias de Premium grátis terminaram`;
-      $('sub').textContent = `O PokeMulti continua grátis, com o jogo nas 4 contas. O Premium traz de volta as ferramentas: ${RECURSOS}. São 3 passos:`;
+      $('sub').textContent = 'O PokeMulti continua grátis com 1 conta e todas as ferramentas. O Premium libera as 4 contas ao mesmo tempo, com tudo funcionando em cada uma. São 3 passos:';
       $('aplicar').textContent = 'Ativar o Premium';
     } else if (d.modo === 'teste') {
       $('titulo').textContent = `Premium grátis: ${d.dias === 1 ? 'falta 1 dia' : `faltam ${d.dias} dias`}`;
-      $('sub').textContent = `Vale até ${d.ateTxt}. Depois, o app continua grátis só com o jogo nas 4 contas. Para manter as ferramentas, são 3 passos:`;
+      $('sub').textContent = `Vale até ${d.ateTxt}. Depois, o app continua grátis com 1 conta e todas as ferramentas. Para manter as 4 contas, são 3 passos:`;
       $('aplicar').textContent = 'Aplicar key';
     } else if (d.dias > 36500) {
       $('titulo').textContent = 'Premium permanente';

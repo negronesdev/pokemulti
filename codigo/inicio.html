@@ -1,0 +1,346 @@
+<!doctype html>
+<!-- 🏠 Início (repaginado em 10/12/2026, pedido do dono): as ferramentas separadas por jogo na lateral e 3 layouts
+     (Painel, Por jogo e Lista), escolhidos no topo e lembrados neste PC. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Início</title>
+<style>
+  :root { --bg:#0b0b10; --side:#0f0f15; --card:#15151d; --card2:#1b1b25; --card3:#20202c; --linha:#25252f; --linha2:#30303c; --fg:#ececf3; --mut:#8e8c9b; --mut2:#6d6b7a;
+    --pk:#8b5cf6; --pk2:#b39dfb; --ok:#3fb950; --ruim:#e5484d; --aviso:#e3b341; --ouro:#f2c94c; --tw:#9146ff; --kick:#53fc18; --gpu:#3fa7f5; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.45 "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  .app { display:grid; grid-template-columns:232px 1fr; height:100%; }
+  ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2a2a36; border-radius:6px; border:2px solid var(--bg); }
+
+  /* ---------- Lateral: geral e um bloco por jogo ---------- */
+  aside { background:var(--side); border-right:1px solid var(--linha); padding:16px 10px 12px; display:flex; flex-direction:column; gap:2px; overflow:auto; }
+  .marca { font:800 20px "Segoe UI", sans-serif; letter-spacing:-.3px; padding:2px 10px 12px; }
+  .marca span { color:var(--pk2); }
+  .item { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:9px; color:#cfcdd8; cursor:pointer; user-select:none; }
+  .item:hover { background:#191922; color:#fff; }
+  .item.on { background:#1d1930; color:#fff; box-shadow:inset 2px 0 var(--pk); }
+  .item .ic { width:18px; text-align:center; flex:none; }
+  .item .dir { margin-left:auto; color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
+  .sec { margin:14px 10px 4px; color:var(--mut2); font-size:10.5px; text-transform:uppercase; letter-spacing:.9px; font-weight:600; }
+  .bloco { margin-top:10px; border:1px solid var(--linha); border-radius:12px; background:#121219; overflow:hidden; }
+  .bloco .cab { display:flex; align-items:center; gap:9px; padding:9px 10px; cursor:pointer; border-bottom:1px solid var(--linha); }
+  .bloco .cab:hover { background:#181820; }
+  .bloco .cab img { width:24px; height:24px; border-radius:7px; object-fit:cover; flex:none; }
+  .bloco .cab b { font-size:13px; }
+  .bloco .cab .dir { margin-left:auto; font-size:11px; padding:1px 7px; border-radius:20px; background:#1f1f29; color:#cfcdd8; font-variant-numeric:tabular-nums; }
+  .bloco.pk .cab { background:linear-gradient(90deg, rgba(139, 92, 246, .14), transparent); }
+  .bloco .item { margin:2px 4px; padding:6px 8px; font-size:12.5px; }
+  .bloco.pk .item:hover { box-shadow:inset 2px 0 var(--pk); }
+  .bloco .pad { padding:4px 0; }
+  .bloco.off .cab { opacity:.6; }
+  .btn { font:inherit; font-size:11.5px; padding:5px 9px; border-radius:7px; border:1px solid #3a3550; background:#1c1a28; color:#ddd; cursor:pointer; }
+  .item.perigo { color:#ffb4ad; }
+  .rodape { margin-top:auto; padding:10px; border:1px solid var(--linha); border-radius:10px; background:var(--card); color:var(--mut); font-size:12px; margin-top:14px; }
+
+  /* ---------- Principal ---------- */
+  main { overflow:auto; padding:20px 24px 44px; }
+  .topo { display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+  .topo h1 { margin:0; font-size:24px; letter-spacing:-.4px; display:flex; align-items:center; gap:10px; }
+  .topo .sub { color:var(--mut); margin-top:1px; }
+  .pilula { font-size:11px; font-weight:600; padding:3px 9px; border-radius:20px; background:rgba(63, 185, 80, .14); color:#7ee787; border:1px solid rgba(63, 185, 80, .35); }
+  .pilula.meio { background:rgba(227, 179, 65, .12); color:#f0c95a; border-color:rgba(227, 179, 65, .35); }
+  .pilula.ruim { background:rgba(229, 72, 77, .12); color:#ff9b9e; border-color:rgba(229, 72, 77, .35); }
+  .sp { flex:1; }
+  .layouts { display:flex; gap:2px; padding:3px; border-radius:10px; background:#14141b; border:1px solid var(--linha2); }
+  .layouts button { font:inherit; font-size:12px; display:flex; align-items:center; gap:6px; padding:5px 11px; border-radius:7px; border:0; background:transparent; color:#a8a6b3; cursor:pointer; }
+  .layouts button:hover { color:#fff; background:#20202a; }
+  .layouts button.on { color:#fff; background:#2e2350; box-shadow:inset 0 0 0 1px #5a3fb0; }
+  .layouts svg { width:14px; height:14px; }
+
+  /* Os números do topo */
+  .numeros { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
+  .num { position:relative; overflow:hidden; background:var(--card); border:1px solid var(--linha); border-radius:13px; padding:12px 14px; cursor:default; }
+  .num[data-ir] { cursor:pointer; } .num[data-ir]:hover { border-color:var(--linha2); }
+  .num::after { content:""; position:absolute; inset:auto -30px -40px auto; width:110px; height:110px; border-radius:50%; background:var(--c, #8b5cf6); opacity:.08; }
+  .num .t { color:var(--mut); font-size:12px; display:flex; gap:7px; align-items:center; }
+  .num .t img { width:16px; height:16px; border-radius:4px; }
+  .num .v { font-size:24px; font-weight:800; margin-top:3px; font-variant-numeric:tabular-nums; letter-spacing:-.3px; }
+  .num .v small { font-size:13px; color:var(--mut); font-weight:600; }
+  .num .d { color:var(--mut); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .num .d b { color:var(--ok); font-weight:600; }
+  .mini { height:4px; border-radius:3px; background:#262631; overflow:hidden; margin-top:7px; } .mini i { display:block; height:100%; border-radius:3px; }
+
+  h2 { margin:0 0 10px; font-size:15px; display:flex; align-items:center; gap:8px; }
+  h2 img { width:20px; height:20px; border-radius:6px; }
+  h2 small { color:var(--mut); font-weight:400; font-size:12px; }
+  h2 .sp { flex:1; }
+  .mut { color:var(--mut); }
+  .vazio { color:var(--mut); padding:18px; text-align:center; border:1px dashed var(--linha2); border-radius:12px; }
+
+  /* Layouts */
+  .corpo { margin-top:20px; }
+  .painel { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:20px; align-items:start; }
+  .lado { display:grid; gap:20px; }
+  .porjogo { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; }
+  .rodapeGrade { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:20px; }
+  .contas { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
+  .porjogo .contas { grid-template-columns:1fr; }
+  @media (min-width: 1700px) { .porjogo .contas { grid-template-columns:1fr 1fr; } }
+
+  /* Cartão de conta */
+  .conta { position:relative; background:var(--card); border:1px solid var(--linha); border-radius:13px; padding:12px 14px 11px 16px; cursor:pointer; transition:border-color .15s, transform .15s; min-width:0; overflow:hidden; }
+  .conta::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--pk); opacity:.8; }
+  .conta.fora::before { background:#444; }
+  .conta:hover { border-color:#4a3d7a; transform:translateY(-1px); }
+  .conta .top { display:flex; align-items:center; gap:9px; }
+  .conta .av { width:30px; height:30px; border-radius:9px; object-fit:cover; flex:none; background:#222; }
+  .conta .nm { min-width:0; flex:1; }
+  .conta .nm b { display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .conta .nm span { display:block; color:var(--mut); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .estado { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--mut); white-space:nowrap; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#555; flex:none; }
+  .dot.on { background:var(--ok); box-shadow:0 0 0 3px rgba(63, 185, 80, .18); }
+  .dot.ruim { background:var(--ruim); box-shadow:0 0 0 3px rgba(229, 72, 77, .16); }
+  .dot.load { background:var(--aviso); }
+  .nivel { display:flex; align-items:baseline; gap:8px; margin-top:10px; }
+  .nivel .n { font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-.2px; }
+  .nivel .n small { font-size:11px; color:var(--mut); font-weight:600; margin-right:3px; }
+  .nivel .p { margin-left:auto; color:#cfcdd8; font-size:12px; font-variant-numeric:tabular-nums; }
+  .barra { height:6px; border-radius:4px; background:#262631; overflow:hidden; margin-top:4px; }
+  .barra i { display:block; height:100%; border-radius:4px; background:linear-gradient(90deg, #6d48e0, #b39dfb); }
+  .onde { color:#cfcdd8; font-size:12px; margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:7px; background:var(--card2); border:1px solid var(--linha); font-size:11.5px; white-space:nowrap; }
+  .chip b { font-variant-numeric:tabular-nums; }
+  .chip.sh { border-color:#5a4a1a; background:#241e10; }
+  .chip.voto { border-color:#3b3f8f; background:#191b3a; }
+  .chip.ruim { border-color:#6b2a27; background:#2a1517; }
+  .pe { display:flex; gap:12px; align-items:center; margin-top:9px; padding-top:8px; border-top:1px solid var(--linha); color:#cfcdd8; font-size:12px; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+  .pe .mem { margin-left:auto; color:var(--mut); }
+
+  /* Lista */
+  .tabela { width:100%; border-collapse:separate; border-spacing:0; background:var(--card); border:1px solid var(--linha); border-radius:13px; overflow:hidden; font-variant-numeric:tabular-nums; }
+  .tabela th { text-align:left; font-size:11px; font-weight:600; color:var(--mut); text-transform:uppercase; letter-spacing:.6px; padding:9px 12px; background:#13131a; border-bottom:1px solid var(--linha); white-space:nowrap; }
+  .tabela td { padding:8px 12px; border-bottom:1px solid var(--linha); white-space:nowrap; }
+  .tabela tr:last-child td { border-bottom:0; }
+  .tabela tbody tr { cursor:pointer; } .tabela tbody tr:hover td { background:#1a1a23; }
+  .tabela td.n { text-align:right; } .tabela th.n { text-align:right; }
+  .tabela .jg { display:flex; align-items:center; gap:8px; }
+  .tabela .jg img { width:20px; height:20px; border-radius:6px; }
+  .tabela .lv { display:flex; align-items:center; gap:8px; min-width:150px; }
+  .tabela .lv .barra { flex:1; margin:0; height:5px; }
+  .tabela .cort { max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+  .tabela tr.sep td { background:#111117; color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.7px; padding:6px 12px; cursor:default; }
+
+  /* Caixas da direita */
+  .caixa { background:var(--card); border:1px solid var(--linha); border-radius:13px; padding:14px; }
+  .medidores { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .med { background:var(--card2); border:1px solid var(--linha); border-radius:11px; padding:10px; text-align:center; }
+  .med svg { width:92px; height:92px; display:block; margin:0 auto; }
+  .med .r { color:var(--mut); font-size:11px; }
+  .barra-mem { display:flex; height:9px; border-radius:5px; overflow:hidden; background:#22222c; margin:10px 0 10px; gap:2px; }
+  .barra-mem i { display:block; height:100%; }
+  .legenda { display:grid; grid-template-columns:1fr 1fr; gap:5px 14px; font-size:12px; }
+  .legenda span { display:flex; align-items:center; gap:6px; min-width:0; }
+  .legenda i { width:8px; height:8px; border-radius:2px; display:inline-block; flex:none; }
+  .legenda b { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:600; }
+  .hoje { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .hoje > div { background:var(--card2); border:1px solid var(--linha); border-radius:10px; padding:9px 11px; }
+  .hoje b { display:block; font-size:19px; font-variant-numeric:tabular-nums; }
+  .lives { margin-top:12px; display:grid; gap:6px; max-height:300px; overflow:auto; }
+  .live { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:var(--card2); }
+  .live .pl { width:20px; height:20px; border-radius:5px; display:grid; place-items:center; font-size:11px; font-weight:800; color:#000; flex:none; }
+  .live .pl.twitch { background:var(--tw); color:#fff; } .live .pl.kick { background:var(--kick); }
+  .live .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .live .pt { margin-left:auto; color:var(--mut); font-size:11px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .live.parada { opacity:.55; }
+  .status { position:fixed; left:232px; right:0; bottom:0; height:24px; display:flex; align-items:center; gap:14px; padding:0 16px; background:#09090d; border-top:1px solid var(--linha); color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
+  .status .sp { margin-left:auto; }
+
+  @media (max-width: 1350px) { .painel { grid-template-columns:1fr; } .lado { grid-template-columns:1fr 1fr; } .numeros { grid-template-columns:repeat(3, 1fr); } }
+  @media (max-width: 1100px) { .porjogo, .rodapeGrade { grid-template-columns:1fr; } .layouts span { display:none; } }
+  @media (max-width: 900px) { .app { grid-template-columns:1fr; } aside { display:none; } .status { left:0; } .lado { grid-template-columns:1fr; } .numeros { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="marca">Poke<span>Multi</span></div>
+    <div class="item on"><span class="ic">🏠</span>Início</div>
+    <div class="item" data-f="avisos"><span class="ic">🔔</span>Avisos no Discord</div>
+
+    <div class="bloco pk">
+      <div class="cab" data-ir="pokeidle" title="Abrir as contas do PokeIdle"><img src="icone-pokeidle.png" alt=""><b>PokeIdle</b><span class="dir" id="pkConta">0/4</span></div>
+      <div class="pad">
+        <div class="item" data-f="hunts"><span class="ic">🗺</span>Melhor hunt</div>
+        <div class="item" data-f="radar"><span class="ic">📡</span>Radar do Mercado</div>
+        <div class="item" data-f="shiny"><span class="ic">✨</span>Monitor de Shiny</div>
+        <div class="item" data-f="abates"><span class="ic">🗡</span>Abates</div>
+      </div>
+    </div>
+
+    <div class="sec">Farming</div>
+    <div class="item" data-f="lives"><span class="ic" style="color:var(--tw)">◆</span>Twitch<span class="dir" id="lTw">0 lives</span></div>
+    <div class="item" data-f="lives"><span class="ic" style="color:var(--kick)">◆</span>Kick<span class="dir" id="lKk">0 lives</span></div>
+    <div class="rodape" id="rodape">Carregando…</div>
+  </aside>
+  <main>
+    <div class="topo">
+      <div>
+        <h1><span id="titulo">Carregando…</span><span class="pilula" id="pilula" hidden></span></h1>
+        <div class="sub" id="subtitulo"></div>
+      </div>
+      <div class="sp"></div>
+      <div class="layouts" id="layouts" title="Como a tela mostra as contas (fica lembrado)">
+        <button data-l="painel"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="9" height="6" rx="1.5"/><rect x="1" y="9" width="9" height="6" rx="1.5"/><rect x="12" y="1" width="3" height="14" rx="1.5"/></svg><span>Painel</span></button>
+        <button data-l="lista"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2" width="14" height="2.4" rx="1"/><rect x="1" y="6.8" width="14" height="2.4" rx="1"/><rect x="1" y="11.6" width="14" height="2.4" rx="1"/></svg><span>Lista</span></button>
+      </div>
+    </div>
+    <div class="numeros" id="numeros"></div>
+    <div class="corpo" id="corpo"></div>
+  </main>
+</div>
+<div class="status" id="status"></div>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = v => Number(v || 0).toLocaleString('pt-BR');
+  const curto = v => { v = Number(v) || 0; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toFixed(1).replace('.', ',') + ' bi' : a >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + ' mi' : a >= 1e4 ? Math.round(v / 1e3) + ' mil' : num(v); };
+  const gb = mb => (mb / 1024).toFixed(1).replace('.', ',') + ' GB';
+  const memTxt = mb => !mb ? '' : mb >= 1000 ? (mb / 1024).toFixed(2).replace('.', ',') + ' GB' : Math.round(mb) + ' MB';
+  const pct = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+  const RAROS_IC = ['👑', '🔑', '💎', '🚲', '🦴'];
+  const IC = { pk: 'icone-pokeidle.png' };
+  let layout = 'painel';
+  try { layout = localStorage.getItem('inicio-layout') || 'painel'; } catch {}
+  if (layout === 'jogo') layout = 'painel';
+
+  function gauge(p, rotulo, cor) {
+    const r = 40, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p)) * 0.75;
+    return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="#2a2a36" stroke-width="9" stroke-dasharray="${c * .75} ${c}" stroke-linecap="round" transform="rotate(135 50 50)"/>
+      <circle cx="50" cy="50" r="${r}" fill="none" stroke="${cor}" stroke-width="9" stroke-dasharray="${c * f} ${c}" stroke-linecap="round" transform="rotate(135 50 50)"/>
+      <text x="50" y="55" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">${esc(rotulo)}</text></svg>`;
+  }
+
+  // Cada conta, dos dois jogos, no mesmo formato
+  function contasPk(d) {
+    return d.contas.map(c => {
+      const estado = c.con ? 'Conectada' : c.carregando ? 'Carregando…' : c.nivel ? 'Desconectada' : 'Sem o jogo';
+      const raros = (c.raros || []).map((n, k) => n ? `<span class="chip" title="${esc(d.raros[k])}">${RAROS_IC[k]} <b>${num(n)}</b></span>` : '').join('');
+      return { jogo: 'pk', i: c.i, nome: c.nome, sub: c.nick && c.nick.toLowerCase() !== c.nome.toLowerCase() ? c.nick : '', ok: c.con, dot: c.con ? 'on' : c.carregando ? 'load' : c.nivel ? 'ruim' : '',
+        estado, nivel: c.nivel || null, pct: c.pct, onde: c.onde ? c.onde + (c.pk ? ` · ${c.pk.shiny ? '✨ ' : ''}${c.pk.nome} Nv ${num(c.pk.nivel)}` : '') : '', mem: c.mem,
+        ritmo: c.abates != null ? `${curto(c.abates)} abates hoje` : '',
+        chips: (c.abates != null ? `<span class="chip">🗡 <b>${curto(c.abates)}</b> abates hoje</span>` : '') +
+          (c.shinies.length ? `<span class="chip sh" title="${esc(c.shinies.join(', '))}">✨ <b>${c.shinies.length}</b> shiny hoje</span>` : '') +
+          (c.voto ? '<span class="chip voto">🗳 voto liberado</span>' : '') + raros,
+        saldo: c.con ? `<span><i style="color:var(--ouro);font-style:normal">●</i> ${curto(c.coins)}</span><span>💎 ${num(c.gemas)}</span><span>🔷 ${num(c.diamantes)}</span>` : '',
+        saldoCurto: c.con ? `${curto(c.coins)} coins · ${num(c.gemas)} 💎` : '' };
+    });
+  }
+  function cartao(c) {
+    return `<div class="conta ${c.jogo}${c.ok ? '' : ' fora'}" data-j="${c.jogo}" data-i="${c.i}">
+      <div class="top"><img class="av" src="${IC[c.jogo]}" alt=""><div class="nm"><b>${esc(c.nome)}</b><span>${esc(c.sub) || '&nbsp;'}</span></div>
+        <span class="estado"><span class="dot ${c.dot}"></span>${esc(c.estado)}</span></div>
+      ${c.nivel != null ? `<div class="nivel"><span class="n"><small>Nv</small>${num(c.nivel)}</span><span class="mut" style="font-size:11px">${esc(c.classe || '')}</span><span class="p">${pct(c.pct)}</span></div>
+        ${c.pct != null ? `<div class="barra"><i style="width:${Math.max(1, c.pct).toFixed(1)}%"></i></div>` : ''}` : ''}
+      <div class="onde">${c.onde ? '📍 ' + esc(c.onde) : '<span class="mut">—</span>'}</div>
+      ${c.chips ? `<div class="chips">${c.chips}</div>` : ''}
+      ${c.saldo || c.mem ? `<div class="pe">${c.saldo}<span class="mem" title="Memória desta conta">${memTxt(c.mem)}</span></div>` : ''}
+    </div>`;
+  }
+  function linha(c) {
+    return `<tr data-j="${c.jogo}" data-i="${c.i}">
+      <td><div class="jg"><span class="dot ${c.dot}"></span><img src="${IC[c.jogo]}" alt=""><b>${esc(c.nome)}</b></div></td>
+      <td class="cort mut">${esc(c.sub)}</td>
+      <td>${c.nivel != null ? `<div class="lv"><b>${num(c.nivel)}</b>${c.pct != null ? `<div class="barra ${c.jogo}"><i style="width:${Math.max(1, c.pct).toFixed(1)}%"></i></div><span class="mut">${pct(c.pct)}</span>` : ''}</div>` : '<span class="mut">—</span>'}</td>
+      <td class="cort">${esc(c.onde) || '<span class="mut">—</span>'}</td>
+      <td>${esc(c.ritmo)}</td>
+      <td>${esc(c.saldoCurto)}</td>
+      <td class="n mut">${memTxt(c.mem)}</td>
+      <td class="mut">${esc(c.estado)}</td>
+    </tr>`;
+  }
+
+  function monitor(d) {
+    const m = d.monitor, p = m.parte, tot = Math.max(1, m.ram);
+    const partes = [['contas', 'PokeIdle', 'var(--pk)'], ['twitch', 'Twitch', 'var(--tw)'], ['kick', 'Kick', 'var(--kick)'], ['gpu', 'Placa de vídeo', 'var(--gpu)'], ['app', 'PokeMulti', '#6b6a78']]
+      .filter(([k]) => p[k] != null && (p[k] > 0 || k === 'contas'));
+    return `<div class="medidores">
+        <div class="med">${gauge(m.cpu / 100, m.cpu.toFixed(1).replace('.', ',') + '%', '#8b5cf6')}<div class="r">CPU · ${m.nucleos} núcleos</div></div>
+        <div class="med">${gauge(m.ram / m.ramPc, gb(m.ram), m.ram / m.ramPc > .85 ? '#e5484d' : m.ram / m.ramPc > .7 ? '#e3b341' : '#3fb950')}<div class="r">RAM · ${(m.ram / m.ramPc * 100).toFixed(0)}% de ${gb(m.ramPc)}</div></div>
+      </div>
+      <div class="mut" style="margin-top:12px;font-size:12px">Para onde vai a memória</div>
+      <div class="barra-mem">${partes.map(([k, , c]) => `<i style="width:${p[k] / tot * 100}%;background:${c}" title="${num(p[k])} MB"></i>`).join('')}</div>
+      <div class="legenda">${partes.map(([k, n, c]) => `<span><i style="background:${c}"></i>${n}<b>${memTxt(p[k]) || '0 MB'}</b></span>`).join('')}</div>`;
+  }
+  function farming(d, tocando) {
+    const lv = [...d.lives].sort((a, b) => b.tocando - a.tocando || (b.pontos ?? -1) - (a.pontos ?? -1));
+    return `<div class="hoje"><div><span class="mut" style="font-size:12px"><span style="color:var(--tw)">◆</span> Twitch hoje</span><b>+${num(d.ganho.twitch)}</b><span class="mut" style="font-size:11px">pontos · ${num(d.baus)} baús</span></div>
+        <div><span class="mut" style="font-size:12px"><span style="color:var(--kick)">◆</span> Kick hoje</span><b>+${num(d.ganho.kick)}</b><span class="mut" style="font-size:11px">pontos</span></div></div>
+      <div class="mut" style="font-size:12px;margin-top:14px">Lives agora · ${tocando.length}</div>
+      <div class="lives">${lv.length ? lv.slice(0, 14).map(l => `<div class="live${l.tocando ? '' : ' parada'}"><span class="pl ${l.plat}">${l.plat === 'kick' ? 'K' : 'T'}</span><span class="nm">${esc(l.login)}</span><span class="pt">${l.tocando ? 'tocando' : 'parada'}${l.pontos != null ? ' · ' + num(l.pontos) + ' pts' : ''}</span></div>`).join('') : '<div class="mut">Nenhuma live na lista.</div>'}</div>`;
+  }
+
+  function desenhar(d) {
+    const pk = contasPk(d), todas = pk;
+    const pkOn = pk.filter(c => c.ok).length, on = pkOn;
+    const tocando = d.lives.filter(l => l.tocando);
+    const tw = tocando.filter(l => l.plat === 'twitch').length, kk = tocando.filter(l => l.plat === 'kick').length;
+    const abates = d.contas.reduce((s, c) => s + (c.abates || 0), 0), shinies = d.contas.reduce((s, c) => s + c.shinies.length, 0);
+
+    $('titulo').textContent = on === todas.length && on ? 'Tudo rodando' : on ? `${on} de ${todas.length} contas rodando` : 'Nenhuma conta rodando';
+    const pil = $('pilula');
+    pil.hidden = !todas.length;
+    pil.className = 'pilula' + (on === todas.length ? '' : on ? ' meio' : ' ruim');
+    pil.textContent = on === todas.length ? 'tudo certo' : `${todas.length - on} parada${todas.length - on === 1 ? '' : 's'}`;
+    $('subtitulo').textContent = `PokeIdle ${pkOn}/${pk.length} · ${tocando.length} ${tocando.length === 1 ? 'live tocando' : 'lives tocando'}${d.pausado ? ' (lives pausadas)' : ''}${d.ultra ? ' · 🍃 Ultra leve' : ''}`;
+
+    const m = d.monitor;
+    $('numeros').innerHTML = [
+      { ir: 'pokeidle', c: '#8b5cf6', t: `<img src="${IC.pk}" alt="">PokeIdle`, v: `${pkOn}<small>/${pk.length}</small>`, s: `${curto(abates)} abates · ${shinies} shiny hoje` },
+      { c: '#9146ff', t: '<span style="color:var(--tw)">◆</span> Twitch', v: tw, s: `lives · <b>+${num(d.ganho.twitch)}</b> hoje` },
+      { c: '#53fc18', t: '<span style="color:var(--kick)">◆</span> Kick', v: kk, s: `lives · <b>+${num(d.ganho.kick)}</b> hoje` },
+      { c: '#3fa7f5', t: '🖥 PC', v: `${m.cpu.toFixed(0)}<small>% CPU</small>`, s: `RAM ${gb(m.ram)} de ${gb(m.ramPc)}`, bar: m.ram / m.ramPc }
+    ].map(n => `<div class="num"${n.ir ? ` data-ir="${n.ir}"` : ''} style="--c:${n.c}"><div class="t">${n.t}</div><div class="v">${n.v}</div><div class="d">${n.s}</div>${n.bar != null ? `<div class="mini"><i style="width:${Math.min(100, n.bar * 100).toFixed(0)}%;background:${n.bar > .85 ? '#e5484d' : n.bar > .7 ? '#e3b341' : '#3fa7f5'}"></i></div>` : ''}</div>`).join('');
+
+    const cxMonitor = `<section><h2>Monitor <small>ao vivo · a cada 5 s</small></h2><div class="caixa">${monitor(d)}</div></section>`;
+    const cxFarming = `<section><h2>Farming</h2><div class="caixa">${farming(d, tocando)}</div></section>`;
+    const tituloJogo = (j, nome, n, tot) => `<h2><img src="${IC[j]}" alt="">${nome} <small>${n} de ${tot} rodando</small></h2>`;
+    let html = '';
+    if (layout === 'jogo') {
+      html = `<div class="porjogo">
+          <section>${tituloJogo('pk', 'PokeIdle', pkOn, pk.length)}<div class="contas">${pk.map(cartao).join('')}</div></section>
+        </div><div class="rodapeGrade">${cxMonitor}${cxFarming}</div>`;
+    } else if (layout === 'lista') {
+      const cab = '<tr><th>Conta</th><th>Personagem</th><th>Nível</th><th>Onde</th><th>Ritmo</th><th>Saldo</th><th class="n">Memória</th><th>Estado</th></tr>';
+      html = `<section><table class="tabela"><thead>${cab}</thead><tbody>
+          <tr class="sep"><td colspan="8">PokeIdle · ${pkOn} de ${pk.length}</td></tr>${pk.map(linha).join('')}
+        </tbody></table></section><div class="rodapeGrade">${cxMonitor}${cxFarming}</div>`;
+    } else {
+      html = `<div class="painel"><section><h2>Contas <small>${on} de ${todas.length} rodando</small></h2><div class="contas">${todas.map(cartao).join('')}</div></section>
+        <div class="lado">${cxMonitor}${cxFarming}</div></div>`;
+    }
+    const sc = document.querySelector('main').scrollTop;
+    $('corpo').innerHTML = html;
+    document.querySelector('main').scrollTop = sc;
+    document.querySelectorAll('#layouts button').forEach(b => b.classList.toggle('on', b.dataset.l === layout));
+
+    // Lateral
+    $('pkConta').textContent = `${pkOn}/${pk.length}`;
+    $('lTw').textContent = `${tw} ${tw === 1 ? 'live' : 'lives'}`;
+    $('lKk').textContent = `${kk} ${kk === 1 ? 'live' : 'lives'}`;
+    $('rodape').innerHTML = d.ultra ? '🍃 <b style="color:#fff">Ultra leve</b> ligado: as contas fora da tela gastam o mínimo.' : 'Dica: o 🍃 Ultra leve faz as contas fora da tela gastarem menos.';
+    const p = m.parte;
+    $('status').innerHTML = `<span>CPU ${m.cpu.toFixed(1).replace('.', ',')}%</span><span>RAM ${gb(m.ram)}</span><span>PokeIdle ${memTxt(p.contas) || '0 MB'}</span><span>Lives ${memTxt((p.twitch || 0) + (p.kick || 0)) || '0 MB'}</span><span>Placa de vídeo ${memTxt(p.gpu) || '—'}</span><span class="sp">atualizado ${new Date(d.em).toLocaleTimeString('pt-BR')}</span>`;
+  }
+
+  const abrirConta = (j, i) => api.inicioConta(i);
+  $('corpo').addEventListener('click', e => { const c = e.target.closest('[data-j]'); if (c) abrirConta(c.dataset.j, Number(c.dataset.i)); });
+  $('numeros').addEventListener('click', e => { const n = e.target.closest('[data-ir]'); if (!n) return; api.inicioConta(0); });
+  $('layouts').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (!b) return; layout = b.dataset.l; try { localStorage.setItem('inicio-layout', layout); } catch {} if (ultimo) desenhar(ultimo); });
+  document.querySelector('aside').addEventListener('click', async e => {
+    const it = e.target.closest('[data-f]'); if (it) return api.inicioFerramenta(it.dataset.f);
+    const ir = e.target.closest('[data-ir]'); if (ir) return api.inicioConta(0);
+  });
+  let ultimo = null;
+  api.onInicio(d => { ultimo = d; desenhar(d); });
+</script>
+</body>
+</html>

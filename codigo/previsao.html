@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- 📈 Previsão de nível (10/12/2026): em que nível o treinador e o pokémon em campo de cada conta vão estar daqui a N horas,
+     no ritmo de XP medido na hunt de agora, e quanto falta para um nível escolhido. A curva é a do jogo. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Previsão de nível</title>
+<style>
+  :root { --bg:#151515; --box:#1f1f23; --linha:#2a2a30; --fg:#eee; --mut:#9a9a9a; --ok:#3fb950; --ouro:#f2c94c; --roxo:#8b5cf6; --aviso:#e3b341; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--fg); font:13px system-ui, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--linha); flex-wrap:wrap; }
+  header b.tit { font-size:15px; margin-right:6px; }
+  .sp { flex:1; }
+  .mut { color:var(--mut); font-size:12px; }
+  button { height:28px; background:#2b2b31; color:#fff; border:1px solid #444; border-radius:6px; padding:0 11px; font:inherit; cursor:pointer; }
+  button:hover { background:#36363e; } button.on { background:#3b2a6b; border-color:var(--roxo); }
+  input { width:90px; height:28px; background:#000; color:#fff; border:1px solid #444; border-radius:6px; padding:0 8px; font:inherit; }
+  main { padding:12px; display:grid; gap:12px; }
+  .card { background:var(--box); border:1px solid var(--linha); border-radius:10px; padding:12px 14px; }
+  .card h2 { margin:0 0 2px; font-size:14px; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .nivel { font-size:28px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .barra { height:7px; background:#2b2b31; border-radius:4px; overflow:hidden; margin:6px 0 2px; } .barra i { display:block; height:100%; background:var(--roxo); }
+  table { width:100%; border-collapse:collapse; margin-top:10px; font-variant-numeric:tabular-nums; }
+  td, th { padding:5px 6px; border-top:1px solid var(--linha); text-align:left; } th { color:var(--mut); font-weight:600; font-size:12px; }
+  td.num { text-align:right; } .ganho { color:var(--ok); }
+  .linha { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .aviso { color:var(--aviso); }
+  .res { font-weight:700; color:var(--ouro); }
+</style>
+</head>
+<body>
+<header><b class="tit">📈 Previsão de nível</b><span id="contas"></span><span class="sp"></span>
+  <span class="mut">Em</span><input id="horas" type="number" min="0.5" step="0.5" value="10"><span class="mut">horas</span></header>
+<main id="tela"><p class="mut">Lendo as contas…</p></main>
+<script>
+  const $ = id => document.getElementById(id);
+  const num = v => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+  const tempo = h => { if (!Number.isFinite(h)) return '—'; const m = Math.round(h * 60); if (m < 60) return `${m} min`; const d = Math.floor(m / 1440), hh = Math.floor((m % 1440) / 60), mm = m % 60;
+    return d ? (hh ? `${d} d ${hh} h` : `${d} d`) : mm ? `${hh} h ${mm} min` : `${hh} h`; };
+  // A curva do jogo: XP total para estar no nível L (xpTotalParaNivelCliente, no app.js do jogo)
+  const curva = L => (L <= 1 ? 0 : Math.round((50 / 3) * (L ** 3 - 6 * L ** 2 + 17 * L - 12)));
+  // O nível com esse XP total: o maior L com curva(L) <= xp
+  function nivelCom(xp) {
+    let a = 1, b = 2;
+    while (curva(b) <= xp) b *= 2;
+    while (b - a > 1) { const m = Math.floor((a + b) / 2); if (curva(m) <= xp) a = m; else b = m; }
+    return a;
+  }
+  // A curva vale para esta ficha? (confere com o que o jogo manda; se não mandar, confere o XP com o nível)
+  const curvaBate = f => {
+    if (f?.level == null || f.xp == null) return false;
+    if (f.xpNivel != null) return Math.abs(curva(f.level) - f.xpNivel) <= Math.max(2, f.xpNivel * 0.002);
+    return nivelCom(f.xp) === f.level;
+  };
+  let D = null, sel = -1, alvo = {};
+  try { sel = Number(localStorage.getItem('nv-conta') ?? -1); } catch {}
+  function cartao(titulo, f, xpH, chave) {
+    if (!f || f.level == null) return `<div class="card"><h2>${titulo}</h2><p class="mut">Sem dados agora.</p></div>`;
+    const prox = f.xpProximo ?? curva(f.level + 1), base = f.xpNivel ?? curva(f.level), pct = f.xp != null ? Math.min(100, Math.max(0, ((f.xp - base) / Math.max(1, prox - base)) * 100)) : 0;
+    const ok = curvaBate(f), h = Math.max(0.5, Number($('horas').value) || 10);
+    let corpo = '';
+    if (!(xpH > 0)) corpo = `<p class="aviso">Sem ritmo medido: a conta precisa estar caçando há uns 3 min (na Torre e no Centro não mede).</p>`;
+    else {
+      const falta = Math.max(0, prox - f.xp) / xpH;
+      corpo += `<div class="mut">${num(xpH)} XP por hora · próximo nível (${num(f.level + 1)}) em <b>${tempo(falta)}</b></div>`;
+      if (!ok) corpo += `<p class="aviso">A curva de XP deste nível não bateu com a do jogo: aqui só dá para prever o próximo nível.</p>`;
+      else {
+        const linhas = [...new Set([1, 5, 10, 24, h])].sort((a, b) => a - b).map(x => { const L = nivelCom(f.xp + xpH * x); return `<tr${x === h ? ' class="res"' : ''}><td>em ${tempo(x)}</td><td class="num">nível <b>${num(L)}</b></td><td class="num ganho">+${num(L - f.level)}</td></tr>`; }).join('');
+        const quer = Number(alvo[chave]) || 0, faltaQuer = quer > f.level ? (curva(quer) - f.xp) / xpH : null;
+        corpo += `<table><tr><th>No ritmo de agora</th><th class="num">Nível</th><th class="num">Sobe</th></tr>${linhas}</table>
+          <div class="linha"><span class="mut">Chegar ao nível</span><input data-alvo="${chave}" type="number" min="${f.level + 1}" value="${quer || ''}" placeholder="${num(f.level + 100).replace(/\D/g, '')}">
+          <span>${faltaQuer != null ? `leva <span class="res">${tempo(faltaQuer)}</span>` : quer ? '<span class="mut">já passou desse nível</span>' : ''}</span></div>`;
+      }
+    }
+    return `<div class="card"><h2><span>${titulo}</span><span class="mut">${f.xp != null ? num(f.xp) + ' XP' : ''}</span></h2><div class="nivel">Nível ${num(f.level)}</div>
+      <div class="barra"><i style="width:${pct.toFixed(1)}%"></i></div><div class="mut">${pct.toFixed(1).replace('.', ',')}% do nível</div>${corpo}</div>`;
+  }
+  function desenhar() {
+    if (!D) return;
+    if (sel < 0 || sel >= D.contas.length) sel = D.ativa ?? 0;
+    $('contas').innerHTML = D.contas.map((c, i) => `<button data-i="${i}" class="${i === sel ? 'on' : ''}">${c.nome.replace(/[<>&"]/g, '')}</button>`).join(' ');
+    const c = D.contas[sel], r = c.ritmo, horasR = r ? r.ms / 3.6e6 : 0, valeu = r && r.ms >= 180000 && r.abates >= 5;
+    const xpTr = valeu ? r.xpTr / horasR : 0, xpPk = valeu ? r.xpPk / horasR : 0;
+    const foco = document.activeElement?.dataset?.alvo;
+    $('tela').innerHTML = (!c.tr ? '<p class="mut">Esta conta não está no jogo agora.</p>' :
+      `<div class="mut">${r ? `Ritmo ${r.agora ? 'da hunt de agora' : 'da última hunt'} (${r.slug || '—'}): ${tempo(horasR)} medidos, ${num(r.abates)} abates.` : 'Ainda sem hunt medida.'} A previsão vale se a conta seguir nessa hunt com os mesmos bônus.</div>` +
+      cartao('🧑 Treinador', c.tr, xpTr, 'tr') + cartao(`${c.pk?.shiny ? '✨ ' : ''}${(c.pk?.nome || 'Pokémon em campo').replace(/[<>&"]/g, '')}`, c.pk, xpPk, 'pk'));
+    if (foco) { const el = document.querySelector(`[data-alvo="${foco}"]`); if (el) el.focus(); }
+  }
+  $('contas').onclick = e => { const i = e.target.dataset?.i; if (i == null) return; sel = Number(i); try { localStorage.setItem('nv-conta', String(sel)); } catch {} alvo = {}; desenhar(); };
+  $('horas').oninput = desenhar;
+  $('tela').oninput = e => { const k = e.target.dataset?.alvo; if (k) { alvo[k] = e.target.value; desenhar(); } };
+  api.onNvState(s => { D = s; desenhar(); });
+</script>
+</body>
+</html>

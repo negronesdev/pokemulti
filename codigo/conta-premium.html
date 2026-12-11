@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Plano grátis (09/12/2026): a Conta 2, 3 ou 4 mostra esta página no lugar do jogo. O botão navega para
+     https://pokemulti.app/premium, que o main.js segura e troca pela tela do Premium (licenca.pedirPremium('contas')). -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Conta do Premium</title>
+<style>
+  html, body { margin:0; height:100%; background:#111114; color:#eeedf3; font:15px/1.55 system-ui, "Segoe UI", sans-serif; }
+  body { display:flex; align-items:center; justify-content:center; text-align:center;
+    background: radial-gradient(700px 500px at 50% 40%, rgba(107, 63, 214, .3), transparent 70%), #111114; }
+  .c { max-width:520px; padding:32px; }
+  .cad { font-size:54px; }
+  h1 { margin:10px 0 0; font-size:26px; }
+  p { color:#c7c5d1; margin:12px 0 0; }
+  b { color:#fff; }
+  a { display:inline-block; margin-top:26px; padding:12px 28px; border-radius:10px; background:linear-gradient(180deg, #8a63f0, #6b3fd6); color:#fff; font-weight:700; font-size:16px; text-decoration:none; box-shadow:0 10px 30px rgba(107, 63, 214, .45); }
+  a:hover { filter:brightness(1.1); }
+  .mut { color:#8d8b98; font-size:13px; margin-top:22px; }
+</style>
+</head>
+<body>
+<div class="c">
+  <div class="cad">🔒</div>
+  <h1>A Conta <span id="n">2</span> é do Premium</h1>
+  <p>No plano grátis, o PokeMulti abre <b>1 conta com todas as ferramentas</b>. O Premium libera <b>as 4 contas ao mesmo tempo</b>, com Sniper, Reposição, lives, avisos e tudo o mais funcionando em cada uma.</p>
+  <a href="https://pokemulti.app/premium">Ver o Premium</a>
+  <p class="mut">A Conta 1 continua funcionando normalmente.</p>
+</div>
+<script>
+  const n = new URLSearchParams(location.search).get('n');
+  if (/^[2-4]$/.test(n || '')) document.getElementById('n').textContent = n;
+</script>
+</body>
+</html>
