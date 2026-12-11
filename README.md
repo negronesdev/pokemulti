@@ -1,6 +1,6 @@
 # PokeMulti
 
-Programa para Windows que abre até 4 contas do pokeidle.io em uma janela, com Sniper do Mercado, histórico de preços, Precificador de pokémon e a hunt que mais rende para o seu pokémon.
+Programa para Windows (e Mac, em teste) que abre até 4 contas do pokeidle.io em uma janela, com Sniper do Mercado, histórico de preços, Precificador de pokémon e a hunt que mais rende para o seu pokémon.
 
 **[Baixar a última versão](https://github.com/negronesdev/pokemulti/releases/latest/download/PokeMulti-Setup.exe)** · [Site](https://pokemulti.app) · [Código do programa](codigo) · [Todas as versões](https://github.com/negronesdev/pokemulti/releases) · [Termos de uso](https://pokemulti.app/termos.html)
 
@@ -23,6 +23,21 @@ O instalador é feito a partir desse código, com os comentários retirados e o 
 Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.4.4 é esta (maiúsculas ou minúsculas, tanto faz):
 
 `6ae2043085a5ab647b133f80d6358691cc43dc6a684cb8c8a7b2f4cda1d0b172`
+
+## Mac (versão de teste)
+
+Há uma versão de teste para Mac, com os mesmos recursos da do Windows. **[Baixar o PokeMulti para Mac](https://github.com/negronesdev/pokemulti/releases/tag/mac-v1.4.4)** e escolha o arquivo do seu Mac (menu da maçã → Sobre este Mac):
+
+- Chip Apple (M1, M2, M3, M4), macOS 12 ou mais novo: `PokeMulti-Mac-arm64.zip`
+- Chip Intel, macOS 12 ou mais novo: `PokeMulti-Mac-x64.zip`
+- Chip Intel, macOS 10.15 (Catalina): `PokeMulti-Mac-x64-catalina.zip`
+
+O app ainda não tem a assinatura paga da Apple. Depois de arrastar o PokeMulti.app para a pasta Aplicativos, rode no Terminal os dois comandos abaixo e abra o app com o botão direito → Abrir. O passo a passo e as impressões digitais estão na página da versão e no `LEIA-ME-MAC.txt` dentro do zip.
+
+```
+codesign --force --deep --sign - /Applications/PokeMulti.app
+xattr -cr /Applications/PokeMulti.app
+```
 
 ## Android (versão de teste)
 
