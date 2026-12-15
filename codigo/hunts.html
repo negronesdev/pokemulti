@@ -43,6 +43,7 @@
   .selo.tranca { background:#33333a; color:#bbb; }
   .selo.morre { background:#4a1f1f; color:#ffb3ae; }
   .selo.risco { background:#4a3a14; color:#f2d28b; }
+  .selo.prey { background:#3d2244; color:#f0b6ff; }
   .risco-ok { color:var(--mut); } .risco-alto { color:var(--alerta); } .risco-mata { color:var(--ruim); font-weight:700; }
   .coin { color:var(--coin); }
   #mais { margin-top:8px; }
@@ -69,6 +70,8 @@
 <header>
   <b>🗺 Melhor hunt</b>
   <div class="grupo" id="contas"></div>
+  <label id="autoRot" title="Depois de uma boss, da Torre ou de morrer, a conta fica no Centro Pokémon. Com esta caixa ligada, se ela ficar 10 min parada na cidade, o app manda para a Melhor para XP do pokémon (a mesma do botão Ir). Vale para a conta escolhida ao lado, e cada conta tem a sua."><input type="checkbox" id="auto"> 🔁 parada 10 min na cidade, vai sozinha</label>
+  <span class="mut" id="autoTxt"></span>
   <span class="sp"></span>
   <span class="mut" id="calc"></span>
   <button id="recalc" title="Lê de novo o pokémon em campo e o nível da conta e refaz as contas">Recalcular</button>
@@ -86,6 +89,7 @@
     <label title="Onde um golpe do selvagem tira metade do HP ou mais, ou ele perde metade do HP por abate (poção sem parar)"><input type="checkbox" id="semRisco"> esconder as arriscadas</label>
     <label id="rotAjustar" hidden title="Usa o ritmo que as suas 4 contas mediram de verdade (por hunt e por mapa) e os bônus de XP e de ouro medidos na hunt atual (Twitch, Kick, Sacrifício)"><input type="checkbox" id="ajustar"> ajustar pelo ritmo medido</label>
     <label id="rotSazonal" hidden title="O tipo do dia (sorteado às 18h de Brasília): nas hunts do Mapa todo pokémon dele, o seu e os selvagens, causa o dobro de dano e leva um quarto"><input type="checkbox" id="sazonal"> contar o dia sazonal</label>
+    <label id="rotPrey" hidden title="A Prey de hoje (as cartelas completas da Mochila): Dano e Defensivo mudam a luta contra o pokémon da cartela, e o Spawn põe mais dele em cada onda, o que dá mais abates por hora nas hunts onde ele aparece. O Capture Boost não muda XP nem ouro"><input type="checkbox" id="prey"> contar a Prey</label>
     <label id="rotAoe" hidden title="Com o TM AoE, cada golpe acerta os selvagens num quadrado 11×11 em volta: quantos caem juntos depende do mapa e do bando. Com 3 minutos e 20 abates na hunt atual, o quanto ele rende a mais que um alvo só sai da medida; antes, vale a sua estimativa">TM AoE: <select id="aoe"><option value="1">1 por golpe</option><option value="2">2 por golpe</option><option value="3">3 por golpe</option><option value="4">4 por golpe</option></select><span id="aoeMed"></span></label>
     <input type="search" id="busca" placeholder="hunt ou região">
   </div>
@@ -101,6 +105,7 @@
     <p><b>O ritmo (desde 28/10, as hunts "em bandos"):</b> a onda volta 2,8 s depois do último abate, e o tempo entre um abate e outro é a caminhada até o próximo bando, que depende do <b>mapa</b>: quem mata de um golpe leva de 2,3 a 5,6 s por abate, conforme o mapa. As hunts de Johto em diante usam um mapa de Kanto ou da Outland. Por abate = tempo morto + luta (48 abates seguidos, os selvagens na proporção dos pontos de spawn, as recargas correndo no tempo morto), e quem luta mais anda menos, porque o bando vem até ele enquanto ele luta: o tempo morto cai até ~1,4 s de caminhada com luta longa.</p>
     <p><b>De onde vem o tempo de cada mapa:</b> 1) do que as suas 4 contas mediram (20 abates em 3 minutos na mesma hunt, com o mesmo pokémon, descontada a luta simulada dele): a medida de quem mata de um golpe (até 1,4 golpe por abate) é a caminhada do mapa e vale para todo pokémon, nesta hunt e nas outras do mesmo mapa; com mais golpes, ela depende demais do cálculo da luta e só vale para o mesmo pokémon nesta hunt; 2) hunt sem medida aparece com ≈: vale um tempo médio por abate (passe o mouse nos abates/h para ver de onde veio e a faixa). Com 3 minutos e 20 abates na hunt atual, os bônus de XP e de ouro que a calculadora do jogo não conhece (Twitch, Kick e Sacrifício) também passam a sair do medido.</p>
     <p><b>O dia sazonal:</b> o tipo do dia vem da conta (o jogo sorteia às 18h de Brasília). Nas hunts do Mapa todo pokémon desse tipo, o seu e os selvagens, causa o dobro de dano e leva um quarto (dobro de ataque, defesa e vida, como o jogo conta). Com o Shield do Novato (conta abaixo da mediana de nível do servidor), os selvagens do tipo ficam normais e só o seu pokémon ganha o dobro.</p>
+    <p><b>🎯 A Prey:</b> as cartelas completas de hoje (Mochila → Prey), lidas da conta. Contra o pokémon da cartela, o Dano multiplica o que o seu pokémon causa e o Defensivo diminui o que ele toma. O Spawn põe +1 a +5 dele em cada onda, além da onda normal (os pontos de spawn somados, no máximo 16): os extras vêm nas mesmas manadas, então a caminhada e a pausa da onda se dividem por mais abates, e a proporção dos selvagens muda. O Capture Boost não mexe em XP nem em ouro. Só vale nas hunts onde o pokémon da cartela aparece; desligue "contar a Prey" para comparar sem ela.</p>
     <p><b>Estimativas nossas:</b> o selvagem nasce com IV médio (16,5), qualidade 1 e potência I; um selvagem por vez, que bate do começo da luta até cair; poções e eventos não entram. Antes da medição, os bônus de XP da Twitch, da Kick e do Sacrifício também não (eles multiplicam todas as hunts igual, então não mudam a ordem). Com TM AoE, quanto ele rende a mais que um alvo só sai da medida na hunt atual (o mesmo fator em todas as hunts); antes dela, os alvos por golpe são uma estimativa sua (o tempo por abate divide por eles). O Z-Move entra como golpe (poder 2800, recarga de 60 s), sem a área 3×3.</p>
   </details>
 </main>
@@ -138,7 +143,7 @@
   // O ritmo de fora e o nosso (main.js: ritmo-site.json e ritmo-medido.json)
   let RIT = { site: null, siteEm: 0, erro: '', baixando: false, corridas: [], fontes: new Set() };
   const cacheCorrida = new Map();
-  const op = { ordem: 'xpPkH', soLiberadas: true, semMorte: true, semRisco: false, ajustar: true, sazonal: true, aoe: 2, busca: '', mostrar: 40 };
+  const op = { ordem: 'xpPkH', soLiberadas: true, semMorte: true, semRisco: false, ajustar: true, sazonal: true, prey: true, aoe: 2, busca: '', mostrar: 40 };
   const dec = (v, n = 1) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: n });
 
   // ---- As contas do combate (Pokepédia: Combate, Stats, Tipos)
@@ -200,14 +205,20 @@
   // dos pontos de spawn: o que não depende do ritmo
   // Com o Shield do Novato (esc), o selvagem do tipo do dia não ganha nada: nem o ×2 no dano dele nem o ¼ no que leva.
   // O pokémon da conta continua com os dois (26/11/2026, aviso de cliente: o Camerupt no dia de Fogo)
-  function preparar(h, he, saz, esc = false) {
-    const total = h.especies.reduce((s, e) => s + e[1], 0) || 1;
+  // 🎯 Com a Prey (py), contra a espécie da cartela: Dano ×(1 + v%) no que ele causa, Defensivo ×(1 − v%) no que ela
+  // causa nele, e o Spawn muda a proporção dos selvagens (ptsPrey, do main.js)
+  function preparar(h, he, saz, esc = false, py = false) {
+    const pr = py && h.prey ? h.prey : [];
+    const pontos = py && h.ptsPrey ? h.ptsPrey : h.especies.map(e => e[1]);
+    const total = pontos.reduce((s, v) => s + v, 0) || 1;
     const lista = [];
-    for (const [id, pts] of h.especies) {
+    for (const [j, [id]] of h.especies.entries()) {
+      const pts = pontos[j];
       const w = selvagem(id, h.nivel);
       if (!w) return { faltou: true };
       const tiposW = saz && esc ? [] : w.tipos;
-      const mEu = multSaz(saz, he.tipos, tiposW), mEle = multSaz(saz, tiposW, he.tipos);
+      let mEu = multSaz(saz, he.tipos, tiposW), mEle = multSaz(saz, tiposW, he.tipos);
+      for (const p of pr) if (p.i === j) { if (p.bonus === 'dano') mEu *= 1 + p.valor / 100; else if (p.bonus === 'defesa') mEle *= 1 - p.valor / 100; }
       const danos = he.golpes.map(g => dano(he.nivel, g.poder, g.fis ? he.atk : he.spAtk, g.fis ? w.def : w.spDef, he.tipos.includes(g.tipo), efet(g.tipo, w.tipos)) * mEu);
       // A Investida sai no 1º tipo dele; no 2º só se o alvo for imune ao 1º
       const tInv = efet(he.tipos[0], w.tipos) === 0 && he.tipos[1] ? he.tipos[1] : he.tipos[0];
@@ -411,9 +422,18 @@
     NOSSO = nossoRitmo();
     R = D.hunts.map(h => {
       const r = { h, regiao: regiaoDe(h), liberada: h.nivel <= D.nivel, atual: h.slug === D.huntSlug && !D.noCentro };
-      const p = preparar(h, H, saz, !!D.sazonal?.escudo);
+      const py = op.prey && !!h.prey;
+      if (py) r.prey = h.prey;
+      const p = preparar(h, H, saz, !!D.sazonal?.escudo, py);
       if (p.faltou) return { ...r, faltou: true };
-      const mapa = tempoDoMapa(h), a = porAbate(p, H, mapa.s);
+      let mapa = tempoDoMapa(h);
+      // 🎯 Spawn: os extras vêm nas manadas da onda, sem caminhada nem pausa de onda a mais. A onda de quem mata de um
+      // golpe leva N × s; só o piso de virar para o próximo alvo cresce com eles: s' = piso + N(s − piso)/(N + extras)
+      if (py && h.extras > 0 && !(r.atual && ['pokemon', 'nosso'].includes(mapa.fonte))) { // a medida da hunt atual já veio com o Spawn
+        const s2 = s => s <= RITMO.pisoS ? s : RITMO.pisoS + h.onda * (s - RITMO.pisoS) / (h.onda + h.extras);
+        mapa = { ...mapa, s: s2(mapa.s), faixa: mapa.faixa.map(s2), semPrey: mapa.s };
+      }
+      const a = porAbate(p, H, mapa.s);
       if (!a) return { ...r, mapa, naoDerruba: true };
       const seg = s => tempoMorto(s, a.F) + a.F;
       return { ...r, mapa, pior: p.pior, ...a, faixaSeg: [seg(mapa.faixa[0]), seg(mapa.faixa[1])] };
@@ -427,8 +447,9 @@
     const atual = R.find(r => r.atual && !r.faltou && !r.naoDerruba);
     if (op.ajustar && MED?.vale && atual) {
       const lim = v => Math.min(5, Math.max(0.2, v));
-      if (atual.h.xp > 0 && MED.xpPorAbate > 0) fXp = lim(MED.xpPorAbate / (atual.h.xp * D.multPk));
-      if (atual.h.ouro > 0 && MED.ouroPorAbate > 0) fOuro = lim(MED.ouroPorAbate / atual.h.ouro);
+      const sp = atual.prey && atual.h.extras > 0, xpA = sp ? atual.h.xpPrey : atual.h.xp, ouroA = sp ? atual.h.ouroPrey : atual.h.ouro;
+      if (xpA > 0 && MED.xpPorAbate > 0) fXp = lim(MED.xpPorAbate / (xpA * D.multPk));
+      if (ouroA > 0 && MED.ouroPorAbate > 0) fOuro = lim(MED.ouroPorAbate / ouroA);
       AJ = { fXp, fOuro };
       if (D.ativo.tmAoe) aoe = AJ.aoe = Math.min(6, Math.max(0.5, atual.seg / (MED.ms / MED.n / 1000)));
     }
@@ -436,7 +457,8 @@
       if (r.faltou || r.naoDerruba) continue;
       r.kh = 3600 / (r.seg / aoe);
       r.khFaixa = [3600 / (r.faixaSeg[1] / aoe), 3600 / (r.faixaSeg[0] / aoe)];
-      Object.assign(r, { xpPkH: r.h.xp * r.kh * D.multPk * fXp, xpTrH: r.h.xp * r.kh * D.multTr * fXp, ouroH: r.h.ouro * r.kh * fOuro });
+      const sp = r.prey && r.h.extras > 0, xp = sp ? r.h.xpPrey : r.h.xp, ouro = sp ? r.h.ouroPrey : r.h.ouro;
+      Object.assign(r, { xpPkH: xp * r.kh * D.multPk * fXp, xpTrH: xp * r.kh * D.multTr * fXp, ouroH: ouro * r.kh * fOuro });
     }
     $('calc').textContent = `${R.length} hunts · ${Math.round(performance.now() - t0)} ms · dados das ${new Date(D.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
   }
@@ -459,6 +481,27 @@
       case 'mediana': return `≈ Mapa${m.mapa ? ` ${m.mapa}` : ''} ainda não medido: a mediana dos mapas medidos · ${golpes}${faixa}`;
       default: return `≈ Sem a tabela de ritmo do site: ${dec(RITMO.padraoS, 2)} s por abate para quem mata de um golpe · ${golpes}`;
     }
+  }
+
+  // 🎯 A Prey: a linha do pokémon e o selo das hunts onde a espécie da cartela aparece
+  const PREY_NOME = { dano: 'Dano', defesa: 'Defensivo', captura: 'Capture Boost', spawn: 'Spawn' };
+  const preyTxt = (bonus, valor) => bonus === 'spawn' ? `Spawn +${valor}` : bonus === 'defesa' ? `Defensivo −${valor}%` : `${PREY_NOME[bonus] || bonus} +${valor}%`;
+  const nomeEsp = id => E?.[id]?.n || `#${id}`;
+  function linhaPrey() {
+    const info = D.preyInfo;
+    if (info?.erro) return `<br><span class="mut">🎯 Não deu para ler a Prey da conta (${esc(info.erro)})</span>`;
+    const falta = (info?.cartelas || []).map((c, i) => c.estado === 'rolar' ? `a cartela ${i + 1} ainda não foi roletada hoje`
+      : c.estado === 'escolher' ? `na cartela ${i + 1} (${esc(preyTxt(c.bonus, c.valor))}) falta escolher o pokémon` : '').filter(Boolean);
+    const partes = [];
+    if (D.prey?.length) {
+      partes.push(`Prey de hoje: ${D.prey.map(p => `${esc(preyTxt(p.bonus, p.valor))} em ${esc(nomeEsp(p.pk))}${p.hunts ? '' : ' (não aparece em nenhuma hunt)'}`).join(' · ')}${op.prey ? '' : ' (fora da conta)'}`);
+    } else if (info) partes.push('Prey: nenhuma cartela completa hoje, a conta segue sem ela');
+    if (falta.length) partes.push(falta.join(' · '));
+    return partes.length ? `<br><span class="mut">🎯 ${partes.join(' · ')}</span>` : '';
+  }
+  function selosPrey(r) {
+    if (!r.prey) return '';
+    return r.prey.filter(p => p.bonus !== 'captura').map(p => `<span class="selo prey" title="${esc(nomeEsp(r.h.especies[p.i][0]))} aparece nesta hunt${p.bonus === 'spawn' ? ` (onda de ${r.h.onda} + ${p.valor})` : ''}">🎯 ${esc(preyTxt(p.bonus, p.valor))}</span>`).join('');
   }
 
   function aviso(txt) { const a = $('aviso'); a.hidden = !txt; a.textContent = txt || ''; }
@@ -565,7 +608,7 @@
     p.innerHTML = `<span class="nome">${a.shiny ? '✨ ' : ''}${dexNome(a.speciesId, a.nome || esp?.n || 'Pokémon')}</span> <span class="mut">Nv ${nv(a.level)}</span>${H.tipos.map(chipTipo).join('')}
       <span class="mut"> · P${esc(a.potencia ?? '?')} · qualidade ${esc(a.quality != null ? Number(a.quality).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) : '?')} · IV de SPD ${esc(H.iv)}${a.zmove ? ` · Z-Move ${esc(TIPOS[a.zmove.type]?.[0] ?? a.zmove.type)}` : ''}${a.tmAoe ? ' · TM AoE' : ''}</span><br>
       <span class="mut">ATK ${fmt(H.atk)} · SP.ATK ${fmt(H.spAtk)} · DEF ${fmt(H.def)} · SP.DEF ${fmt(H.spDef)} · HP de combate ${fmt(H.hp)} · ${H.golpes.length} golpes${melhorGolpe ? ` (o mais forte: ${esc(melhorGolpe.nome)}, poder ${fmt(melhorGolpe.poder)})` : ''}</span><br>
-      <span class="mut">Treinador Nv ${nv(D.nivel)} · XP do pokémon ×${D.multPk.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} e do treinador ×${D.multTr.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} (VIP, boosts e guild)</span>${linhaSazonal()}${linhaRitmo()}`;
+      <span class="mut">Treinador Nv ${nv(D.nivel)} · XP do pokémon ×${D.multPk.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} e do treinador ×${D.multTr.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} (VIP, boosts e guild)</span>${linhaSazonal()}${linhaPrey()}${linhaRitmo()}`;
     $('rotAoe').hidden = !a.tmAoe;
     $('aoe').value = String(op.aoe);
     $('aoe').hidden = !!AJ?.aoe;
@@ -580,7 +623,7 @@
     const mXp = top('xpPkH'), mOuro = top('ouroH');
     const ganho = (m, k) => (atual && !atual.naoDerruba && !atual.faltou && atual[k] > 0 && m !== atual ? ` <span class="ganho">+${pct(m[k] / atual[k] - 1)}</span>` : '');
     const cartao = (rot, r, k, extra = '') => `<div class="card${extra}">${k ? botaoIr(r) : ''}<span class="mut">${rot}</span>
-      <b class="grande">${r ? dexHunt(r) : '—'} <span class="mut">${r ? `Nv ${nv(r.h.nivel)}` : ''}</span></b>
+      <b class="grande">${r ? dexHunt(r) : '—'} <span class="mut">${r ? `Nv ${nv(r.h.nivel)}` : ''}</span>${r ? selosPrey(r) : ''}</b>
       ${r && !r.naoDerruba && !r.faltou ? `<span>${fmt(r.xpPkH)} XP/h${k === 'xpPkH' ? ganho(r, k) : ''}</span> · <span class="coin">${fmt(r.ouroH)} ouro/h</span>${k === 'ouroH' ? ganho(r, k) : ''}<br><span class="mut"><span title="${esc(fonteTxt(r))}">${estimado(r) ? '≈' : ''}${fmt(r.kh)} abates/h</span> · risco ${pct(r.risco)} · pior golpe ${pct(r.pior)}</span>` : `<span class="mut">${r?.naoDerruba ? 'ele não consegue derrubar estes selvagens' : r?.faltou ? 'espécie da hunt fora do catálogo do app' : D.noCentro ? 'no Centro Pokémon' : 'fora de hunt (ou hunt fora da lista)'}</span>`}</div>`;
     $('reco').innerHTML = cartao('Agora', atual, '') + cartao('Melhor para XP do pokémon', mXp, 'xpPkH', ' melhor') + cartao('Melhor para ouro', mOuro, 'ouroH', ' melhor');
     // O ritmo de verdade nesta hunt, ao lado da estimativa
@@ -597,6 +640,8 @@
     }
     $('rotAjustar').hidden = !(MED?.vale || NOSSO?.usadas);
     $('ajustar').checked = op.ajustar;
+    $('rotPrey').hidden = !D.prey?.length;
+    $('prey').checked = op.prey;
     $('rotSazonal').hidden = !D.sazonal?.tipo;
     $('sazonal').checked = op.sazonal;
 
@@ -616,6 +661,7 @@
     const corpo = $('tabela').querySelector('tbody');
     corpo.innerHTML = linhas.slice(0, op.mostrar).map((r, n) => {
       const selos = (r.atual ? '<span class="selo atual">agora</span>' : '') + (!r.liberada ? '<span class="selo tranca">trancada</span>' : '')
+        + selosPrey(r)
         + (r.naoDerruba ? '<span class="selo morre">não derruba</span>' : r.morre ? '<span class="selo morre">morre</span>' : arriscada(r) ? '<span class="selo risco">arriscada</span>' : '');
       const cls = r.morre ? 'risco-mata' : arriscada(r) ? 'risco-alto' : 'risco-ok';
       return `<tr class="${r.atual ? 'atual' : ''}${r.liberada ? '' : ' trancada'}"><td class="mut">${n + 1}</td><td>${dexHunt(r)} <span class="mut">Nv ${nv(r.h.nivel)}</span>${selos}</td>
@@ -630,6 +676,7 @@
 
   function pedir() {
     D = null; R = null;
+    pintarAuto();
     render();
     api.huCalcular(conta);
     clearTimeout(timer);
@@ -656,6 +703,7 @@
   $('aoe').onchange = e => { op.aoe = Number(e.target.value) || 1; calcular(); render(); };
   $('ajustar').onchange = e => { op.ajustar = e.target.checked; calcular(); render(); };
   $('sazonal').onchange = e => { op.sazonal = e.target.checked; calcular(); render(); };
+  $('prey').onchange = e => { op.prey = e.target.checked; calcular(); render(); };
   $('busca').oninput = e => { op.busca = e.target.value; op.mostrar = 40; render(); };
   $('mais').onclick = () => { op.mostrar += 60; render(); };
   $('recalc').onclick = pedir;
@@ -673,6 +721,11 @@
     const m = [...validas].sort((x, y) => y.xpPkH - x.xpPkH)[0];
     return m ? { conta, slug: m.h.slug, nome: m.h.nome, nivel: m.h.nivel, xpPkH: m.xpPkH } : { conta, erro: 'nenhuma hunt liberada em que ele não caia' };
   };
+  // 🔁 Parada na cidade, vai sozinha (main.js: huParadaTick)
+  let AUTO = { ligada: [], txt: [] };
+  function pintarAuto() { $('auto').checked = !!AUTO.ligada[conta]; $('autoTxt').textContent = AUTO.ligada[conta] && AUTO.txt[conta] ? '· ' + AUTO.txt[conta] : ''; }
+  $('auto').onchange = () => { AUTO.ligada[conta] = $('auto').checked; api.huAuto(conta, $('auto').checked); pintarAuto(); };
+  api.onHuAuto(s => { AUTO = { ligada: s?.ligada || [], txt: s?.txt || [] }; pintarAuto(); });
   api.onHuInicio(s => {
     NOMES = s.nomes || [];
     conta = Number(s.ativa) || 0;

@@ -31,6 +31,9 @@
   th { color:var(--mut); font-weight:500; font-size:12px; }
   th:first-child, td:first-child { text-align:left; }
   .bom { color:var(--bom); } .ruim { color:var(--ruim); } .gema { color:var(--gema); }
+  #beast { padding:8px 12px; border-bottom:1px solid var(--linha); background:#1a1418; line-height:1.6; }
+  #beast .linha { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  #beast label.c { min-width:120px; font-weight:600; }
   .nota { background:#2d2412; border:1px solid #5a4620; border-radius:8px; padding:7px 12px; margin-top:12px; color:#ffdf9a; line-height:1.5; }
 </style>
 </head>
@@ -43,6 +46,12 @@
   <button id="bHoje" class="on">Hoje</button><button id="bAmanha">Amanhã</button>
   <button id="atualizar">Atualizar</button>
 </header>
+<section id="beast">
+  <div class="linha"><b>🔴 Beast Ball na Torre</b>
+    <span class="mut">liga só a Beast Ball no andar que tiver pokémon de nenhuma hunt liberada para o seu nível e volta as bolas de antes ao sair do andar</span>
+    <label class="mut"><input type="checkbox" id="soFalta"> só os que faltam no Top Catch da semana</label></div>
+  <div id="beastContas"></div>
+</section>
 <main id="main"><p class="mut">Lendo as contas…</p></main>
 <script>
   const $ = id => document.getElementById(id);
@@ -181,6 +190,7 @@
       D = d; D.lido = Date.now();
       $('avisar').checked = D.avisar;
       render();
+      pintarBeast();
     } catch (e) { $('main').innerHTML = `<p class="ruim">Não consegui ler: ${esc(e.message)}</p>`; } finally { if (s === seq) $('atualizar').disabled = false; }
   }
   const escolher = q => { dia = q; $('bHoje').classList.toggle('on', q === 'hoje'); $('bAmanha').classList.toggle('on', q === 'amanha'); if (D) render(); };
@@ -188,6 +198,19 @@
   $('bAmanha').onclick = () => escolher('amanha');
   $('atualizar').onclick = carregar;
   $('avisar').onchange = e => api.trAvisar(e.target.checked);
+  // 🔴 Beast Ball na Torre: uma caixa por conta e o que o app está vendo nela (o main manda a cada 3 s)
+  let BB = null;
+  function pintarBeast() {
+    if (!BB) return;
+    $('soFalta').checked = BB.soFalta;
+    const nomes = D?.nomes || BB.ligada.map((_, i) => 'Conta ' + (i + 1));
+    $('beastContas').innerHTML = BB.ligada.map((l, i) => `<div class="linha"><label class="c"><input type="checkbox" data-i="${i}" ${l ? 'checked' : ''}> ${esc(nomes[i])}</label>
+      <span class="mut">${l ? esc(BB.txt[i] || 'olhando…') : 'desligado'}</span></div>`).join('');
+  }
+  $('beastContas').onchange = e => { const i = e.target.dataset?.i; if (i != null) api.trBeast(Number(i), e.target.checked); };
+  $('soFalta').onchange = e => api.trBeastSoFalta(e.target.checked);
+  api.onTrBeast(s => { BB = s; pintarBeast(); });
+  api.trBeastPedir();
   carregar();
   setInterval(relogio, 30000);
   setInterval(carregar, 5 * 60000);

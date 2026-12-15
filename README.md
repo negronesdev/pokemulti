@@ -1,6 +1,6 @@
 # PokeMulti
 
-Programa para Windows (e Mac, em teste) que abre até 4 contas do pokeidle.io em uma janela, com Sniper do Mercado, histórico de preços, Precificador de pokémon e a hunt que mais rende para o seu pokémon.
+Programa para Windows (e Mac, em teste) que abre até 4 contas do pokeidle.io em uma janela, com Sniper do Mercado, histórico de preços, Precificador de pokémon e a hunt que mais rende para o seu pokémon. Em português, inglês e espanhol.
 
 **[Baixar a última versão](https://github.com/negronesdev/pokemulti/releases/latest/download/PokeMulti-Setup.exe)** · [Site](https://pokemulti.app) · [Código do programa](codigo) · [Todas as versões](https://github.com/negronesdev/pokemulti/releases) · [Termos de uso](https://pokemulti.app/termos.html)
 
@@ -20,9 +20,9 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.4.4 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.5.0 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`6ae2043085a5ab647b133f80d6358691cc43dc6a684cb8c8a7b2f4cda1d0b172`
+`ac7173e36d564d922ba1078384d7f4a6d08a4550b8fd4dcec9cb8aa154d78d68`
 
 ## Mac (versão de teste)
 

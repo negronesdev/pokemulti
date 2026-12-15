@@ -37,11 +37,19 @@ const REG_EXE = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'Syst
 const reg = (...args) => new Promise(res => {
   execFile(REG_EXE, args, { windowsHide: true, timeout: 5000 }, (err, out) => res(err ? null : String(out)));
 });
+// 🍎 No Mac (11/12/2026), o id é o IOPlatformUUID do próprio Mac, e o 2º lugar do estado são as preferências do macOS
+// (o "defaults", no domínio com.pokemulti.licenca), no papel do registro do Windows
+const MAC = process.platform === 'darwin';
+const DOMINIO_MAC = 'com.pokemulti.licenca';
+const rodarTxt = (cmd, args) => new Promise(res => {
+  execFile(cmd, args, { timeout: 5000 }, (err, out) => res(err ? null : String(out)));
+});
 async function lerIdDoPc() {
-  const out = await reg('query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid');
-  const id = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(out ?? '')?.[1];
+  const id = MAC
+    ? /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(await rodarTxt('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']) ?? '')?.[1]
+    : /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(await reg('query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid') ?? '')?.[1];
   if (id) return id;
-  appLog('licença: não consegui ler o id do Windows; usando nome do PC e do usuário');
+  appLog(`licença: não consegui ler o id do ${MAC ? 'Mac' : 'Windows'}; usando nome do PC e do usuário`);
   return `${os.hostname()}|${os.userInfo().username}`;
 }
 
@@ -59,6 +67,7 @@ function abrirSelo(txt) {
 }
 const lerArquivo = () => { try { return fs.readFileSync(arquivo(), 'utf8'); } catch { return null; } };
 async function lerRegistro() {
+  if (MAC) return (await rodarTxt('/usr/bin/defaults', ['read', DOMINIO_MAC, 'd']))?.trim() || null;
   const out = await reg('query', REG_CHAVE, '/v', 'd');
   return /\bd\s+REG_SZ\s+(\S+)/.exec(out ?? '')?.[1] ?? null;
 }
@@ -90,7 +99,8 @@ function salvar() {
   st.visto = difRede != null ? agora() : Math.max(st.visto, Date.now());
   const s = selar(st);
   try { fs.writeFileSync(arquivo(), s); } catch (e) { appLog(`licença: não gravei o arquivo: ${e?.message}`); }
-  reg('add', REG_CHAVE, '/v', 'd', '/t', 'REG_SZ', '/d', s, '/f');
+  if (MAC) rodarTxt('/usr/bin/defaults', ['write', DOMINIO_MAC, 'd', '-string', s]);
+  else reg('add', REG_CHAVE, '/v', 'd', '/t', 'REG_SZ', '/d', s, '/f');
 }
 
 // ---- A hora: a da internet, se der. Sem internet, nunca antes da maior data já vista: atrasar o relógio não adianta.

@@ -6,6 +6,9 @@
 const { app, Tray, Menu, Notification, BrowserWindow, nativeImage } = require('electron');
 const path = require('path');
 const NOME = 'PokeMulti'; // a venda troca para PokeMulti (gerar-venda.js)
+// 🍎 No Mac (11/12/2026), a bandeja é a barra de menus, no alto da tela, e o "junto com o Windows" é abrir ao entrar no Mac
+const MAC = process.platform === 'darwin';
+const ONDE = MAC ? 'na barra de menus, no alto da tela' : 'aqui na bandeja';
 
 let tray = null, win = null, cfg = null, salvar = () => {}, log = () => {};
 let saindo = false, naBandeja = false;
@@ -41,7 +44,7 @@ function esconder() {
   const o = opcoes();
   if (!o.avisou && Notification.isSupported()) {
     o.avisou = true; salvar();
-    const n = new Notification({ title: NOME, body: `O ${NOME} continua rodando aqui na bandeja, com as contas abertas. Clique no ícone para voltar. Para fechar de vez, clique com o botão direito no ícone e escolha Sair.` });
+    const n = new Notification({ title: NOME, body: `O ${NOME} continua rodando ${ONDE}, com as contas abertas. Clique no ícone para voltar. Para fechar de vez, clique com o botão direito no ícone e escolha Sair.` });
     n.on('click', mostrar);
     n.show();
   }
@@ -54,10 +57,16 @@ function esconder() {
 const NOME_INICIO = process.env.PKM_TESTE_INICIO || NOME;
 // (O instalador é por usuário e sempre usa a mesma pasta, então o caminho do exe não muda entre versões.)
 function abreComWindows() {
+  if (MAC) { try { return app.getLoginItemSettings().openAtLogin; } catch { return false; } }
   try { return app.getLoginItemSettings({ path: process.execPath }).launchItems.some(x => x.name === NOME_INICIO && x.enabled); }
   catch { return false; }
 }
 function mudarComWindows(sim) {
+  if (MAC) {
+    try { app.setLoginItemSettings({ openAtLogin: sim }); log(`inicio: ${sim ? 'abre' : 'não abre mais'} ao entrar no Mac`); }
+    catch (e) { log(`inicio: não consegui mudar (${e.message})`); }
+    return;
+  }
   try {
     app.setLoginItemSettings({ openAtLogin: sim, path: process.execPath, args: [], name: NOME_INICIO, enabled: sim });
     log(`inicio: ${sim ? 'abre' : 'não abre mais'} junto com o Windows`);
@@ -69,6 +78,7 @@ function sair() {
   app.quit();
 }
 
+require('./idioma.js').aoMudar(() => { if (tray) montarMenu(); });
 function montarMenu() {
   const o = opcoes();
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -76,13 +86,15 @@ function montarMenu() {
     { type: 'separator' },
     { label: 'Minimizar manda para a bandeja', type: 'checkbox', checked: o.minimizar, click: i => { o.minimizar = i.checked; salvar(); } },
     { label: 'O X manda para a bandeja (não fecha)', type: 'checkbox', checked: o.fechar, click: i => { o.fechar = i.checked; salvar(); } },
-    { label: 'Abrir junto com o Windows', type: 'checkbox', checked: abreComWindows(), click: i => mudarComWindows(i.checked) },
+    { label: MAC ? 'Abrir ao entrar no Mac' : 'Abrir junto com o Windows', type: 'checkbox', checked: abreComWindows(), click: i => mudarComWindows(i.checked) },
     { type: 'separator' },
     // No app pessoal não há novidades nem atualização: só o tutorial
     ...(require('./ajuda.js').comAtualizacao()
       ? [{ label: 'Ajuda e novidades', click: () => { mostrar(); require('./ajuda.js').abrir('novidades'); } },
          { label: 'Verificar atualizações', click: () => { mostrar(); require('./ajuda.js').abrir('novidades'); } }]
       : [{ label: 'Ajuda', click: () => { mostrar(); require('./ajuda.js').abrir('ferramentas'); } }]),
+    { type: 'separator' },
+    ...require('./idioma.js').itensMenu(),
     { type: 'separator' },
     { label: `Sair do ${NOME}`, click: sair }
   ]));
@@ -96,13 +108,15 @@ function ligar(janela, { config, salvarConfig, appLog }) {
   focarOriginal = win.focus.bind(win);
   win.focus = () => { if (viva(win) && naBandeja) return mostrar(); focarOriginal(); };
 
-  const icone = nativeImage.createFromPath(path.join(__dirname, 'bandeja.ico'));
+  // No Mac, a barra de menus não lê .ico: o desenho em PNG (bandeja-mac.png e a @2x, para tela Retina), se houver
+  const icone = nativeImage.createFromPath(path.join(__dirname, MAC ? 'bandeja-mac.png' : 'bandeja.ico'));
   tray = new Tray(icone.isEmpty() ? nativeImage.createEmpty() : icone);
   tray.setToolTip(NOME);
   tray.on('click', mostrar);
   montarMenu();
 
   win.on('minimize', () => { if (opcoes().minimizar) esconder(); });
+  if (MAC) app.on('activate', mostrar); // clique no ícone do Dock traz de volta
   app.on('before-quit', () => { saindo = true; });
   win.on('session-end', () => { saindo = true; }); // desligando o Windows: fecha de verdade, sem segurar
   win.on('closed', () => { if (tray && !tray.isDestroyed()) tray.destroy(); tray = null; });

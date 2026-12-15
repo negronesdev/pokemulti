@@ -1,172 +1,202 @@
 <!doctype html>
-<!-- 🏠 Início (repaginado em 10/12/2026, pedido do dono): as ferramentas separadas por jogo na lateral e 3 layouts
-     (Painel, Por jogo e Lista), escolhidos no topo e lembrados neste PC. -->
+<!-- 🏠 Início. Repaginado em 10/12/2026 e de novo em 14/12/2026, pedido do dono: tema Pokémon (Pokébola, cores dos tipos e
+     os retratos dos pokémon do jogo) e com os dados de cada
+     treinador: Pokédex, shinies na conta, vistos e capturados, equipe, guild, PvP e Top Catch. Dois layouts: Painel e Lista. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Início</title>
 <style>
-  :root { --bg:#0b0b10; --side:#0f0f15; --card:#15151d; --card2:#1b1b25; --card3:#20202c; --linha:#25252f; --linha2:#30303c; --fg:#ececf3; --mut:#8e8c9b; --mut2:#6d6b7a;
-    --pk:#8b5cf6; --pk2:#b39dfb; --ok:#3fb950; --ruim:#e5484d; --aviso:#e3b341; --ouro:#f2c94c; --tw:#9146ff; --kick:#53fc18; --gpu:#3fa7f5; }
+  :root { --bg:#0a0b12; --side:#0d0e17; --card:#141626; --card2:#1a1d31; --card3:#22263f; --linha:#252944; --linha2:#323758; --fg:#eef0fb; --mut:#8f93b3; --mut2:#666a8a;
+    --red:#ef3b3b; --red2:#ff6b5e; --ouro:#ffd23f; --ouro2:#ffe68a; --azul:#3d7dff; --azul2:#7aa8ff; --ok:#3fd17a; --ruim:#ff5a5f; --aviso:#ffb938; --tw:#9146ff; --kick:#53fc18; --gpu:#3fa7f5; --sh:#ffd23f; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.45 "Segoe UI", system-ui, sans-serif; overflow:hidden; }
-  .app { display:grid; grid-template-columns:232px 1fr; height:100%; }
-  ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2a2a36; border-radius:6px; border:2px solid var(--bg); }
+  body::before { content:""; position:fixed; inset:0; pointer-events:none; opacity:.5;
+    background:radial-gradient(900px 500px at 85% -10%, rgba(239, 59, 59, .13), transparent 60%), radial-gradient(800px 500px at 20% 110%, rgba(61, 125, 255, .12), transparent 60%); }
+  .app { position:relative; display:grid; grid-template-columns:228px 1fr; height:100%; }
+  ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2a2e4a; border-radius:6px; border:2px solid var(--bg); }
 
-  /* ---------- Lateral: geral e um bloco por jogo ---------- */
-  aside { background:var(--side); border-right:1px solid var(--linha); padding:16px 10px 12px; display:flex; flex-direction:column; gap:2px; overflow:auto; }
-  .marca { font:800 20px "Segoe UI", sans-serif; letter-spacing:-.3px; padding:2px 10px 12px; }
-  .marca span { color:var(--pk2); }
-  .item { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:9px; color:#cfcdd8; cursor:pointer; user-select:none; }
-  .item:hover { background:#191922; color:#fff; }
-  .item.on { background:#1d1930; color:#fff; box-shadow:inset 2px 0 var(--pk); }
+  /* A Pokébola em CSS: --t é o tamanho */
+  .bola { --t:22px; width:var(--t); height:var(--t); border-radius:50%; flex:none; position:relative; display:inline-block;
+    background:linear-gradient(180deg, var(--red) 0 44%, #11131f 44% 56%, #f4f4f8 56%); box-shadow:inset 0 0 0 calc(var(--t) * .07) #11131f; }
+  .bola::after { content:""; position:absolute; left:50%; top:50%; width:34%; height:34%; transform:translate(-50%, -50%); border-radius:50%; background:#f4f4f8; box-shadow:0 0 0 calc(var(--t) * .07) #11131f; }
+  .bola.ultra { background:linear-gradient(180deg, #1d1d22 0 44%, #11131f 44% 56%, #f4f4f8 56%); }
+  .bola.ultra::before { content:""; position:absolute; left:16%; right:16%; top:12%; height:26%; border-radius:50% 50% 0 0; background:repeating-linear-gradient(90deg, var(--ouro) 0 28%, transparent 28% 72%, var(--ouro) 72%); }
+  .bola.cinza { filter:grayscale(1) brightness(.6); }
+
+  /* ---------- Lateral ---------- */
+  aside { background:linear-gradient(180deg, #10121d, var(--side)); border-right:1px solid var(--linha); padding:16px 10px 12px; display:flex; flex-direction:column; gap:2px; overflow:auto; }
+  .marca { display:flex; align-items:center; gap:9px; font:900 20px "Segoe UI", sans-serif; letter-spacing:-.4px; padding:2px 8px 14px; }
+  .marca span { color:var(--ouro); text-shadow:0 0 18px rgba(255, 210, 63, .35); }
+  .item { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:10px; color:#cfd2ea; cursor:pointer; user-select:none; }
+  .item:hover { background:#181b2d; color:#fff; }
+  .item.on { background:linear-gradient(90deg, rgba(239, 59, 59, .22), rgba(239, 59, 59, .04)); color:#fff; box-shadow:inset 3px 0 var(--red); }
   .item .ic { width:18px; text-align:center; flex:none; }
   .item .dir { margin-left:auto; color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
-  .sec { margin:14px 10px 4px; color:var(--mut2); font-size:10.5px; text-transform:uppercase; letter-spacing:.9px; font-weight:600; }
-  .bloco { margin-top:10px; border:1px solid var(--linha); border-radius:12px; background:#121219; overflow:hidden; }
-  .bloco .cab { display:flex; align-items:center; gap:9px; padding:9px 10px; cursor:pointer; border-bottom:1px solid var(--linha); }
-  .bloco .cab:hover { background:#181820; }
+  .sec { margin:14px 10px 4px; color:var(--mut2); font-size:10.5px; text-transform:uppercase; letter-spacing:1px; font-weight:700; }
+  .bloco { margin-top:10px; border:1px solid var(--linha); border-radius:14px; background:#11131f; overflow:hidden; }
+  .bloco .cab { display:flex; align-items:center; gap:9px; padding:9px 10px; cursor:pointer; border-bottom:1px solid var(--linha); background:linear-gradient(90deg, rgba(239, 59, 59, .16), transparent); }
+  .bloco .cab:hover { background:linear-gradient(90deg, rgba(239, 59, 59, .26), transparent); }
   .bloco .cab img { width:24px; height:24px; border-radius:7px; object-fit:cover; flex:none; }
-  .bloco .cab b { font-size:13px; }
-  .bloco .cab .dir { margin-left:auto; font-size:11px; padding:1px 7px; border-radius:20px; background:#1f1f29; color:#cfcdd8; font-variant-numeric:tabular-nums; }
-  .bloco.pk .cab { background:linear-gradient(90deg, rgba(139, 92, 246, .14), transparent); }
+  .bloco .cab .dir { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:20px; background:#1f2236; color:#cfd2ea; font-variant-numeric:tabular-nums; }
   .bloco .item { margin:2px 4px; padding:6px 8px; font-size:12.5px; }
-  .bloco.pk .item:hover { box-shadow:inset 2px 0 var(--pk); }
+  .bloco .item:hover { box-shadow:inset 2px 0 var(--red); }
   .bloco .pad { padding:4px 0; }
-  .bloco.off .cab { opacity:.6; }
-  .btn { font:inherit; font-size:11.5px; padding:5px 9px; border-radius:7px; border:1px solid #3a3550; background:#1c1a28; color:#ddd; cursor:pointer; }
-  .item.perigo { color:#ffb4ad; }
-  .rodape { margin-top:auto; padding:10px; border:1px solid var(--linha); border-radius:10px; background:var(--card); color:var(--mut); font-size:12px; margin-top:14px; }
+  .rodape { margin-top:auto; padding:10px; border:1px solid var(--linha); border-radius:12px; background:var(--card); color:var(--mut); font-size:12px; margin-top:14px; }
 
   /* ---------- Principal ---------- */
-  main { overflow:auto; padding:20px 24px 44px; }
-  .topo { display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
-  .topo h1 { margin:0; font-size:24px; letter-spacing:-.4px; display:flex; align-items:center; gap:10px; }
-  .topo .sub { color:var(--mut); margin-top:1px; }
-  .pilula { font-size:11px; font-weight:600; padding:3px 9px; border-radius:20px; background:rgba(63, 185, 80, .14); color:#7ee787; border:1px solid rgba(63, 185, 80, .35); }
-  .pilula.meio { background:rgba(227, 179, 65, .12); color:#f0c95a; border-color:rgba(227, 179, 65, .35); }
-  .pilula.ruim { background:rgba(229, 72, 77, .12); color:#ff9b9e; border-color:rgba(229, 72, 77, .35); }
-  .sp { flex:1; }
-  .layouts { display:flex; gap:2px; padding:3px; border-radius:10px; background:#14141b; border:1px solid var(--linha2); }
-  .layouts button { font:inherit; font-size:12px; display:flex; align-items:center; gap:6px; padding:5px 11px; border-radius:7px; border:0; background:transparent; color:#a8a6b3; cursor:pointer; }
-  .layouts button:hover { color:#fff; background:#20202a; }
-  .layouts button.on { color:#fff; background:#2e2350; box-shadow:inset 0 0 0 1px #5a3fb0; }
+  main { position:relative; overflow:auto; padding:18px 24px 44px; }
+  .heroi { position:relative; overflow:hidden; display:flex; align-items:center; gap:18px; padding:18px 22px; border-radius:20px; border:1px solid #3a2340;
+    background:linear-gradient(115deg, #2a1220 0%, #1a1530 45%, #121a33 100%); margin-bottom:14px; }
+  .heroi .grande { position:absolute; right:-70px; top:-70px; --t:250px; opacity:.11; transform:rotate(-18deg); }
+  .heroi h1 { margin:0; font-size:26px; letter-spacing:-.5px; display:flex; align-items:center; gap:10px; }
+  .heroi .sub { color:#b9bcd8; margin-top:2px; }
+  .heroi .vitrine { display:flex; align-items:flex-end; gap:4px; margin-left:auto; position:relative; z-index:1; }
+  .heroi .vitrine .spr { filter:drop-shadow(0 4px 6px rgba(0, 0, 0, .5)); }
+  .pilula { font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px; background:rgba(63, 209, 122, .14); color:#8af0b3; border:1px solid rgba(63, 209, 122, .4); }
+  .pilula.meio { background:rgba(255, 185, 56, .12); color:#ffd27a; border-color:rgba(255, 185, 56, .4); }
+  .pilula.ruim { background:rgba(255, 90, 95, .12); color:#ff9ea1; border-color:rgba(255, 90, 95, .4); }
+  .layouts { display:flex; gap:2px; padding:3px; border-radius:11px; background:rgba(10, 11, 18, .55); border:1px solid var(--linha2); position:relative; z-index:1; }
+  .layouts button { font:inherit; font-size:12px; display:flex; align-items:center; gap:6px; padding:5px 11px; border-radius:8px; border:0; background:transparent; color:#a8abc8; cursor:pointer; }
+  .layouts button:hover { color:#fff; background:#22263f; }
+  .layouts button.on { color:#fff; background:#3a1d2a; box-shadow:inset 0 0 0 1px #8a2f3c; }
   .layouts svg { width:14px; height:14px; }
 
   /* Os números do topo */
-  .numeros { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
-  .num { position:relative; overflow:hidden; background:var(--card); border:1px solid var(--linha); border-radius:13px; padding:12px 14px; cursor:default; }
-  .num[data-ir] { cursor:pointer; } .num[data-ir]:hover { border-color:var(--linha2); }
-  .num::after { content:""; position:absolute; inset:auto -30px -40px auto; width:110px; height:110px; border-radius:50%; background:var(--c, #8b5cf6); opacity:.08; }
-  .num .t { color:var(--mut); font-size:12px; display:flex; gap:7px; align-items:center; }
-  .num .t img { width:16px; height:16px; border-radius:4px; }
-  .num .v { font-size:24px; font-weight:800; margin-top:3px; font-variant-numeric:tabular-nums; letter-spacing:-.3px; }
+  .numeros { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; }
+  .num { position:relative; overflow:hidden; background:var(--card); border:1px solid var(--linha); border-radius:15px; padding:12px 14px; }
+  .num::after { content:""; position:absolute; right:-26px; bottom:-26px; width:84px; height:84px; border-radius:50%; opacity:.13;
+    background:linear-gradient(180deg, var(--c, #ef3b3b) 0 44%, transparent 44% 56%, var(--c, #ef3b3b) 56%); }
+  .num .t { color:var(--mut); font-size:11.5px; display:flex; gap:6px; align-items:center; text-transform:uppercase; letter-spacing:.5px; font-weight:600; }
+  .num .v { font-size:25px; font-weight:900; margin-top:2px; font-variant-numeric:tabular-nums; letter-spacing:-.4px; color:var(--c2, #fff); }
   .num .v small { font-size:13px; color:var(--mut); font-weight:600; }
   .num .d { color:var(--mut); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .num .d b { color:var(--ok); font-weight:600; }
-  .mini { height:4px; border-radius:3px; background:#262631; overflow:hidden; margin-top:7px; } .mini i { display:block; height:100%; border-radius:3px; }
 
   h2 { margin:0 0 10px; font-size:15px; display:flex; align-items:center; gap:8px; }
-  h2 img { width:20px; height:20px; border-radius:6px; }
   h2 small { color:var(--mut); font-weight:400; font-size:12px; }
-  h2 .sp { flex:1; }
   .mut { color:var(--mut); }
-  .vazio { color:var(--mut); padding:18px; text-align:center; border:1px dashed var(--linha2); border-radius:12px; }
-
-  /* Layouts */
   .corpo { margin-top:20px; }
-  .painel { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:20px; align-items:start; }
+  .painel { display:grid; grid-template-columns:minmax(0, 1fr) 350px; gap:20px; align-items:start; }
   .lado { display:grid; gap:20px; }
-  .porjogo { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; }
   .rodapeGrade { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:20px; }
-  .contas { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
-  .porjogo .contas { grid-template-columns:1fr; }
-  @media (min-width: 1700px) { .porjogo .contas { grid-template-columns:1fr 1fr; } }
+  .contas { display:grid; grid-template-columns:repeat(auto-fill, minmax(390px, 1fr)); gap:14px; }
 
-  /* Cartão de conta */
-  .conta { position:relative; background:var(--card); border:1px solid var(--linha); border-radius:13px; padding:12px 14px 11px 16px; cursor:pointer; transition:border-color .15s, transform .15s; min-width:0; overflow:hidden; }
-  .conta::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--pk); opacity:.8; }
-  .conta.fora::before { background:#444; }
-  .conta:hover { border-color:#4a3d7a; transform:translateY(-1px); }
-  .conta .top { display:flex; align-items:center; gap:9px; }
-  .conta .av { width:30px; height:30px; border-radius:9px; object-fit:cover; flex:none; background:#222; }
+  /* Os retratos */
+  .spr { display:inline-block; flex:none; background-repeat:no-repeat; image-rendering:pixelated; position:relative; }
+  .spr.sh::after { content:"✨"; position:absolute; right:-6px; top:-6px; font-size:11px; filter:drop-shadow(0 0 3px rgba(255, 210, 63, .9)); }
+  .semspr { display:inline-grid; place-items:center; flex:none; }
+
+  /* Cartão do treinador */
+  .conta { position:relative; background:linear-gradient(180deg, var(--card2), var(--card)); border:1px solid var(--linha); border-radius:18px; cursor:pointer; transition:border-color .15s, transform .15s, box-shadow .15s; min-width:0; overflow:hidden; }
+  .conta:hover { border-color:#5a3346; transform:translateY(-2px); box-shadow:0 10px 30px rgba(0, 0, 0, .35); }
+  .conta.fora { filter:saturate(.4); opacity:.8; }
+  .conta .faixa { position:relative; display:flex; align-items:center; gap:11px; padding:12px 14px 10px; background:linear-gradient(100deg, rgba(239, 59, 59, .28), rgba(239, 59, 59, .05) 60%, transparent); border-bottom:1px solid var(--linha); }
+  .conta .faixa::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:linear-gradient(90deg, var(--red), transparent 70%); }
   .conta .nm { min-width:0; flex:1; }
-  .conta .nm b { display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .conta .nm b { display:flex; align-items:center; gap:7px; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .conta .nm span { display:block; color:var(--mut); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag { font-size:10.5px; font-weight:700; padding:1px 6px; border-radius:5px; background:#2b2140; border:1px solid #4b3a70; color:#cbb8ff; }
   .estado { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--mut); white-space:nowrap; }
   .dot { width:8px; height:8px; border-radius:50%; background:#555; flex:none; }
-  .dot.on { background:var(--ok); box-shadow:0 0 0 3px rgba(63, 185, 80, .18); }
-  .dot.ruim { background:var(--ruim); box-shadow:0 0 0 3px rgba(229, 72, 77, .16); }
+  .dot.on { background:var(--ok); box-shadow:0 0 0 3px rgba(63, 209, 122, .2); }
+  .dot.ruim { background:var(--ruim); box-shadow:0 0 0 3px rgba(255, 90, 95, .18); }
   .dot.load { background:var(--aviso); }
-  .nivel { display:flex; align-items:baseline; gap:8px; margin-top:10px; }
-  .nivel .n { font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-.2px; }
-  .nivel .n small { font-size:11px; color:var(--mut); font-weight:600; margin-right:3px; }
-  .nivel .p { margin-left:auto; color:#cfcdd8; font-size:12px; font-variant-numeric:tabular-nums; }
-  .barra { height:6px; border-radius:4px; background:#262631; overflow:hidden; margin-top:4px; }
-  .barra i { display:block; height:100%; border-radius:4px; background:linear-gradient(90deg, #6d48e0, #b39dfb); }
-  .onde { color:#cfcdd8; font-size:12px; margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:7px; background:var(--card2); border:1px solid var(--linha); font-size:11.5px; white-space:nowrap; }
+  .conta .meio { display:grid; grid-template-columns:96px 1fr; gap:12px; padding:12px 14px 4px; align-items:center; }
+  .campo { position:relative; height:96px; border-radius:14px; display:grid; place-items:center; overflow:hidden;
+    background:radial-gradient(circle at 50% 72%, rgba(255, 255, 255, .1) 0 26%, transparent 27%), radial-gradient(circle at 50% 50%, #27304f, #161a2c); border:1px solid var(--linha2); }
+  .campo::before { content:""; position:absolute; left:14%; right:14%; bottom:13px; height:12px; border-radius:50%; background:rgba(0, 0, 0, .35); }
+  .campo .spr { position:relative; z-index:1; }
+  .campo .lvl { position:absolute; left:6px; bottom:4px; font-size:10px; font-weight:800; color:#fff; text-shadow:0 1px 2px #000; z-index:2; }
+  .nivel { display:flex; align-items:baseline; gap:8px; }
+  .nivel .n { font-size:21px; font-weight:900; font-variant-numeric:tabular-nums; letter-spacing:-.3px; }
+  .nivel .n small { font-size:11px; color:var(--mut); font-weight:700; margin-right:3px; }
+  .nivel .p { margin-left:auto; color:#cfd2ea; font-size:12px; font-variant-numeric:tabular-nums; }
+  .barra { height:7px; border-radius:5px; background:#262a45; overflow:hidden; margin-top:3px; }
+  .barra i { display:block; height:100%; border-radius:5px; background:linear-gradient(90deg, #3d7dff, #7aa8ff 60%, #b9d0ff); box-shadow:0 0 10px rgba(61, 125, 255, .5); }
+  .onde { color:#cfd2ea; font-size:12px; margin-top:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .onde b { color:#fff; }
+  .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; padding:8px 14px 2px; }
+  .st { background:rgba(10, 11, 18, .45); border:1px solid var(--linha); border-radius:11px; padding:6px 8px; min-width:0; }
+  .st .r { color:var(--mut); font-size:10px; text-transform:uppercase; letter-spacing:.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .st .v { font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .st .v small { color:var(--mut); font-size:10.5px; font-weight:600; }
+  .st.ou { border-color:#5a4a1a; background:linear-gradient(180deg, rgba(255, 210, 63, .1), rgba(10, 11, 18, .4)); } .st.ou .v { color:var(--ouro2); }
+  .st.az .v { color:var(--azul2); } .st.vm .v { color:var(--red2); }
+  .time { display:flex; align-items:center; gap:4px; padding:8px 14px 0; }
+  .time .slot { width:46px; height:46px; border-radius:50%; display:grid; place-items:center; background:radial-gradient(circle, #232842, #171a2c); border:1px solid var(--linha2); position:relative; }
+  .time .slot.vazio { opacity:.35; }
+  .time .rot { color:var(--mut); font-size:10.5px; text-transform:uppercase; letter-spacing:.6px; font-weight:700; margin-right:6px; writing-mode:vertical-rl; transform:rotate(180deg); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; padding:9px 14px 0; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:8px; background:var(--card3); border:1px solid var(--linha2); font-size:11.5px; white-space:nowrap; }
   .chip b { font-variant-numeric:tabular-nums; }
-  .chip.sh { border-color:#5a4a1a; background:#241e10; }
+  .chip.sh { border-color:#6a5618; background:#2a2310; color:var(--ouro2); }
   .chip.voto { border-color:#3b3f8f; background:#191b3a; }
-  .chip.ruim { border-color:#6b2a27; background:#2a1517; }
-  .pe { display:flex; gap:12px; align-items:center; margin-top:9px; padding-top:8px; border-top:1px solid var(--linha); color:#cfcdd8; font-size:12px; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+  .chip.pvp { border-color:#6a2a3a; background:#2a1420; }
+  .pe { display:flex; gap:12px; align-items:center; margin-top:10px; padding:8px 14px 10px; border-top:1px solid var(--linha); background:rgba(10, 11, 18, .35); color:#cfd2ea; font-size:12px; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
   .pe .mem { margin-left:auto; color:var(--mut); }
+  .moeda { display:inline-block; width:10px; height:10px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #fff3b0, #f2c94c 50%, #b88a12); vertical-align:-1px; margin-right:3px; }
 
   /* Lista */
-  .tabela { width:100%; border-collapse:separate; border-spacing:0; background:var(--card); border:1px solid var(--linha); border-radius:13px; overflow:hidden; font-variant-numeric:tabular-nums; }
-  .tabela th { text-align:left; font-size:11px; font-weight:600; color:var(--mut); text-transform:uppercase; letter-spacing:.6px; padding:9px 12px; background:#13131a; border-bottom:1px solid var(--linha); white-space:nowrap; }
-  .tabela td { padding:8px 12px; border-bottom:1px solid var(--linha); white-space:nowrap; }
+  .tabela { width:100%; border-collapse:separate; border-spacing:0; background:var(--card); border:1px solid var(--linha); border-radius:15px; overflow:hidden; font-variant-numeric:tabular-nums; }
+  .tabela th { text-align:left; font-size:11px; font-weight:700; color:var(--mut); text-transform:uppercase; letter-spacing:.6px; padding:9px 12px; background:#11131f; border-bottom:1px solid var(--linha); white-space:nowrap; }
+  .tabela td { padding:7px 12px; border-bottom:1px solid var(--linha); white-space:nowrap; }
   .tabela tr:last-child td { border-bottom:0; }
-  .tabela tbody tr { cursor:pointer; } .tabela tbody tr:hover td { background:#1a1a23; }
-  .tabela td.n { text-align:right; } .tabela th.n { text-align:right; }
+  .tabela tbody tr { cursor:pointer; } .tabela tbody tr:hover td { background:#1a1d31; }
+  .tabela td.n, .tabela th.n { text-align:right; }
   .tabela .jg { display:flex; align-items:center; gap:8px; }
-  .tabela .jg img { width:20px; height:20px; border-radius:6px; }
-  .tabela .lv { display:flex; align-items:center; gap:8px; min-width:150px; }
+  .tabela .lv { display:flex; align-items:center; gap:8px; min-width:140px; }
   .tabela .lv .barra { flex:1; margin:0; height:5px; }
   .tabela .cort { max-width:220px; overflow:hidden; text-overflow:ellipsis; }
-  .tabela tr.sep td { background:#111117; color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.7px; padding:6px 12px; cursor:default; }
 
   /* Caixas da direita */
-  .caixa { background:var(--card); border:1px solid var(--linha); border-radius:13px; padding:14px; }
+  .caixa { background:var(--card); border:1px solid var(--linha); border-radius:15px; padding:14px; }
+  .feed { display:grid; gap:6px; max-height:360px; overflow:auto; }
+  .fs { display:flex; align-items:center; gap:9px; padding:5px 8px; border-radius:11px; background:var(--card2); border:1px solid transparent; }
+  .fs.raro { border-color:#6a5618; background:linear-gradient(90deg, rgba(255, 210, 63, .14), var(--card2)); }
+  .fs .ret { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:radial-gradient(circle, #2a2f4d, #171a2c); flex:none; }
+  .fs .tx { min-width:0; flex:1; } .fs .tx b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .fs .tx span { color:var(--mut); font-size:11px; }
+  .fs .h { color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
+  .placar { display:flex; align-items:baseline; gap:8px; margin-bottom:10px; }
+  .placar b { font-size:30px; font-weight:900; color:var(--ouro); letter-spacing:-.5px; text-shadow:0 0 20px rgba(255, 210, 63, .3); }
   .medidores { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .med { background:var(--card2); border:1px solid var(--linha); border-radius:11px; padding:10px; text-align:center; }
-  .med svg { width:92px; height:92px; display:block; margin:0 auto; }
+  .med { background:var(--card2); border:1px solid var(--linha); border-radius:12px; padding:8px; text-align:center; }
+  .med svg { width:84px; height:84px; display:block; margin:0 auto; }
   .med .r { color:var(--mut); font-size:11px; }
-  .barra-mem { display:flex; height:9px; border-radius:5px; overflow:hidden; background:#22222c; margin:10px 0 10px; gap:2px; }
+  .barra-mem { display:flex; height:9px; border-radius:5px; overflow:hidden; background:#22263f; margin:10px 0; gap:2px; }
   .barra-mem i { display:block; height:100%; }
   .legenda { display:grid; grid-template-columns:1fr 1fr; gap:5px 14px; font-size:12px; }
   .legenda span { display:flex; align-items:center; gap:6px; min-width:0; }
   .legenda i { width:8px; height:8px; border-radius:2px; display:inline-block; flex:none; }
   .legenda b { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:600; }
   .hoje { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .hoje > div { background:var(--card2); border:1px solid var(--linha); border-radius:10px; padding:9px 11px; }
+  .hoje > div { background:var(--card2); border:1px solid var(--linha); border-radius:11px; padding:9px 11px; }
   .hoje b { display:block; font-size:19px; font-variant-numeric:tabular-nums; }
-  .lives { margin-top:12px; display:grid; gap:6px; max-height:300px; overflow:auto; }
-  .live { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:var(--card2); }
+  .lives { margin-top:12px; display:grid; gap:6px; max-height:260px; overflow:auto; }
+  .live { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:9px; background:var(--card2); }
   .live .pl { width:20px; height:20px; border-radius:5px; display:grid; place-items:center; font-size:11px; font-weight:800; color:#000; flex:none; }
   .live .pl.twitch { background:var(--tw); color:#fff; } .live .pl.kick { background:var(--kick); }
   .live .nm { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .live .pt { margin-left:auto; color:var(--mut); font-size:11px; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .live.parada { opacity:.55; }
-  .status { position:fixed; left:232px; right:0; bottom:0; height:24px; display:flex; align-items:center; gap:14px; padding:0 16px; background:#09090d; border-top:1px solid var(--linha); color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
+  .status { position:fixed; left:228px; right:0; bottom:0; height:24px; display:flex; align-items:center; gap:14px; padding:0 16px; background:#08090f; border-top:1px solid var(--linha); color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
   .status .sp { margin-left:auto; }
 
-  @media (max-width: 1350px) { .painel { grid-template-columns:1fr; } .lado { grid-template-columns:1fr 1fr; } .numeros { grid-template-columns:repeat(3, 1fr); } }
-  @media (max-width: 1100px) { .porjogo, .rodapeGrade { grid-template-columns:1fr; } .layouts span { display:none; } }
-  @media (max-width: 900px) { .app { grid-template-columns:1fr; } aside { display:none; } .status { left:0; } .lado { grid-template-columns:1fr; } .numeros { grid-template-columns:1fr 1fr; } }
+  @media (max-width: 1450px) { .numeros { grid-template-columns:repeat(3, 1fr); } }
+  @media (max-width: 1350px) { .painel { grid-template-columns:1fr; } .lado { grid-template-columns:1fr 1fr; } }
+  @media (max-width: 1100px) { .rodapeGrade { grid-template-columns:1fr; } .layouts span { display:none; } .heroi .vitrine { display:none; } }
+  @media (max-width: 900px) { .app { grid-template-columns:1fr; } aside { display:none; } .status { left:0; } .lado { grid-template-columns:1fr; } .numeros { grid-template-columns:1fr 1fr; } .contas { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <div class="app">
   <aside>
-    <div class="marca">Poke<span>Multi</span></div>
+    <div class="marca"><i class="bola" style="--t:26px"></i>Poke<span>Multi</span></div>
     <div class="item on"><span class="ic">🏠</span>Início</div>
     <div class="item" data-f="avisos"><span class="ic">🔔</span>Avisos no Discord</div>
 
-    <div class="bloco pk">
+    <div class="bloco">
       <div class="cab" data-ir="pokeidle" title="Abrir as contas do PokeIdle"><img src="icone-pokeidle.png" alt=""><b>PokeIdle</b><span class="dir" id="pkConta">0/4</span></div>
       <div class="pad">
         <div class="item" data-f="hunts"><span class="ic">🗺</span>Melhor hunt</div>
@@ -182,12 +212,13 @@
     <div class="rodape" id="rodape">Carregando…</div>
   </aside>
   <main>
-    <div class="topo">
+    <div class="heroi">
+      <i class="bola grande"></i>
       <div>
         <h1><span id="titulo">Carregando…</span><span class="pilula" id="pilula" hidden></span></h1>
         <div class="sub" id="subtitulo"></div>
       </div>
-      <div class="sp"></div>
+      <div class="vitrine" id="vitrine"></div>
       <div class="layouts" id="layouts" title="Como a tela mostra as contas (fica lembrado)">
         <button data-l="painel"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="9" height="6" rx="1.5"/><rect x="1" y="9" width="9" height="6" rx="1.5"/><rect x="12" y="1" width="3" height="14" rx="1.5"/></svg><span>Painel</span></button>
         <button data-l="lista"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2" width="14" height="2.4" rx="1"/><rect x="1" y="6.8" width="14" height="2.4" rx="1"/><rect x="1" y="11.6" width="14" height="2.4" rx="1"/></svg><span>Lista</span></button>
@@ -206,67 +237,102 @@
   const gb = mb => (mb / 1024).toFixed(1).replace('.', ',') + ' GB';
   const memTxt = mb => !mb ? '' : mb >= 1000 ? (mb / 1024).toFixed(2).replace('.', ',') + ' GB' : Math.round(mb) + ' MB';
   const pct = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+  const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const maiusc = t => String(t || '').replace('graomestre', 'grão-mestre').replace(/^./, x => x.toUpperCase());
   const RAROS_IC = ['👑', '🔑', '💎', '🚲', '🦴'];
-  const IC = { pk: 'icone-pokeidle.png' };
   let layout = 'painel';
-  try { layout = localStorage.getItem('inicio-layout') || 'painel'; } catch {}
-  if (layout === 'jogo') layout = 'painel';
+  try { layout = localStorage.getItem('inicio-layout') === 'lista' ? 'lista' : 'painel'; } catch {}
+
+  // 🖼 O retrato de uma espécie, da folha de sprites do jogo, no tamanho pedido (inteiro quando dá, para o pixel ficar nítido)
+  let SPR = null;
+  function spr(sp, caixa, shiny) {
+    const i = SPR?.idx?.[sp], t = i != null ? SPR.tam[i] : null;
+    if (!t) return `<span class="semspr" style="width:${caixa}px;height:${caixa}px"><i class="bola cinza" style="--t:${Math.round(caixa * .45)}px"></i></span>`;
+    const [w, h] = t, cabe = Math.min(caixa / w, caixa / h), k = cabe >= 2 ? Math.floor(cabe) : cabe;
+    return `<i class="spr${shiny ? ' sh' : ''}" style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px;background-size:${SPR.cols * SPR.cel * k}px auto;background-position:-${((i % SPR.cols) * SPR.cel + SPR.borda) * k}px -${(Math.floor(i / SPR.cols) * SPR.cel + SPR.borda) * k}px"></i>`;
+  }
+  api.onInicioSpr?.(d => {
+    SPR = d;
+    let st = $('st-spr');
+    if (!st) { st = document.createElement('style'); st.id = 'st-spr'; document.head.append(st); }
+    st.textContent = `.spr{background-image:url("${d.png}")}`;
+    if (ultimo) desenhar(ultimo);
+  });
 
   function gauge(p, rotulo, cor) {
     const r = 40, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p)) * 0.75;
-    return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="#2a2a36" stroke-width="9" stroke-dasharray="${c * .75} ${c}" stroke-linecap="round" transform="rotate(135 50 50)"/>
+    return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="#262a45" stroke-width="9" stroke-dasharray="${c * .75} ${c}" stroke-linecap="round" transform="rotate(135 50 50)"/>
       <circle cx="50" cy="50" r="${r}" fill="none" stroke="${cor}" stroke-width="9" stroke-dasharray="${c * f} ${c}" stroke-linecap="round" transform="rotate(135 50 50)"/>
       <text x="50" y="55" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">${esc(rotulo)}</text></svg>`;
   }
 
-  // Cada conta, dos dois jogos, no mesmo formato
-  function contasPk(d) {
-    return d.contas.map(c => {
-      const estado = c.con ? 'Conectada' : c.carregando ? 'Carregando…' : c.nivel ? 'Desconectada' : 'Sem o jogo';
-      const raros = (c.raros || []).map((n, k) => n ? `<span class="chip" title="${esc(d.raros[k])}">${RAROS_IC[k]} <b>${num(n)}</b></span>` : '').join('');
-      return { jogo: 'pk', i: c.i, nome: c.nome, sub: c.nick && c.nick.toLowerCase() !== c.nome.toLowerCase() ? c.nick : '', ok: c.con, dot: c.con ? 'on' : c.carregando ? 'load' : c.nivel ? 'ruim' : '',
-        estado, nivel: c.nivel || null, pct: c.pct, onde: c.onde ? c.onde + (c.pk ? ` · ${c.pk.shiny ? '✨ ' : ''}${c.pk.nome} Nv ${num(c.pk.nivel)}` : '') : '', mem: c.mem,
-        ritmo: c.abates != null ? `${curto(c.abates)} abates hoje` : '',
-        chips: (c.abates != null ? `<span class="chip">🗡 <b>${curto(c.abates)}</b> abates hoje</span>` : '') +
-          (c.shinies.length ? `<span class="chip sh" title="${esc(c.shinies.join(', '))}">✨ <b>${c.shinies.length}</b> shiny hoje</span>` : '') +
-          (c.voto ? '<span class="chip voto">🗳 voto liberado</span>' : '') + raros,
-        saldo: c.con ? `<span><i style="color:var(--ouro);font-style:normal">●</i> ${curto(c.coins)}</span><span>💎 ${num(c.gemas)}</span><span>🔷 ${num(c.diamantes)}</span>` : '',
-        saldoCurto: c.con ? `${curto(c.coins)} coins · ${num(c.gemas)} 💎` : '' };
-    });
-  }
-  function cartao(c) {
-    return `<div class="conta ${c.jogo}${c.ok ? '' : ' fora'}" data-j="${c.jogo}" data-i="${c.i}">
-      <div class="top"><img class="av" src="${IC[c.jogo]}" alt=""><div class="nm"><b>${esc(c.nome)}</b><span>${esc(c.sub) || '&nbsp;'}</span></div>
-        <span class="estado"><span class="dot ${c.dot}"></span>${esc(c.estado)}</span></div>
-      ${c.nivel != null ? `<div class="nivel"><span class="n"><small>Nv</small>${num(c.nivel)}</span><span class="mut" style="font-size:11px">${esc(c.classe || '')}</span><span class="p">${pct(c.pct)}</span></div>
-        ${c.pct != null ? `<div class="barra"><i style="width:${Math.max(1, c.pct).toFixed(1)}%"></i></div>` : ''}` : ''}
-      <div class="onde">${c.onde ? '📍 ' + esc(c.onde) : '<span class="mut">—</span>'}</div>
-      ${c.chips ? `<div class="chips">${c.chips}</div>` : ''}
-      ${c.saldo || c.mem ? `<div class="pe">${c.saldo}<span class="mem" title="Memória desta conta">${memTxt(c.mem)}</span></div>` : ''}
+  const estadoDe = c => c.con ? ['on', 'Conectada'] : c.carregando ? ['load', 'Carregando…'] : c.nivel ? ['ruim', 'Desconectada'] : ['', 'Sem o jogo'];
+  // O cartão do treinador
+  function cartao(c, d) {
+    const [dot, estado] = estadoDe(c), sub = c.nick && c.nick.toLowerCase() !== c.nome.toLowerCase() ? c.nick : '';
+    const x = c.dex, col = c.colecao, eq = c.equipe || [];
+    const onde = c.onde ? `📍 <b>${esc(c.onde)}</b>` : '<span class="mut">—</span>';
+    const raros = (c.raros || []).map((n, k) => n ? `<span class="chip" title="${esc(d.raros[k])}">${RAROS_IC[k]} <b>${num(n)}</b></span>` : '').join('');
+    const slots = Array.from({ length: 5 }, (_, k) => eq[k] ? `<span class="slot" title="${esc(eq[k].nome)} · Nv ${num(eq[k].nivel)}">${spr(eq[k].sp, 38, eq[k].shiny)}</span>` : '<span class="slot vazio"><i class="bola cinza" style="--t:14px"></i></span>').join('');
+    return `<div class="conta${c.con ? '' : ' fora'}" data-i="${c.i}">
+      <div class="faixa"><i class="bola${c.con ? '' : ' cinza'}" style="--t:30px"></i>
+        <div class="nm"><b>${esc(c.nome)}${c.guild?.tag ? `<span class="tag" title="${esc(c.guild.nome)}">${esc(c.guild.tag)}</span>` : ''}</b><span>${esc([sub, c.guild?.nome].filter(Boolean).join(' · ')) || '&nbsp;'}</span></div>
+        <span class="estado"><span class="dot ${dot}"></span>${esc(estado)}</span></div>
+      <div class="meio">
+        <div class="campo" title="${c.pk ? esc(c.pk.nome) + ' em campo' : ''}">${c.pk ? spr(c.pk.sp, 74, c.pk.shiny) + `<span class="lvl">Nv ${num(c.pk.nivel)}</span>` : '<i class="bola cinza" style="--t:34px"></i>'}</div>
+        <div style="min-width:0">
+          ${c.nivel ? `<div class="nivel"><span class="n"><small>Nv</small>${num(c.nivel)}</span><span class="p">${pct(c.pct)}</span></div>${c.pct != null ? `<div class="barra"><i style="width:${Math.max(1, c.pct).toFixed(1)}%"></i></div>` : ''}` : ''}
+          <div class="onde">${onde}</div>
+          <div class="onde">${c.pk ? `${c.pk.shiny ? '✨ ' : ''}<b>${esc(c.pk.nome)}</b> em campo` : '<span class="mut">ninguém em campo</span>'}</div>
+        </div>
+      </div>
+      ${x || col ? `<div class="stats">
+        <div class="st ou" title="Shinies que a conta tem agora"><div class="r">✨ Shinies</div><div class="v">${num(col?.shinies)}<small> de ${num(col?.total)}</small></div></div>
+        <div class="st ou" title="Shinies que apareceram para a conta e os que ela capturou, a vida toda"><div class="r">Vistos · pegos</div><div class="v">${num(x?.shVistos)}<small> · ${num(x?.shPegos)}</small></div></div>
+        <div class="st vm" title="Espécies capturadas e espécies vistas na Pokédex"><div class="r">Pokédex</div><div class="v">${num(x?.pegas)}<small> / ${num(x?.vistas)}</small></div></div>
+        <div class="st az" title="Abates e capturas da vida toda"><div class="r">Abates</div><div class="v">${curto(x?.abates)}<small> · ${curto(x?.capturas)} 🎯</small></div></div>
+      </div>` : ''}
+      ${eq.length ? `<div class="time"><span class="rot">Equipe</span>${slots}</div>` : ''}
+      <div class="chips">
+        ${c.abates != null ? `<span class="chip">🗡 <b>${curto(c.abates)}</b> abates hoje</span>` : ''}
+        ${c.shinies?.length ? `<span class="chip sh" title="${esc(c.shinies.join(', '))}">✨ <b>${c.shinies.length}</b> shiny hoje</span>` : ''}
+        ${c.topCatch != null ? `<span class="chip" title="Capturas no Top Catch desta semana">🏆 Top Catch <b>${num(c.topCatch)}</b></span>` : ''}
+        ${c.pvp ? `<span class="chip pvp" title="PvP ranqueado (do tracker, lido pela janela de Equipes)">⚔ ${esc(maiusc(c.pvp.rotulo))} <b>${num(c.pvp.pontos)}</b>${c.pvp.posicao ? ` · ${num(c.pvp.posicao)}º` : ''}</span>` : ''}
+        ${col?.p5 ? `<span class="chip" title="Pokémon com potência 5">⭐ <b>${num(col.p5)}</b> P5</span>` : ''}
+        ${c.voto ? '<span class="chip voto">🗳 voto liberado</span>' : ''}${raros}
+      </div>
+      ${c.con ? `<div class="pe"><span><i class="moeda"></i>${curto(c.coins)}</span><span>💎 ${num(c.gemas)}</span><span>🔷 ${num(c.diamantes)}</span><span class="mem" title="Memória desta conta">${memTxt(c.mem)}</span></div>` : ''}
     </div>`;
   }
   function linha(c) {
-    return `<tr data-j="${c.jogo}" data-i="${c.i}">
-      <td><div class="jg"><span class="dot ${c.dot}"></span><img src="${IC[c.jogo]}" alt=""><b>${esc(c.nome)}</b></div></td>
-      <td class="cort mut">${esc(c.sub)}</td>
-      <td>${c.nivel != null ? `<div class="lv"><b>${num(c.nivel)}</b>${c.pct != null ? `<div class="barra ${c.jogo}"><i style="width:${Math.max(1, c.pct).toFixed(1)}%"></i></div><span class="mut">${pct(c.pct)}</span>` : ''}</div>` : '<span class="mut">—</span>'}</td>
+    const [dot, estado] = estadoDe(c);
+    return `<tr data-i="${c.i}">
+      <td><div class="jg"><span class="dot ${dot}"></span><b>${esc(c.nome)}</b>${c.guild?.tag ? `<span class="tag">${esc(c.guild.tag)}</span>` : ''}</div></td>
+      <td>${c.nivel ? `<div class="lv"><b>${num(c.nivel)}</b>${c.pct != null ? `<div class="barra"><i style="width:${Math.max(1, c.pct).toFixed(1)}%"></i></div><span class="mut">${pct(c.pct)}</span>` : ''}</div>` : '<span class="mut">—</span>'}</td>
+      <td class="cort">${c.pk ? `<div class="jg">${spr(c.pk.sp, 24, c.pk.shiny)}${esc(c.pk.nome)}</div>` : '<span class="mut">—</span>'}</td>
       <td class="cort">${esc(c.onde) || '<span class="mut">—</span>'}</td>
-      <td>${esc(c.ritmo)}</td>
-      <td>${esc(c.saldoCurto)}</td>
-      <td class="n mut">${memTxt(c.mem)}</td>
-      <td class="mut">${esc(c.estado)}</td>
+      <td class="n">${num(c.colecao?.shinies)}</td>
+      <td class="n">${num(c.dex?.shVistos)}</td>
+      <td class="n">${num(c.dex?.pegas)}</td>
+      <td class="n">${c.abates != null ? curto(c.abates) : '—'}</td>
+      <td>${c.con ? `${curto(c.coins)} · ${num(c.gemas)} 💎` : ''}</td>
+      <td class="mut">${esc(estado)}</td>
     </tr>`;
   }
 
+  function shinyFeed(d) {
+    const s = d.shServidor || { hoje: 0, raros: 0, ultimos: [] };
+    return `<div class="placar"><b>${num(s.hoje)}</b><span class="mut">shinies vistos hoje no servidor${s.raros ? ` · <span style="color:var(--ouro2)">${s.raros} lendários ou míticos</span>` : ''}</span></div>
+      <div class="feed">${s.ultimos.length ? s.ultimos.map(x => `<div class="fs${x.lend ? ' raro' : ''}"><span class="ret">${spr(x.sp, 34, true)}</span><span class="tx"><b>${esc(x.nome)}</b><span>${esc(x.nick)}</span></span><span class="h">${hora(x.em)}</span></div>`).join('') : '<div class="mut">O Monitor de Shiny ainda não viu nenhum hoje.</div>'}</div>`;
+  }
   function monitor(d) {
     const m = d.monitor, p = m.parte, tot = Math.max(1, m.ram);
-    const partes = [['contas', 'PokeIdle', 'var(--pk)'], ['twitch', 'Twitch', 'var(--tw)'], ['kick', 'Kick', 'var(--kick)'], ['gpu', 'Placa de vídeo', 'var(--gpu)'], ['app', 'PokeMulti', '#6b6a78']]
+    const partes = [['contas', 'PokeIdle', 'var(--red)'], ['twitch', 'Twitch', 'var(--tw)'], ['kick', 'Kick', 'var(--kick)'], ['gpu', 'Placa de vídeo', 'var(--gpu)'], ['app', 'PokeMulti', '#6b6e8a']]
       .filter(([k]) => p[k] != null && (p[k] > 0 || k === 'contas'));
     return `<div class="medidores">
-        <div class="med">${gauge(m.cpu / 100, m.cpu.toFixed(1).replace('.', ',') + '%', '#8b5cf6')}<div class="r">CPU · ${m.nucleos} núcleos</div></div>
-        <div class="med">${gauge(m.ram / m.ramPc, gb(m.ram), m.ram / m.ramPc > .85 ? '#e5484d' : m.ram / m.ramPc > .7 ? '#e3b341' : '#3fb950')}<div class="r">RAM · ${(m.ram / m.ramPc * 100).toFixed(0)}% de ${gb(m.ramPc)}</div></div>
+        <div class="med">${gauge(m.cpu / 100, m.cpu.toFixed(1).replace('.', ',') + '%', '#ef3b3b')}<div class="r">CPU · ${m.nucleos} núcleos</div></div>
+        <div class="med">${gauge(m.ram / m.ramPc, gb(m.ram), m.ram / m.ramPc > .85 ? '#ff5a5f' : m.ram / m.ramPc > .7 ? '#ffb938' : '#3fd17a')}<div class="r">RAM · ${(m.ram / m.ramPc * 100).toFixed(0)}% de ${gb(m.ramPc)}</div></div>
       </div>
-      <div class="mut" style="margin-top:12px;font-size:12px">Para onde vai a memória</div>
       <div class="barra-mem">${partes.map(([k, , c]) => `<i style="width:${p[k] / tot * 100}%;background:${c}" title="${num(p[k])} MB"></i>`).join('')}</div>
       <div class="legenda">${partes.map(([k, n, c]) => `<span><i style="background:${c}"></i>${n}<b>${memTxt(p[k]) || '0 MB'}</b></span>`).join('')}</div>`;
   }
@@ -274,48 +340,45 @@
     const lv = [...d.lives].sort((a, b) => b.tocando - a.tocando || (b.pontos ?? -1) - (a.pontos ?? -1));
     return `<div class="hoje"><div><span class="mut" style="font-size:12px"><span style="color:var(--tw)">◆</span> Twitch hoje</span><b>+${num(d.ganho.twitch)}</b><span class="mut" style="font-size:11px">pontos · ${num(d.baus)} baús</span></div>
         <div><span class="mut" style="font-size:12px"><span style="color:var(--kick)">◆</span> Kick hoje</span><b>+${num(d.ganho.kick)}</b><span class="mut" style="font-size:11px">pontos</span></div></div>
-      <div class="mut" style="font-size:12px;margin-top:14px">Lives agora · ${tocando.length}</div>
       <div class="lives">${lv.length ? lv.slice(0, 14).map(l => `<div class="live${l.tocando ? '' : ' parada'}"><span class="pl ${l.plat}">${l.plat === 'kick' ? 'K' : 'T'}</span><span class="nm">${esc(l.login)}</span><span class="pt">${l.tocando ? 'tocando' : 'parada'}${l.pontos != null ? ' · ' + num(l.pontos) + ' pts' : ''}</span></div>`).join('') : '<div class="mut">Nenhuma live na lista.</div>'}</div>`;
   }
 
   function desenhar(d) {
-    const pk = contasPk(d), todas = pk;
-    const pkOn = pk.filter(c => c.ok).length, on = pkOn;
-    const tocando = d.lives.filter(l => l.tocando);
+    const pk = d.contas;
+    const on = pk.filter(c => c.con).length, tocando = d.lives.filter(l => l.tocando);
     const tw = tocando.filter(l => l.plat === 'twitch').length, kk = tocando.filter(l => l.plat === 'kick').length;
-    const abates = d.contas.reduce((s, c) => s + (c.abates || 0), 0), shinies = d.contas.reduce((s, c) => s + c.shinies.length, 0);
+    const soma = f => pk.reduce((s, c) => s + (Number(f(c)) || 0), 0);
+    const abates = soma(c => c.abates), shHoje = soma(c => c.shinies?.length), shConta = soma(c => c.colecao?.shinies), shVistos = soma(c => c.dex?.shVistos), shPegos = soma(c => c.dex?.shPegos);
+    const total = soma(c => c.colecao?.total), dexMax = Math.max(0, ...pk.map(c => c.dex?.pegas || 0)), lider = pk.find(c => (c.dex?.pegas || 0) === dexMax && dexMax);
 
-    $('titulo').textContent = on === todas.length && on ? 'Tudo rodando' : on ? `${on} de ${todas.length} contas rodando` : 'Nenhuma conta rodando';
+    $('titulo').textContent = on === pk.length && on ? 'Todos os treinadores em campo' : on ? `${on} de ${pk.length} treinadores em campo` : 'Nenhum treinador em campo';
     const pil = $('pilula');
-    pil.hidden = !todas.length;
-    pil.className = 'pilula' + (on === todas.length ? '' : on ? ' meio' : ' ruim');
-    pil.textContent = on === todas.length ? 'tudo certo' : `${todas.length - on} parada${todas.length - on === 1 ? '' : 's'}`;
-    $('subtitulo').textContent = `PokeIdle ${pkOn}/${pk.length} · ${tocando.length} ${tocando.length === 1 ? 'live tocando' : 'lives tocando'}${d.pausado ? ' (lives pausadas)' : ''}${d.ultra ? ' · 🍃 Ultra leve' : ''}`;
+    pil.hidden = !pk.length;
+    pil.className = 'pilula' + (on === pk.length ? '' : on ? ' meio' : ' ruim');
+    pil.textContent = on === pk.length ? 'tudo certo' : `${pk.length - on} parada${pk.length - on === 1 ? '' : 's'}`;
+    $('subtitulo').textContent = `${num(total)} pokémon nas ${pk.length} contas · ${num(shConta)} shinies · ${tocando.length} ${tocando.length === 1 ? 'live tocando' : 'lives tocando'}${d.pausado ? ' (pausadas)' : ''}${d.ultra ? ' · 🍃 Ultra leve' : ''}`;
+    // A vitrine: o pokémon em campo de cada conta
+    $('vitrine').innerHTML = SPR ? pk.filter(c => c.pk).map(c => `<span title="${esc(c.nome)}: ${esc(c.pk.nome)} Nv ${num(c.pk.nivel)}">${spr(c.pk.sp, 64, c.pk.shiny)}</span>`).join('') : '';
 
-    const m = d.monitor;
     $('numeros').innerHTML = [
-      { ir: 'pokeidle', c: '#8b5cf6', t: `<img src="${IC.pk}" alt="">PokeIdle`, v: `${pkOn}<small>/${pk.length}</small>`, s: `${curto(abates)} abates · ${shinies} shiny hoje` },
-      { c: '#9146ff', t: '<span style="color:var(--tw)">◆</span> Twitch', v: tw, s: `lives · <b>+${num(d.ganho.twitch)}</b> hoje` },
-      { c: '#53fc18', t: '<span style="color:var(--kick)">◆</span> Kick', v: kk, s: `lives · <b>+${num(d.ganho.kick)}</b> hoje` },
-      { c: '#3fa7f5', t: '🖥 PC', v: `${m.cpu.toFixed(0)}<small>% CPU</small>`, s: `RAM ${gb(m.ram)} de ${gb(m.ramPc)}`, bar: m.ram / m.ramPc }
-    ].map(n => `<div class="num"${n.ir ? ` data-ir="${n.ir}"` : ''} style="--c:${n.c}"><div class="t">${n.t}</div><div class="v">${n.v}</div><div class="d">${n.s}</div>${n.bar != null ? `<div class="mini"><i style="width:${Math.min(100, n.bar * 100).toFixed(0)}%;background:${n.bar > .85 ? '#e5484d' : n.bar > .7 ? '#e3b341' : '#3fa7f5'}"></i></div>` : ''}</div>`).join('');
+      { c: '#ef3b3b', t: '<i class="bola" style="--t:14px"></i> Treinadores', v: `${on}<small>/${pk.length}</small>`, s: on === pk.length ? 'todos conectados' : `${pk.length - on} fora` },
+      { c: '#ffd23f', c2: '#ffe68a', t: '✨ Shinies nas contas', v: num(shConta), s: `<b>+${shHoje}</b> hoje` },
+      { c: '#ffd23f', c2: '#ffe68a', t: '👀 Shinies vistos', v: curto(shVistos), s: `${curto(shPegos)} capturados · vida toda` },
+      { c: '#ff6b5e', t: '📕 Pokédex', v: num(dexMax), s: lider ? `espécies · melhor: ${esc(lider.nome)}` : 'espécies capturadas' },
+      { c: '#3d7dff', c2: '#b9d0ff', t: '🗡 Abates hoje', v: curto(abates), s: `${curto(soma(c => c.dex?.abates))} na vida toda` },
+      { c: '#9146ff', t: '✨ No servidor hoje', v: num(d.shServidor?.hoje), s: 'shinies que o Monitor viu' }
+    ].map(n => `<div class="num" style="--c:${n.c}${n.c2 ? `;--c2:${n.c2}` : ''}"><div class="t">${n.t}</div><div class="v">${n.v}</div><div class="d">${n.s}</div></div>`).join('');
 
-    const cxMonitor = `<section><h2>Monitor <small>ao vivo · a cada 5 s</small></h2><div class="caixa">${monitor(d)}</div></section>`;
-    const cxFarming = `<section><h2>Farming</h2><div class="caixa">${farming(d, tocando)}</div></section>`;
-    const tituloJogo = (j, nome, n, tot) => `<h2><img src="${IC[j]}" alt="">${nome} <small>${n} de ${tot} rodando</small></h2>`;
-    let html = '';
-    if (layout === 'jogo') {
-      html = `<div class="porjogo">
-          <section>${tituloJogo('pk', 'PokeIdle', pkOn, pk.length)}<div class="contas">${pk.map(cartao).join('')}</div></section>
-        </div><div class="rodapeGrade">${cxMonitor}${cxFarming}</div>`;
-    } else if (layout === 'lista') {
-      const cab = '<tr><th>Conta</th><th>Personagem</th><th>Nível</th><th>Onde</th><th>Ritmo</th><th>Saldo</th><th class="n">Memória</th><th>Estado</th></tr>';
-      html = `<section><table class="tabela"><thead>${cab}</thead><tbody>
-          <tr class="sep"><td colspan="8">PokeIdle · ${pkOn} de ${pk.length}</td></tr>${pk.map(linha).join('')}
-        </tbody></table></section><div class="rodapeGrade">${cxMonitor}${cxFarming}</div>`;
+    const cxShiny = `<section><h2>✨ Shinies do servidor <small>ao vivo</small></h2><div class="caixa">${shinyFeed(d)}</div></section>`;
+    const cxMonitor = `<section><h2>🖥 Monitor <small>a cada 5 s</small></h2><div class="caixa">${monitor(d)}</div></section>`;
+    const cxFarming = `<section><h2>📺 Farming</h2><div class="caixa">${farming(d, tocando)}</div></section>`;
+    let html;
+    if (layout === 'lista') {
+      html = `<section><table class="tabela"><thead><tr><th>Treinador</th><th>Nível</th><th>Em campo</th><th>Onde</th><th class="n">Shinies</th><th class="n">Vistos</th><th class="n">Pokédex</th><th class="n">Abates hoje</th><th>Saldo</th><th>Estado</th></tr></thead>
+        <tbody>${pk.map(linha).join('')}</tbody></table></section><div class="rodapeGrade">${cxShiny}${cxMonitor}</div><div class="rodapeGrade">${cxFarming}</div>`;
     } else {
-      html = `<div class="painel"><section><h2>Contas <small>${on} de ${todas.length} rodando</small></h2><div class="contas">${todas.map(cartao).join('')}</div></section>
-        <div class="lado">${cxMonitor}${cxFarming}</div></div>`;
+      html = `<div class="painel"><section><h2><i class="bola" style="--t:18px"></i>Treinadores <small>${on} de ${pk.length} em campo</small></h2><div class="contas">${pk.map(c => cartao(c, d)).join('')}</div></section>
+        <div class="lado">${cxShiny}${cxMonitor}${cxFarming}</div></div>`;
     }
     const sc = document.querySelector('main').scrollTop;
     $('corpo').innerHTML = html;
@@ -323,19 +386,17 @@
     document.querySelectorAll('#layouts button').forEach(b => b.classList.toggle('on', b.dataset.l === layout));
 
     // Lateral
-    $('pkConta').textContent = `${pkOn}/${pk.length}`;
+    $('pkConta').textContent = `${on}/${pk.length}`;
     $('lTw').textContent = `${tw} ${tw === 1 ? 'live' : 'lives'}`;
     $('lKk').textContent = `${kk} ${kk === 1 ? 'live' : 'lives'}`;
     $('rodape').innerHTML = d.ultra ? '🍃 <b style="color:#fff">Ultra leve</b> ligado: as contas fora da tela gastam o mínimo.' : 'Dica: o 🍃 Ultra leve faz as contas fora da tela gastarem menos.';
-    const p = m.parte;
-    $('status').innerHTML = `<span>CPU ${m.cpu.toFixed(1).replace('.', ',')}%</span><span>RAM ${gb(m.ram)}</span><span>PokeIdle ${memTxt(p.contas) || '0 MB'}</span><span>Lives ${memTxt((p.twitch || 0) + (p.kick || 0)) || '0 MB'}</span><span>Placa de vídeo ${memTxt(p.gpu) || '—'}</span><span class="sp">atualizado ${new Date(d.em).toLocaleTimeString('pt-BR')}</span>`;
+    const m = d.monitor, p = m.parte;
+    $('status').innerHTML = `<span>CPU ${m.cpu.toFixed(1).replace('.', ',')}%</span><span>RAM ${gb(m.ram)} de ${gb(m.ramPc)}</span><span>PokeIdle ${memTxt(p.contas) || '0 MB'}</span><span>Lives ${memTxt((p.twitch || 0) + (p.kick || 0)) || '0 MB'}</span><span>Placa de vídeo ${memTxt(p.gpu) || '—'}</span><span class="sp">atualizado ${new Date(d.em).toLocaleTimeString('pt-BR')}</span>`;
   }
 
-  const abrirConta = (j, i) => api.inicioConta(i);
-  $('corpo').addEventListener('click', e => { const c = e.target.closest('[data-j]'); if (c) abrirConta(c.dataset.j, Number(c.dataset.i)); });
-  $('numeros').addEventListener('click', e => { const n = e.target.closest('[data-ir]'); if (!n) return; api.inicioConta(0); });
+  $('corpo').addEventListener('click', e => { const c = e.target.closest('[data-i]'); if (c) api.inicioConta(Number(c.dataset.i)); });
   $('layouts').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (!b) return; layout = b.dataset.l; try { localStorage.setItem('inicio-layout', layout); } catch {} if (ultimo) desenhar(ultimo); });
-  document.querySelector('aside').addEventListener('click', async e => {
+  document.querySelector('aside').addEventListener('click', e => {
     const it = e.target.closest('[data-f]'); if (it) return api.inicioFerramenta(it.dataset.f);
     const ir = e.target.closest('[data-ir]'); if (ir) return api.inicioConta(0);
   });

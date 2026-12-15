@@ -1,6 +1,15 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.5.0', data: '15/12/2026', itens: [
+    ['🌐 Inglês e espanhol', 'O PokeMulti agora fala português, inglês e espanhol. Escolha no 🌐 da barra ou no menu do ícone da bandeja; as telas mudam na hora.'],
+    ['🏠 Início novo', 'Uma tela no tema Pokémon: cada treinador com o pokémon em campo, a equipe, os shinies da conta, os shinies vistos e capturados, a Pokédex, os abates, o Top Catch e o PvP. Do lado, os shinies que estão saindo no servidor, ao vivo.'],
+    ['🏟 PvP ranqueado nas Equipes', 'Em Equipes de torneio, a opção PvP ranqueado lê o seu ranking, as últimas lutas e quem mais vence você, e monta o melhor time contra times de verdade do ranqueado, do seu nível e do topo.'],
+    ['🔴 Beast Ball na Torre', 'No andar da Torre com um pokémon que não aparece em nenhuma hunt liberada para o seu nível (e que falta no Top Catch da semana), o app liga só a Beast Ball, e volta as bolas de antes quando você sai do andar.'],
+    ['🎯 Prey na Melhor hunt', 'A Melhor hunt conta as cartelas completas da Prey de hoje: Dano, Defensivo e Spawn na espécie da cartela mudam a conta das hunts onde ela aparece.'],
+    ['🔁 Volta sozinha para a hunt', 'Depois de um boss, da Torre ou de morrer, a conta que ficar 10 minutos parada na cidade vai sozinha para a Melhor hunt, se você marcar.'],
+    ['📦 Daily Reward da Kick', 'O ⚡ da barra de lives resgata sozinho a caixa do dia da Kick quando ela fica pronta, em cada conta logada na Kick. Não gasta pontos.']
+  ] },
   { versao: '1.4.4', data: '11/12/2026', itens: [
     ['⭐ Plano novo', 'Sem o Premium, o PokeMulti abre a Conta 1 com todas as ferramentas, sem nenhuma desligada. O Premium libera as 4 contas ao mesmo tempo, com as ferramentas em cada uma.'],
     ['🏠 Início', 'Uma tela com o resumo de tudo: cada conta (nível, onde está, saldos e abates de hoje), as lives e os pontos do dia, e quanto do PC o app está usando. Tem dois jeitos de ver, em cartões ou em lista, e as ferramentas ficam na lateral.'],

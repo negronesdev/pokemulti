@@ -3,6 +3,7 @@ const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, dial
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const idioma = require('./idioma.js'); // 🌐 português, inglês ou espanhol (edição de venda)
 const licenca = require('./licenca.js');
 const bandeja = require('./bandeja.js');
 const ajuda = require('./ajuda.js');
@@ -317,7 +318,7 @@ function pushState() {
     twitchPausado: !!cfg.twitch.pausado,
     votos: votos.map(v => !!v?.pode),
     caixa: caixaNivelBarra(),
-    loading: views.map(v => !v.webContents.isDestroyed() && v.webContents.isLoading()),
+    loading: views.map(v => !!v.webContents && !v.webContents.isDestroyed() && v.webContents.isLoading()),
     mem: null
   });
   pushTwitchState();
@@ -557,7 +558,10 @@ const WS_ESCUTA = `(() => {
           if (tcm) {
             if (m.t === 'topCatch') window.__pkmTcDados = { s: String(m.s ?? ''), e: Array.isArray(m.e) ? m.e.map(x => String(x[0])) : [], parcial: !!m.parcial, em: Date.now() };
             if (m.t === 'batalha' && Array.isArray(m.ev)) for (const e of m.ev) {
-              if (e?.k === 'topCatchNova' && e.chave != null) { const n = (window.__pkmTcNovas ||= []); n.push({ s: String(e.s ?? ''), chave: String(e.chave) }); if (n.length > 200) n.shift(); }
+              if (e?.k === 'topCatchNova' && e.chave != null) {
+                const n = (window.__pkmTcNovas ||= []); n.push({ s: String(e.s ?? ''), chave: String(e.chave) }); if (n.length > 200) n.shift();
+                const g = (window.__pkmTcPegas ||= {}); (g[String(e.s ?? '')] ||= {})[String(e.chave)] = 1; // a 🔴 Beast Ball na Torre lê sem esvaziar
+              }
               if (e?.trocaLivreEm) window.__pkmTrocaLivreEm = Number(e.trocaLivreEm) || 0;
             }
           }
@@ -783,6 +787,92 @@ const HUNT_ESCUTA = `(() => {
       regras: { intervalo: ha.CD_GOLPE_MS, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT }
     };
   };
+  // 🔴 Beast Ball na Torre (14/12/2026, pedido do dono: "quando aparecer um Pokémon que eu não tenho como acessar ainda
+  // pelo level, ativar a Beast Ball e desativar quando sair do andar"). As espécies do andar são as que o próprio jogo
+  // mostra no botão de tipos da Torre (shared/torre.mjs: infoDoAndar; andar comum = especies, andar de chefe = chefes da
+  // subida + acompanhantes). "Fora do alcance" = não aparece em nenhuma hunt do Mapa liberada para o nível do treinador; com
+  // soFalta, só se ainda não foi pega no Top Catch da semana. Achou: a automação de bolas fica SÓ com a
+  // Beast Ball (com outras marcadas não dá para saber qual o jogo lança) e, ao trocar de andar ou sair da Torre, volta
+  // exatamente às bolas que estavam marcadas. O que estava antes fica no localStorage (sobrevive a recarregar a página).
+  window.__pkmBeast = async (soFalta, desligar) => {
+    const eu = window.__pkmEu, base = window.__pkmHuntBase, BEAST = 5, K = 'pkmBeast';
+    const con = window.__pkmSock?.readyState === 1;
+    if (!eu || !eu.automation || !base?.hunts?.length) return { pronto: false };
+    let st = null;
+    try { st = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) {}
+    const guardar = v => { try { v ? localStorage.setItem(K, JSON.stringify(v)) : localStorage.removeItem(K); } catch (e) {} };
+    const [as, tr, pdx] = await Promise.all([import('/shared/auto-set.mjs'), import('/shared/torre.mjs'), import('/shared/pokedex.mjs')]);
+    const marcadas = (Array.isArray(eu.automation.ballIds) ? eu.automation.ballIds : []).map(Number);
+    const lancando = !!(eu.automation.autoBallAteCapturar || eu.automation.autoBallSemParar || eu.automation.autoBall);
+    const beasts = Number(eu.balls?.[BEAST]) || 0;
+    const res = { pronto: true, con, lancando, beasts, ligada: !!st, acao: '' };
+    // As bolas "normais" (14/12/2026: uma conta já estava só com a Beast Ball ao ligar o modo, e a volta deixava a Beast
+    // gastando no Arbok): nunca a Beast; sem nenhuma outra marcada, a melhor que a conta tem (Ultra, Super, Great, Poké)
+    const normais = l => {
+      const r = l.filter(x => x !== BEAST);
+      if (r.length) return r;
+      const m = [4, 3, 2, 1].find(x => (Number(eu.balls?.[x]) || 0) > 0);
+      return m ? [m] : [];
+    };
+    const voltar = motivo => {
+      if (!st) return;
+      const volta = normais(st.antes);
+      if (!con || !window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: volta }))) { res.erro = 'sem conexão para desligar a Beast Ball'; return; }
+      res.acao = 'desligou'; res.motivo = motivo; res.antes = volta; res.andarAntes = st.andar;
+      st = null; guardar(null); res.ligada = false;
+    };
+    const t = eu.torre && !eu.noCentro ? eu.torre : null;
+    if (desligar) { voltar('modo desligado'); return res; }
+    if (!t) { voltar('saiu da Torre'); return res; }
+    const andar = Number(t.andar) || 0, rot = Number(t.rotacao) || tr.rotacaoDoDia(Date.now() + (window.__pkmOffset || 0));
+    res.andar = andar;
+    if (st && (st.andar !== andar || st.rot !== rot)) voltar('saiu do andar ' + st.andar);
+    const info = tr.infoDoAndar(rot, andar);
+    if (!info) return res;
+    const ids = info.tipo === 'comum' ? [...info.especies] : [...(t.chefes || info.chefes || []), ...info.acompanhantes];
+    const chave = id => String(pdx.chavePokedex(id) ?? id);
+    const nivel = Number(eu.level) || 0, alcance = new Map();
+    for (const h of base.hunts) {
+      const hn = Number(h?.nivel ?? h?.level) || 0;
+      if (h && Array.isArray(h.especies) && h.slug !== 'centro_pokemon' && hn <= nivel) for (const e of h.especies) if (!alcance.has(chave(e.pokeId))) alcance.set(chave(e.pokeId), (h.nome || h.name || h.slug) + ' (Nv ' + hn + ')');
+    }
+    // O que conta é o 🏆 Top Catch da semana (14/12/2026, pedido do dono: "a Pokédex que é para verificar é a do catch
+    // semanal"): a lista da semana (topcatch.pedir, a mesma da Caça do Top Catch) mais as capturas novas do evento
+    const semana = String(eu.topCatch?.s ?? ''), d = window.__pkmTcDados;
+    const listaOk = !!semana && !!d && d.s === semana && !d.parcial;
+    if (soFalta && !listaOk && con && Date.now() - (window.__pkmBeastPediu || 0) > 30000) { window.__pkmBeastPediu = Date.now(); window.__pkmEnviar({ t: 'topcatch.pedir' }); }
+    const pegas = new Set([...(d && d.s === semana ? d.e : []), ...Object.keys((window.__pkmTcPegas || {})[semana] || {})]);
+    res.semana = pegas.size;
+    const vistos = new Set();
+    res.alvos = []; res.fora = []; res.nivel = nivel;
+    for (const id of ids) {
+      const ch = chave(id);
+      if (vistos.has(ch)) continue;
+      vistos.add(ch);
+      const tem = pegas.has(ch);
+      // Por que não é alvo (a janela da Torre e o log mostram): a hunt liberada onde ela aparece, ou já capturada
+      if (alcance.has(ch)) { res.fora.push({ id: Number(id), hunt: alcance.get(ch), tem }); continue; }
+      if (soFalta && tem) { res.fora.push({ id: Number(id), tem }); continue; }
+      res.alvos.push({ id: Number(id), tem });
+    }
+    if (st) { res.ligada = true; return res; }
+    if (soFalta && !listaOk) { res.esperaLista = true; return res; }
+    if (!res.alvos.length) {
+      // Andar sem alvo com a Beast marcada (pela pessoa ou de antes do modo): na Torre, com o modo ligado, ela sai
+      if (marcadas.includes(BEAST) && res.acao !== 'desligou') {
+        const volta = normais(marcadas);
+        if (con && window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: volta }))) { res.acao = 'desligou'; res.motivo = 'andar ' + andar + ' sem pokémon fora do alcance'; res.antes = volta; }
+      }
+      return res;
+    }
+    if (!beasts) { res.semBola = true; return res; }
+    if (!con) { res.erro = 'sem conexão'; return res; }
+    const novo = { andar, rot, antes: marcadas, em: Date.now() };
+    if (!window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: [BEAST] }))) { res.erro = 'sem conexão'; return res; }
+    guardar(novo); st = novo;
+    res.ligada = true; res.acao = 'ligou'; res.antes = marcadas;
+    return res;
+  };
   // 📚 Estudo dos torneios (03/12/2026): pede a chave e os replays de um torneio que já acabou, um por vez. A resposta do que
   // o app pediu não passa para o jogo (senão cada replay abriria na tela da pessoa).
   window.__pkmEstudo = { pend: null };
@@ -830,7 +920,7 @@ const HUNT_ESCUTA = `(() => {
         ivs: Object.fromEntries(K.map(k => [k, Number(p.ivs[k])])), z: p.tmElemental || '', zf: p.tmFisico === true, aoe: !!(p.tmAoe ?? p.tm_aoe), ref, temRef: rf.temRefino(ref) };
     });
     const passivas = Object.fromEntries(Object.values(ps.PASSIVAS).map(p => [p.id, { ...p }]));
-    return { torneios, passados, flags, matriz, lista, passivas, regras: { intervalo: ha.CD_GOLPE_MS, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT } };
+    return { nick: String(eu.nick || ''), torneios, passados, flags, matriz, lista, passivas, regras: { intervalo: ha.CD_GOLPE_MS, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT } };
   };
   window.__pkmHuntDados = async () => {
     const eu = window.__pkmEu, base = window.__pkmHuntBase;
@@ -840,13 +930,43 @@ const HUNT_ESCUTA = `(() => {
       import('/shared/tm-elemental.mjs'), import('/shared/tipo-efetividade.mjs')]);
     const agora = Date.now(), tb = base.tiposBoost || [];
     const bonus = ha.bonusLootPct(eu, agora, tb, Number(eu.evento?.farmPct) || 0);
+    // 🎯 A Prey de hoje (13/12/2026): as cartelas completas e liberadas, como o jogo aplica (shared/prey.mjs: efeitosDoPrey).
+    // Dano e Defensivo mexem na luta contra a espécie da cartela; Spawn põe +1 a +5 dela em cada onda, além da onda normal;
+    // Capture Boost não muda XP nem ouro. Só nas hunts do Mapa (as desta lista)
+    let prey = [], idAtual = id => id;
+    const preyInfo = { cartelas: [], erro: '' }; // o que foi lido, para a janela dizer por que a Prey não entrou
+    try {
+      const [pr, ho] = await Promise.all([import('/shared/prey.mjs'), import('/shared/hoenn-numero-antigo.mjs')]);
+      idAtual = id => ho.pokeIdAtual(Number(id)) ?? Number(id);
+      const hoje = pr.preyDoMomento(eu.automation, agora + (window.__pkmOffset || 0)), n = pr.cartelasLiberadas(eu.automation);
+      prey = pr.efeitosDoPrey(eu.automation, hoje.dia).map(e => ({ pk: Number(e.pk), bonus: e.bonus, est: e.est, valor: Number(e.valor) || 0 }));
+      for (let i = 0; i < n; i++) {
+        const c = hoje.cartelas[i];
+        preyInfo.cartelas.push({ estado: !c || !c.bonus ? 'rolar' : c.pk == null ? 'escolher' : 'ok', bonus: c?.bonus || null, valor: c?.bonus ? pr.valorDoPrey(c.bonus, c.est) : 0 });
+      }
+    } catch (e) { preyInfo.erro = String(e?.message || e); }
     const hunts = [];
     for (const h of base.hunts) {
       if (!h || !Array.isArray(h.especies) || !h.especies.length || h.slug === 'centro_pokemon') continue;
       let md;
       try { md = ha.mediaPorKill(h, new Map(), bonus); } catch { continue; }
-      hunts.push({ slug: h.slug, nome: h.nome || h.name || h.slug, area: h.area || '', regiao: h.regiao || '', nivel: Number(h.nivel ?? h.level) || 0,
-        especies: h.especies.map(e => [Number(e.pokeId), Number(e.pontos) || 1]), xp: md.xp, ouro: md.gold });
+      const item = { slug: h.slug, nome: h.nome || h.name || h.slug, area: h.area || '', regiao: h.regiao || '', nivel: Number(h.nivel ?? h.level) || 0,
+        especies: h.especies.map(e => [Number(e.pokeId), Number(e.pontos) || 1]), xp: md.xp, ouro: md.gold };
+      const py = [];
+      h.especies.forEach((e, i) => { for (const p of prey) if (idAtual(e.pokeId) === p.pk) { py.push({ i, bonus: p.bonus, valor: p.valor }); p.hunts = (p.hunts || 0) + 1; } });
+      if (py.length) {
+        item.prey = py;
+        // A onda: os pontos de spawn somados, no máximo MAX_MOBS (killsPorHora do jogo); o Spawn vem por cima
+        const P = h.especies.reduce((s, e) => s + (Number(e.pontos) || 1), 0) || 1, N = Math.min(ha.MAX_MOBS, P);
+        const extra = h.especies.map((e, i) => py.filter(p => p.i === i && p.bonus === 'spawn').reduce((s, p) => s + p.valor, 0));
+        if (extra.some(Boolean)) {
+          const pts = h.especies.map((e, i) => (Number(e.pontos) || 1) * N / P + extra[i]);
+          let m2 = null;
+          try { m2 = ha.mediaPorKill({ ...h, especies: h.especies.map((e, i) => ({ ...e, pontos: pts[i] })) }, new Map(), bonus); } catch {}
+          Object.assign(item, { onda: N, extras: extra.reduce((s, v) => s + v, 0), ptsPrey: pts, xpPrey: m2 ? m2.xp : md.xp, ouroPrey: m2 ? m2.gold : md.gold });
+        }
+      }
+      hunts.push(item);
     }
     const T = ha.TIPOS_ELEMENTAIS, matriz = {};
     for (const a of T) { matriz[a] = {}; for (const d of T) matriz[a][d] = te.efetividade(a, d, null, base.tabelaTipos || {}); }
@@ -859,7 +979,7 @@ const HUNT_ESCUTA = `(() => {
       multTr: ha.multXpTreinador(eu, agora, tb), multPk: ha.multXpPokemon(eu, agora, tb), bonusLoot: bonus,
       amp: base.amp, multHp: base.multHp, multDano: base.multDano,
       regras: { onda: ha.MS_ONDA, maxMobs: ha.MAX_MOBS, intervalo: ha.CD_GOLPE_MS, desloc: ha.MS_DESLOC_MS, espera: ha.CD_MOVIMENTO_MEDIO_MS ?? 2000, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT },
-      matriz, hunts, medido: r ? { slug: r.slug, pk: r.pk, saz: r.saz, esc: !!r.esc, inicio: r.inicio, ultimo: r.ultimo, abates: r.abates, golpes: r.golpes, xpPk: r.xpPk, ouro: r.ouro } : null,
+      matriz, hunts, prey, preyInfo, medido: r ? { slug: r.slug, pk: r.pk, saz: r.saz, esc: !!r.esc, inicio: r.inicio, ultimo: r.ultimo, abates: r.abates, golpes: r.golpes, xpPk: r.xpPk, ouro: r.ouro } : null,
       ativo: pk && { id: pk.id, nome: pk.nome || '', speciesId: pk.speciesId, level: pk.level, shiny: !!pk.shiny, potencia: pk.potencia,
         quality: pk.quality ?? pk.qualidade, ivs: pk.ivs || null, stats: pk.stats || null, maxHp: pk.maxHp ?? null, tipos: pk.tipos || null,
         tmAoe: !!(pk.tmAoe ?? pk.tm_aoe), zmove: pk.tmElemental ? tm.golpeTmElemental(pk.tmElemental, pk.tmFisico) : null }
@@ -3984,6 +4104,7 @@ function abrirHunts({ oculta = false } = {}) {
     huWin.webContents.send('huinicio', { nomes: cfg.names, ativa: active });
     huJogoEnviar();
     huRitmoEnviar();
+    huAutoEnviar();
     ritmoBaixar();
   });
   huWin.on('closed', () => { huWin = null; });
@@ -4112,7 +4233,7 @@ async function eqDados() {
     anuncios.push({ id: a.id, preco: a.preco, moeda: a.moeda, sp: a.especie, lv: a.nivel, shiny: a.shiny, pot: a.potencia || 1, q: a.qualidade, ivs: Object.fromEntries(IV_CHAVES.map((k, j) => [k, a.ivs[j]])), z: a.z, aoe: a.aoe, ref: null, temRef: false, nota: a.nota });
   }
   return { nomes: cfg.names.slice(0, TOTAL), especies, anuncios, reais: etTodos(), flags: boa.flags, matriz: boa.matriz, passivas: boa.passivas, regras: boa.regras,
-    contas: contas.map(c => ({ erro: c.erro || '', lista: c.lista || null, torneios: c.torneios || [] })),
+    contas: contas.map(c => ({ erro: c.erro || '', nick: c.nick || '', lista: c.lista || null, torneios: c.torneios || [] })),
     passados: [...etOficiais(), ...(contas.find(c => c.passados?.length)?.passados || [])].map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
 }
 function abrirEquipes() {
@@ -4126,6 +4247,61 @@ function abrirEquipes() {
   eqWin.on('closed', () => { eqWin = null; });
 }
 ipcMain.on('eq:abrir', () => abrirEquipes());
+// 🏟 PvP ranqueado (14/12/2026, pedido do dono: "uma ferramenta de PvP Arena, para a gente sempre buscar melhorar o PvP,
+// posições e tudo mais"). Os times DE VERDADE do ranqueado vêm do tracker público do jogo (pokeidle.io/tracker/api, o mesmo
+// JSON da página do tracker): o perfil da conta (rank, quem mais a vence, temporadas) e as últimas 20 lutas dela e dos 30
+// primeiros do ranking. Cada luta dá dois times: o do dono e o do adversário, com quem venceu. O HP de cada pokémon é o dano
+// que ele levou nas lutas em que caiu (o tracker não manda o HP na lista). Um pedido a cada 0,7 s; guardado por 3 horas.
+const PVP_TRACKER = 'https://pokeidle.io/tracker/api/', PVP_TOPO = 30, PVP_VALE_MS = 3 * 3600e3;
+const pvpPath = () => path.join(app.getPath('userData'), 'pvp-ranqueado.json');
+let pvpBuscando = null;
+async function pvpApi(rota, q) {
+  const u = new URL(rota, PVP_TRACKER);
+  for (const [k, v] of Object.entries(q || {})) if (v != null) u.searchParams.set(k, String(v));
+  const r = await fetch(u, { headers: { accept: 'application/json' } });
+  if (!r.ok) throw new Error(`o tracker respondeu ${r.status}`);
+  return r.json();
+}
+function pvpAviso(txt, feito, total) { if (eqWin && !eqWin.isDestroyed()) eqWin.webContents.send('eqpvp', { txt, feito, total }); }
+async function pvpDados(nick, forcar) {
+  nick = String(nick || '').trim();
+  if (!nick) return { erro: 'não sei o apelido desta conta no jogo (ela entrou?)' };
+  let cache = null;
+  try { cache = JSON.parse(fs.readFileSync(pvpPath(), 'utf8')); } catch {}
+  const topoOk = cache?.topo && Date.now() - cache.topo.em < PVP_VALE_MS && !forcar;
+  const meuOk = cache?.contas?.[nick] && Date.now() - cache.contas[nick].em < PVP_VALE_MS && !forcar;
+  if (topoOk && meuOk) return { ...cache.contas[nick], topo: cache.topo };
+  if (pvpBuscando) return pvpBuscando;
+  pvpBuscando = (async () => {
+    const c = cache && typeof cache === 'object' ? cache : {};
+    c.contas ||= {};
+    if (!meuOk) {
+      pvpAviso(`lendo o perfil de ${nick} no tracker`, 0, 1);
+      const j = await pvpApi('jogador', { nick });
+      if (!j?.jogador) throw new Error(`o tracker não achou ${nick}`);
+      c.contas[nick] = { em: Date.now(), jogador: j.jogador, rank: j.rank, counters: (j.counters || []).slice(0, 12), vitimas: (j.vitimas || []).slice(0, 12),
+        pokemons: (j.pokemons || []).slice(0, 20), temporadas: j.temporadas || [], partidas: j.partidas || [] };
+    }
+    if (!topoOk) {
+      pvpAviso('lendo o topo do ranking', 0, PVP_TOPO + 1);
+      const l = await pvpApi('ladder', { pagina: 0, limite: 50 });
+      const linhas = (l.linhas || []).slice(0, PVP_TOPO), jogadores = [];
+      for (let k = 0; k < linhas.length; k++) {
+        const x = linhas[k];
+        pvpAviso(`lendo as lutas de ${x.nick} (${k + 1}º do ranking)`, k + 1, linhas.length + 1);
+        try { const p = await pvpApi('partidas', { nick: x.nick }); jogadores.push({ nick: x.nick, posicao: x.posicao, pontos: x.pontos, winrate: x.winrate, partidas: p.partidas || [] }); } catch (e) { appLog(`pvp: ${x.nick} no tracker: ${e.message}`); }
+        await espera(700);
+      }
+      c.topo = { em: Date.now(), temporada: l.temporada, jogadores };
+    }
+    try { fs.writeFileSync(pvpPath(), JSON.stringify(c)); } catch {}
+    appLog(`pvp: tracker lido para ${nick} (${c.topo.jogadores.length} do topo)`);
+    pvpAviso('', 1, 1);
+    return { ...c.contas[nick], topo: c.topo };
+  })().catch(e => ({ erro: e.message })).finally(() => { pvpBuscando = null; });
+  return pvpBuscando;
+}
+ipcMain.handle('eq:pvp', (_e, nick, forcar) => pvpDados(nick, !!forcar));
 ipcMain.handle('eq:dados', () => eqDados());
 // 🛒 Só à venda (11/12/2026, pedido do dono): os anúncios de uma espécie AGORA no Mercado, pela Conta 1 (as 24 mais baratas
 // que passam nos filtros do próprio servidor: potência e shiny). A janela pede uma espécie de cada vez, com 1,2 s entre elas.
@@ -4297,6 +4473,58 @@ function abrirTorre() {
 ipcMain.on('tr:abrir', () => abrirTorre());
 ipcMain.handle('tr:dados', (_e, pedir) => trDados(!!pedir));
 ipcMain.on('tr:avisar', (_e, liga) => { (cfg.torre ??= {}).avisar = !!liga; saveCfg(); });
+// 🔴 Beast Ball na Torre (14/12/2026): por conta, em cfg.torre.beast[i]; soFalta em cfg.torre.beastSoFalta (padrão: só as que
+// faltam no Top Catch da semana). A cada 3 s olha as contas ligadas (window.__pkmBeast decide e manda o auto.set); desligar o modo com a
+// Beast Ball ligada devolve as bolas de antes na hora.
+const bbTxt = Array.from({ length: TOTAL }, () => ''), bbVisto = Array.from({ length: TOTAL }, () => '');
+let bbRodando = false;
+const bbLigada = i => !!cfg.torre?.beast?.[i];
+const bbSoFalta = () => cfg.torre?.beastSoFalta !== false;
+function bbEnviar() {
+  if (trWin && !trWin.isDestroyed()) trWin.webContents.send('trbeast', { ligada: Array.from({ length: TOTAL }, (_, i) => bbLigada(i)), soFalta: bbSoFalta(), txt: bbTxt.slice() });
+}
+async function bbConta(i, desligar) {
+  const wc = views[i]?.webContents, nome = cfg.names[i] || `Conta ${i + 1}`;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) { bbTxt[i] = 'esperando o jogo carregar'; return; }
+  const r = await Promise.race([wc.executeJavaScript(`window.__pkmBeast ? window.__pkmBeast(${bbSoFalta()}, ${!!desligar}) : null`), espera(8000).then(() => null)]).catch(e => ({ erro: e.message }));
+  if (!r?.pronto) { bbTxt[i] = r?.erro ? `erro: ${r.erro}` : 'esperando a conta entrar no jogo'; return; }
+  const nm = id => jogoLer()?.especies?.[id]?.n || `#${id}`;
+  const alvos = (r.alvos || []).map(a => nm(a.id) + (a.tem ? ' (já pegou na semana)' : '')).join(', ');
+  if (r.acao === 'ligou') {
+    appLog(`beast ball: ${nome} no andar ${r.andar} da Torre, liguei só a Beast Ball (${alvos}); antes: bolas ${r.antes.join(',') || 'nenhuma'}`);
+    if (Notification.isSupported()) new Notification({ title: `🔴 Beast Ball ligada na ${nome}`, body: `Andar ${r.andar}: ${alvos}.${r.lancando ? '' : ' O Lançar até Capturar e o Lançar sem Parar estão desligados.'}` }).show();
+  } else if (r.acao === 'desligou') appLog(`beast ball: ${nome} ${r.motivo}, voltei as bolas ${r.antes.join(',') || 'nenhuma'}`);
+  if (r.erro) bbTxt[i] = `erro: ${r.erro}`;
+  else if (desligar) bbTxt[i] = '';
+  else if (r.ligada) bbTxt[i] = `🔴 Beast Ball ligada no andar ${r.andar}: ${alvos || '…'}${r.lancando ? '' : ' · ⚠ o lançamento automático está desligado'}`;
+  else if (r.andar == null) bbTxt[i] = 'fora da Torre: esperando entrar';
+  else if (r.esperaLista) bbTxt[i] = `andar ${r.andar}: pedindo ao jogo a lista do Top Catch da semana`;
+  else if (r.semBola) bbTxt[i] = `andar ${r.andar}: ${alvos}, mas a conta não tem Beast Ball`;
+  else bbTxt[i] = `andar ${r.andar}: nenhum pokémon fora do seu alcance`;
+  // Por que cada um dos outros ficou de fora (14/12/2026: no andar 16 o Wiglett e o Wugtrio não ligaram e não dava para saber)
+  const fora = (r.fora || []).map(f => `${nm(f.id)} ${f.hunt ? `aparece em ${f.hunt}` : 'já pegou no Top Catch da semana'}`).join('; ');
+  if (fora && r.andar != null && !r.erro) bbTxt[i] += ` · fora: ${fora} · treinador Nv ${r.nivel}`;
+  const chaveAndar = `${r.andar}|${fora}`;
+  if (fora && r.andar != null && bbVisto[i] !== chaveAndar) { bbVisto[i] = chaveAndar; appLog(`beast ball: ${nome} andar ${r.andar}, não ligou para: ${fora} (treinador Nv ${r.nivel})`); }
+}
+async function bbTick() {
+  if (bbRodando || !cfg.torre?.beast?.some(Boolean)) return;
+  bbRodando = true;
+  try { for (let i = 0; i < TOTAL; i++) if (bbLigada(i)) await bbConta(i, false); } finally { bbRodando = false; bbEnviar(); }
+}
+setInterval(() => { bbTick().catch(e => appLog(`beast ball: ${e.message}`)); }, 3000);
+ipcMain.on('tr:beast', async (_e, i, liga) => {
+  i = Number(i);
+  if (!(Number.isInteger(i) && i >= 0 && i < TOTAL)) return;
+  const t = (cfg.torre ??= {});
+  t.beast = Array.from({ length: TOTAL }, (_, k) => k === i ? !!liga : !!t.beast?.[k]);
+  saveCfg();
+  appLog(`beast ball: ${cfg.names[i] || `Conta ${i + 1}`} ${liga ? 'ligou' : 'desligou'} o modo da Torre`);
+  if (!liga) { while (bbRodando) await espera(100); bbRodando = true; try { await bbConta(i, true); } finally { bbRodando = false; } }
+  bbEnviar();
+});
+ipcMain.on('tr:beastSoFalta', (_e, v) => { (cfg.torre ??= {}).beastSoFalta = !!v; saveCfg(); bbEnviar(); });
+ipcMain.on('tr:beastPedir', () => bbEnviar());
 // O aviso: uma vez por dia, entre 60 e 10 min antes da virada, com as contas que ainda não entraram. Fora dessa
 // faixa não pede nada ao jogo. A virada é às 18:00 de Brasília (21:00 UTC).
 async function trTalvezAvisar() {
@@ -4523,7 +4751,16 @@ const INICIO_JS = `(() => {
   return { con: window.__pkmSock?.readyState === 1, nick: String(e.nick || ''), nivel: n(e.level), pct, coins: n(e.gold), gemas: n(e.orbs), diamantes: n(e.diamonds),
     raros: ${JSON.stringify(INICIO_RAROS.map(x => x[0]))}.map(id => n(e.items?.[id])),
     onde: e.torre && !e.noCentro ? 'Torre, andar ' + n(e.torre.andar) : e.noCentro ? 'Centro Pokémon' : h ? String(h.nome || h.name || h.slug) + (h.nivel ? ' · nível ' + n(h.nivel) : '') : e.boss?.arena ? 'Boss' : e.huntSlug || 'Fora de hunt',
-    pk: p ? { nome: String(p.nome || ''), nivel: n(p.level), shiny: !!p.shiny } : null };
+    pk: p ? { nome: String(p.nome || ''), nivel: n(p.level), shiny: !!p.shiny, sp: n(p.speciesId) } : null,
+    // 14/12/2026: a Pokédex (por espécie: k = abates, c = capturas, sv = shinies vistos, sc = shinies capturados), a coleção,
+    // a equipe, a guild e o Top Catch da semana
+    dex: (() => { const o = { vistas: 0, pegas: 0, abates: 0, capturas: 0, shVistos: 0, shPegos: 0 }; for (const v of Object.values(e.pokedex || {})) { if (n(v?.k) > 0) o.vistas++; if (n(v?.c) > 0) o.pegas++; o.abates += n(v?.k); o.capturas += n(v?.c); o.shVistos += n(v?.sv); o.shPegos += n(v?.sc); } return o; })(),
+    colecao: (() => { const L = e.pokemons || [], sh = L.filter(x => x.shiny); return { total: L.length, shinies: sh.length, p5: L.filter(x => n(x.potencia) >= 5).length,
+      topo: [...L].sort((a, b) => n(b.level) - n(a.level)).slice(0, 3).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny })),
+      shRecentes: [...sh].sort((a, b) => n(b.id) - n(a.id)).slice(0, 8).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level) })) }; })(),
+    equipe: (() => { const m = new Map((e.pokemons || []).map(x => [x.id, x])); return (e.equipeIds || []).map(id => m.get(id)).filter(Boolean).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny })); })(),
+    guild: e.guild ? { nome: String(e.guild.nome || ''), tag: String(e.guild.tag || '') } : null,
+    topCatch: e.topCatch ? n(e.topCatch.n) : null };
 })()`;
 const inicioPontos = { dia: '', base: {} };       // os pontos de cada canal no começo do dia (para o "+ hoje")
 let inicioCpu = { em: 0, por: new Map() };        // o tempo de CPU de cada processo na leitura anterior
@@ -4533,7 +4770,7 @@ function criarInicio() {
   inicioView.setVisible(false);
   inicioView.webContents.loadFile(path.join(__dirname, 'inicio.html'));
   inicioView.webContents.on('before-input-event', (e, input) => handleKeys(e, input, false));
-  inicioView.webContents.on('did-finish-load', () => inicioEnviar().catch(() => {}));
+  inicioView.webContents.on('did-finish-load', () => { inicioSprites(); inicioEnviar().catch(() => {}); });
   win.contentView.addChildView(inicioView);
   if (cfg.inicio) inicioTimer = setInterval(() => inicioEnviar().catch(() => {}), 5000); // fechou o app com o Início aberto
 }
@@ -4561,6 +4798,13 @@ async function inicioDados() {
     c.shinies = nick ? sh.filter(s => s.em >= dia0.getTime() && String(s.nick).toLowerCase() === nick).map(s => String(s.nome || '')) : [];
     c.voto = !!votos[c.i]?.pode;
   }
+  // 🏟 O rank do PvP, do que a janela de Equipes já leu do tracker (sem pedido novo daqui)
+  let pvp = null;
+  try { pvp = JSON.parse(fs.readFileSync(pvpPath(), 'utf8')); } catch {}
+  for (const c of contas) { const r = pvp?.contas?.[c.nick]?.rank; c.pvp = r ? { rotulo: String(r.rotulo || ''), pontos: Number(r.pontos) || 0, posicao: Number(r.posicao) || 0 } : null; }
+  // ✨ Os shinies que o Monitor viu hoje no servidor (todos os jogadores)
+  const shHoje = sh.filter(s => s.em >= dia0.getTime());
+  const shServidor = { hoje: shHoje.length, raros: shHoje.filter(s => s.lend || s.mit).length, ultimos: shHoje.slice(-10).reverse().map(s => ({ sp: Number(s.sp) || 0, nome: String(s.nome || ''), nick: String(s.nick || ''), em: s.em, lend: !!(s.lend || s.mit) })) };
   // As lives: cada canal, se está tocando, os pontos e o ganho de hoje
   if (inicioPontos.dia !== hoje) { inicioPontos.dia = hoje; inicioPontos.base = {}; }
   const lives = [];
@@ -4589,16 +4833,31 @@ async function inicioDados() {
   inicioCpu = { em: agora, por: new Map(met.map(m => [m.pid, m.cpu?.cumulativeCPUUsage])) };
   const nucleos = os.cpus().length;
   return {
-    em: agora, contas, lives, ganho, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
+    em: agora, contas, lives, ganho, shServidor, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
     raros: INICIO_RAROS.map(x => x[1]),
     monitor: { cpu: Math.round(cpuTotal / nucleos * 10) / 10, nucleos, ram: Math.round(total), ramPc: Math.round(os.totalmem() / 1048576),
       parte: Object.fromEntries(Object.entries(parte).map(([k, v]) => [k, Math.round(v)])) },
     jogos: [{ id: 'pokeidle', nome: 'PokeIdle', on: contas.filter(c => c.con).length, total: TOTAL }]
   };
 }
+// 🖼 Os retratos dos pokémon (a folha jogo-sprites.png que o app monta do jogo), mandados uma vez ao abrir a tela
+function inicioSprites() {
+  if (!inicioView || inicioView.webContents.isDestroyed()) return;
+  const d = jogoLer();
+  let png = null;
+  try { if (d?.v === JOGO_VERSAO) png = `data:image/png;base64,${fs.readFileSync(jogoSprPath()).toString('base64')}`; } catch {}
+  if (!png) return;
+  const idx = {};
+  for (const [id, e] of Object.entries(d.especies)) if (e.i != null) idx[id] = e.i;
+  inicioView.webContents.send('iniciospr', { ...d.sprites, png, idx });
+}
+let inicioErro = '';
 async function inicioEnviar() {
   if (!inicioView || inicioView.webContents.isDestroyed() || !cfg.inicio) return;
-  const d = await inicioDados();
+  // Um erro na leitura não pode deixar o Início em "Carregando…" para sempre sem rastro (11/12/2026): vai uma vez ao registro
+  let d;
+  try { d = await inicioDados(); inicioErro = ''; }
+  catch (e) { const m = String(e?.stack || e).split('\n').slice(0, 2).join(' '); if (m !== inicioErro) appLog(`início: a leitura falhou (${m})`); inicioErro = m; return; }
   if (!inicioView.webContents.isDestroyed()) inicioView.webContents.send('inicio', d);
 }
 ipcMain.on('inicio:abrir', () => abrirInicio());
@@ -4891,6 +5150,60 @@ async function tcIrParaMelhor(i) {
     if (abri && !w.isDestroyed() && !w.isVisible()) w.destroy();
   }
 }
+// 🔁 Parada na cidade, vai sozinha (13/12/2026, pedido do usuário: "acabei de fazer boss e o personagem ta parado na
+// cidade"): com a caixa ligada na 🗺 Melhor hunt, a conta que fica HU_PARADA_MS no Centro Pokémon (ou fora de hunt) vai
+// para a "Melhor para XP do pokémon", pelo mesmo caminho do fim da Caça do Top Catch (tcIrParaMelhor). Não mexe em quem
+// está no boss, na Torre, no safari, na casa ou no místico, nem na conta da Caça do Top Catch, que troca de hunt sozinha.
+// Uma conta de cada vez (o cálculo é o da janela). Se não conseguir, espera outros HU_PARADA_MS antes de tentar de novo.
+const HU_PARADA_TESTE = process.env.PKM_HU_PARADA_TESTE === '1';
+const HU_PARADA_MS = HU_PARADA_TESTE ? 6000 : 10 * 60000;
+const huParada = Array.from({ length: TOTAL }, () => ({ desde: 0, txt: '' }));
+let huParadaFila = Promise.resolve(), huParadaRodando = false;
+const huAutoLigada = i => !!cfg.huAuto?.[i];
+function huAutoEnviar() {
+  if (huWin && !huWin.isDestroyed()) huWin.webContents.send('huauto', { ligada: Array.from({ length: TOTAL }, (_, i) => huAutoLigada(i)), txt: huParada.map(p => p.txt) });
+}
+async function huParadaTick() {
+  if (huParadaRodando || !cfg.huAuto?.some(Boolean)) return;
+  huParadaRodando = true;
+  try {
+    for (let i = 0; i < TOTAL; i++) {
+      const p = huParada[i], nome = cfg.names[i] || `Conta ${i + 1}`;
+      if (!huAutoLigada(i)) { p.desde = 0; p.txt = ''; continue; }
+      const c = tcCfg();
+      if (c.ligado && c.conta === i) { p.desde = 0; p.txt = 'a Caça do Top Catch está ligada nesta conta'; continue; }
+      const wc = views[i]?.webContents;
+      if (!wc || wc.isDestroyed() || wc.isLoading()) { p.desde = 0; p.txt = 'esperando o jogo carregar'; continue; }
+      const r = await Promise.race([wc.executeJavaScript('window.__pkmTc ? window.__pkmTc() : null'), espera(8000).then(() => null)]).catch(() => null);
+      if (!r?.pronto || !r.con) { p.desde = 0; p.txt = 'esperando a conta entrar no jogo'; continue; }
+      const parada = !r.ocupada && (r.noCentro || !r.huntSlug);
+      if (!parada) { p.desde = 0; p.txt = r.ocupada ? `em ${r.ocupada}: espero ela voltar` : 'caçando'; continue; }
+      if (!p.desde) p.desde = Date.now();
+      const falta = HU_PARADA_MS - (Date.now() - p.desde);
+      if (falta > 0) { p.txt = `parada na cidade: vai em ${Math.ceil(falta / 60000)} min`; continue; }
+      p.txt = 'indo para a melhor hunt…';
+      huAutoEnviar();
+      const res = await tcIrParaMelhor(i);
+      p.desde = res.ok ? 0 : Date.now(); // não conseguiu: espera de novo antes da próxima tentativa
+      p.txt = res.ok ? `foi para ${res.msg} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : `não foi: ${res.msg}`;
+      appLog(`parada na cidade: ${nome} ${res.ok ? 'foi para ' : 'não foi para a melhor hunt: '}${res.msg}`);
+      if (Notification.isSupported()) new Notification({ title: res.ok ? `🔁 ${nome} voltou a caçar` : `🔁 ${nome} continua na cidade`,
+        body: res.ok ? `Ficou 10 min parada na cidade e foi para ${res.msg}.` : `Não consegui mandar para a melhor hunt: ${res.msg}. Tento de novo em 10 min.` }).show();
+    }
+  } finally {
+    huParadaRodando = false;
+    huAutoEnviar();
+  }
+}
+ipcMain.on('hu:auto', (_e, i, ligada) => {
+  i = Number(i);
+  if (!(Number.isInteger(i) && i >= 0 && i < TOTAL)) return;
+  cfg.huAuto = Array.from({ length: TOTAL }, (_, k) => (k === i ? !!ligada : huAutoLigada(k)));
+  huParada[i] = { desde: 0, txt: ligada ? 'olhando…' : '' };
+  saveCfg();
+  huAutoEnviar();
+  if (ligada) huParadaFila = huParadaFila.then(huParadaTick).catch(() => {});
+});
 function tcEscolher(fila) {
   const livres = fila.filter(h => !tc.pulos[h.slug]);
   if (livres.length) return livres[0];
@@ -6054,6 +6367,64 @@ async function kkResgatarConferir() {
   } finally { kkResRodando = false; }
 }
 
+// ---- 📦 Daily Reward da Kick sozinho (15/12/2026, pedido do dono: "preciso que tenha esse resgate da Kick automático").
+// A caixa do dia (Daily Reward, com a sequência de dias) é um desafio diário da Kick: depois de assistir uns minutos ele
+// fica "claimable" e o site mostra "Resgatar". Não gasta ponto. O app faz o mesmo pedido que o botão do site, com o login
+// da Kick de cada conta que tem: lista os desafios do dia (GET web.kick.com/api/v1/gamification/challenges?recurrence=daily)
+// e resgata os que estão prontos (POST .../challenges/<id>/claim). A cada 15 min. Vem ligado; desliga no menu do ⚡.
+const KK_DIA_MS = VEND_TESTE ? 500 : 15 * 60000;
+const KK_WEB = 'https://web.kick.com/api';
+let kkDiaRodando = false;
+const kkDiaVisto = new Map(); // conta -> último resumo posto no registro
+const kkDiaRecusa = new Map(); // `${conta}:${id}` -> até quando não tentar de novo
+const kkDiaHoje = () => (cfg.twitch.kickDiaDia?.dia === repHoje() ? cfg.twitch.kickDiaDia.n : 0);
+const kkDiaHeaders = tok => ({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${tok}`, referer: 'https://kick.com/', 'x-app-platform': 'web' });
+async function kkDiariaConferir() {
+  if (cfg.twitch.kickDia === false || kkDiaRodando || cfg.twitch.pausado) return;
+  kkDiaRodando = true;
+  const avisos = [];
+  try {
+    for (let i = 0; i < cfg.names.length; i++) {
+      const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
+      if (!tok) continue;
+      const r = await ses.fetch(`${KK_WEB}/v1/gamification/challenges?recurrence=daily`, { headers: kkDiaHeaders(tok) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok) { avisos.push(`${cfg.names[i]}: a Kick não mostrou a caixa (${r.status})`); continue; }
+      const lista = Array.isArray(j?.data) ? j.data : Array.isArray(j?.data?.challenges) ? j.data.challenges : Array.isArray(j?.challenges) ? j.challenges : Array.isArray(j) ? j : [];
+      // No registro só quando muda: o que a Kick mostrou (para saber se a caixa já está pronta ou falta assistir)
+      const resumo = lista.map(c => `${c?.name ?? c?.title ?? c?.id}=${c?.status}${c?.condition ? ` ${c.condition.progress}/${c.condition.threshold}` : ''}`).join(', ') || `nada (${JSON.stringify(j).slice(0, 150)})`;
+      if (kkDiaVisto.get(i) !== resumo) { kkDiaVisto.set(i, resumo); twAutoLog(`Kick: ${cfg.names[i]} — desafios do dia: ${resumo}`); }
+      for (const c of lista.filter(c => c?.id && c.status === 'claimable')) {
+        const chave = `${i}:${c.id}`;
+        if ((kkDiaRecusa.get(chave) ?? 0) > Date.now()) continue;
+        const p = await ses.fetch(`${KK_WEB}/v1/gamification/challenges/${encodeURIComponent(c.id)}/claim`, { method: 'POST', headers: kkDiaHeaders(tok), body: '{}' });
+        const txt = (await p.text().catch(() => '')).slice(0, 300);
+        const nome = String(c.name ?? c.title ?? 'caixa do dia');
+        if (!p.ok) {
+          kkDiaRecusa.set(chave, Date.now() + 60 * 60000);
+          twAutoLog(`Kick: ${cfg.names[i]} — resgate do Daily Reward "${nome}" recusado (${p.status}: ${txt})`);
+          avisos.push(`${cfg.names[i]}: a Kick recusou (${p.status})`);
+          continue;
+        }
+        let premio = '';
+        try { const w = JSON.parse(txt)?.data?.winner ?? JSON.parse(txt)?.winner; premio = w ? ` — ganhou ${w.name ?? w.title ?? w.type ?? 'um prêmio'}` : ''; } catch {}
+        cfg.twitch.kickDiaDia = { dia: repHoje(), n: kkDiaHoje() + 1 };
+        saveCfg();
+        twAutoLog(`Kick: ${cfg.names[i]} resgatou o Daily Reward "${nome}"${premio}`);
+        appLog(`kick: ${cfg.names[i]} resgatou o daily reward ${c.id}${premio}`);
+      }
+    }
+  } catch (e) {
+    avisos.push(`erro (${e.message})`);
+    twAutoLog(`Kick: o Daily Reward automático deu erro (${e.message})`);
+  } finally {
+    twAuto.kickDia = avisos.join('; ');
+    kkDiaRodando = false;
+    pushTwitchState();
+  }
+}
+
+
 // A que ficou parada leva um empurrão; parada de novo na conferência seguinte, é recarregada
 const twParadas = new Map();
 function twDestravar(i, estados) {
@@ -6190,7 +6561,7 @@ async function twAutoConferir() {
   const trava = logKk ? kkConferirTravadas(abertasKk, pontosKk) : { recarregar: [], tirar: [], fora: new Set() };
   for (const s of trava.recarregar) {
     const v = twViews[i].get(`kick:${s}`);
-    if (v && !v.webContents.isDestroyed()) v.webContents.reload();
+    if (v?.webContents && !v.webContents.isDestroyed()) v.webContents.reload();
   }
   const kickAlvo = noArKk.filter(s => !trava.fora.has(s)).sort((a, b) => (pontosKk[b] ?? -1) - (pontosKk[a] ?? -1)).slice(0, KICK_MAX);
   // Só mexe nas lives da Kick abertas se o jogo mandou a lista dela (sem lista, não fecha nada)
@@ -6578,6 +6949,7 @@ async function pushTwitchState() {
     auto: conta === TW_AUTO_CONTA ? { ...twAuto, proxima: twAuto.proxima } : null,
     bau: { ligado: !!cfg.twitch.bau, hoje: twBauHoje() },
     kickRes: { ligado: !!cfg.twitch.kickRes, hoje: kkResHoje(), aviso: twAuto.kickRes || '' },
+    kickDia: { ligado: cfg.twitch.kickDia !== false, hoje: kkDiaHoje(), aviso: twAuto.kickDia || '' },
     pausado: !!cfg.twitch.pausado,
     total: cfg.twitch.canais.reduce((s, l) => s + l.length, 0)
   });
@@ -6796,17 +7168,19 @@ function proximaConta(passo) { select((active + passo + TOTAL) % TOTAL); }
 
 function handleKeys(e, input, tab = true) {
   if (input.type !== 'keyDown') return;
-  if (input.control && /^[1-4]$/.test(input.key)) { selecionar(Number(input.key) - 1); e.preventDefault(); }
-  else if (input.key === 'Tab' && !input.alt && !input.meta && (input.control || tab)) {
+  // 🍎 No Mac, o Cmd faz o papel do Ctrl (11/12/2026, versão para Mac)
+  const ctrl = input.control || (process.platform === 'darwin' && input.meta);
+  if (ctrl && /^[1-4]$/.test(input.key)) { selecionar(Number(input.key) - 1); e.preventDefault(); }
+  else if (input.key === 'Tab' && !input.alt && !(input.meta && process.platform !== 'darwin') && (ctrl || tab)) {
     e.preventDefault();
     if (!input.isAutoRepeat) proximaConta(input.shift ? -1 : 1);
   }
-  else if (input.control && input.key.toLowerCase() === 'g') { toggleGrid(); e.preventDefault(); }
-  else if (input.control && (input.key === '=' || input.key === '+')) { changeGridZoom(0.05); e.preventDefault(); }
-  else if (input.control && input.key === '-') { changeGridZoom(-0.05); e.preventDefault(); }
-  else if (input.control && input.key === '0') { changeGridZoom(0); e.preventDefault(); }
-  else if (input.control && input.key.toLowerCase() === 't') { toggleTwitch(); e.preventDefault(); }
-  else if (input.key === 'F5') { contaAVista().webContents.reload(); e.preventDefault(); }
+  else if (ctrl && input.key.toLowerCase() === 'g') { toggleGrid(); e.preventDefault(); }
+  else if (ctrl && (input.key === '=' || input.key === '+')) { changeGridZoom(0.05); e.preventDefault(); }
+  else if (ctrl && input.key === '-') { changeGridZoom(-0.05); e.preventDefault(); }
+  else if (ctrl && input.key === '0') { changeGridZoom(0); e.preventDefault(); }
+  else if (ctrl && input.key.toLowerCase() === 't') { toggleTwitch(); e.preventDefault(); }
+  else if (input.key === 'F5' || (process.platform === 'darwin' && input.meta && input.key.toLowerCase() === 'r')) { contaAVista().webContents.reload(); e.preventDefault(); }
   else if (input.key === 'F12') { contaAVista().webContents.toggleDevTools(); e.preventDefault(); }
 }
 
@@ -6821,7 +7195,14 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: { backgroundThrottling: false }
   });
-  Menu.setApplicationMenu(null);
+  // 🍎 No Mac, sem o menu do app não há Cmd+C, Cmd+V nem Cmd+Q: lá fica o menu padrão (o PokeMulti, Editar e Janela)
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([
+    { label: app.getName(), submenu: [{ role: 'about', label: `Sobre o ${app.getName()}` }, { type: 'separator' }, { role: 'hide', label: `Ocultar o ${app.getName()}` },
+      { role: 'hideOthers', label: 'Ocultar os outros' }, { role: 'unhide', label: 'Mostrar tudo' }, { type: 'separator' }, { role: 'quit', label: `Sair do ${app.getName()}` }] },
+    { label: 'Editar', submenu: [{ role: 'undo', label: 'Desfazer' }, { role: 'redo', label: 'Refazer' }, { type: 'separator' }, { role: 'cut', label: 'Recortar' },
+      { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Colar' }, { role: 'selectAll', label: 'Selecionar tudo' }] },
+    { label: 'Janela', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'zoom', label: 'Zoom' }, { type: 'separator' }, { role: 'front', label: 'Trazer tudo para a frente' }] }
+  ]) : null);
 
   bar = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
@@ -6983,6 +7364,8 @@ function createWindow() {
   setTimeout(() => jogoMontar(), 300000);
   // O ritmo medido nas hunts (🗺): as corridas das 4 contas a cada 5 min, mesmo com a janela fechada
   setInterval(ritmoColetar, 5 * 60000);
+  // 🔁 Parada na cidade, vai sozinha: olha as contas ligadas a cada 30 s
+  setInterval(() => { huParadaFila = huParadaFila.then(huParadaTick).catch(e => appLog(`parada na cidade: ${e.message}`)); }, HU_PARADA_TESTE ? 1000 : 30000);
 
   // Sniper: guarda as compras e o registro mesmo com a janela dele fechada; e confere o repasse da conta que olha a
   // cada 5 s, para o caso de o aviso pelo console falhar
@@ -7014,6 +7397,8 @@ function createWindow() {
   }, 2 * 60 * 1000);
   setInterval(() => twBauConferir().catch(() => {}), TW_BAU_MS);
   setInterval(() => kkResgatarConferir().catch(() => {}), KK_RES_MS);
+  setTimeout(() => kkDiariaConferir().catch(() => {}), 3 * 60000);
+  setInterval(() => kkDiariaConferir().catch(() => {}), KK_DIA_MS);
 }
 
 // ---------- 🛟 Vigia de conexão: a conta que perde a conexão com o jogo é recarregada sozinha ----------
@@ -7193,6 +7578,12 @@ function flushAll() {
 ipcMain.on('select', (_e, i) => select(i));
 ipcMain.on('proxima', (_e, passo) => proximaConta(passo < 0 ? -1 : 1));
 ipcMain.on('reload', (_e, i) => (i == null ? contaAVista() : views[i])?.webContents.reload());
+// ⋯ O menu dos botões que não couberam na barra (toolbar.html): o clique volta para a barra, que aperta o botão
+ipcMain.on('bar:mais', (e, lista) => {
+  if (!Array.isArray(lista) || !lista.length) return;
+  Menu.buildFromTemplate(lista.slice(0, 40).map(x => ({ label: String(x?.rot || x?.id || '').slice(0, 90), type: x?.on ? 'checkbox' : 'normal', checked: !!x?.on,
+    click: () => { if (!e.sender.isDestroyed()) e.sender.send('bar:clicar', String(x?.id || '')); } }))).popup({ window: win });
+});
 ipcMain.on('reloadAll', () => views.forEach(v => v.webContents.reload()));
 ipcMain.on('rename', (_e, { i, name }) => {
   if (typeof name === 'string' && name.trim()) { cfg.names[i] = name.trim().slice(0, 24); saveCfg(); pushState(); }
@@ -7468,7 +7859,14 @@ ipcMain.on('tw:kickRes', () => {
       mudou();
     } })),
     { type: 'separator' },
-    { label: `Resgatados hoje: ${kkResHoje()}`, enabled: false }
+    { label: `Resgatados hoje: ${kkResHoje()}`, enabled: false },
+    { type: 'separator' },
+    { label: '📦 Resgatar sozinho o Daily Reward (caixa do dia)', type: 'checkbox', checked: cfg.twitch.kickDia !== false, click: () => {
+      cfg.twitch.kickDia = cfg.twitch.kickDia === false;
+      twAutoLog(`Daily Reward automático da Kick ${cfg.twitch.kickDia ? 'ligado' : 'desligado'}`);
+      saveCfg(); pushTwitchState(); kkDiariaConferir().catch(() => {});
+    } },
+    { label: `Caixas do dia resgatadas hoje: ${kkDiaHoje()}${twAuto.kickDia ? ' · ' + twAuto.kickDia : ''}`, enabled: false }
   ]).popup({ window: win });
 });
 ipcMain.on('tw:lista', () => { cfg.twitch.lista = !cfg.twitch.lista; saveCfg(); layout(); pushTwitchState(); });

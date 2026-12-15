@@ -60,6 +60,7 @@
     qualidadeMin: 0, ivMin: {}, nivelPkMin: 1, nivelPkTeto: null, bstMax: null, repetirEspecie: true };
   const K = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
   let vendaMoeda = '', vendaTeto = 0, vendaCache = null; // 🛒 Só à venda: moeda ('' = as duas), teto por pokémon (0 = sem) e os anúncios buscados
+  let PV = null, pvpTxt = ''; // 🏟 PvP ranqueado: o que veio do tracker para a conta escolhida (main.js: pvpDados)
   let modo = 'meus', D = null, conta = 0, regras = { ...PADRAO }, escolhido = '', rodada = 0, orcamento = 300, moeda = 'orb', ultimo = null;
 
   // ---- As regras: as mesmas recusas de shared/torneio-comunidade.mjs (porQueNaoPodeLutarComunidade)
@@ -253,7 +254,45 @@
   }
   // Os times DE VERDADE dos torneios baixados que cabem nestas regras. O replay traz a espécie, o HP e a casa; a qualidade sai do
   // HP (como se fosse P4 com IV 22), e é a força certa para comparar.
+  // 🏟 Os times DE VERDADE do PvP ranqueado (tracker do jogo): os adversários da conta e os 30 primeiros do ranking com os
+  // adversários deles. O nível do tracker já é o do PvP (comprimido acima do 150); o HP é o menor dano levado numa luta em
+  // que o pokémon caiu (a cura recebida só aumenta o número) e dele sai a qualidade, como nos torneios. Sem queda vista, a
+  // qualidade fica em 1,6. Forte = dono com 3.000 pontos ou mais (o topo); os outros são do nível da conta.
+  function reaisPvp() {
+    if (!PV?.topo) return [];
+    const meu = PV.jogador?.nick || '', todas = [], hpVisto = new Map(), times = new Map();
+    const listas = [{ nick: meu, pontos: PV.rank?.pontos, partidas: PV.partidas || [] }, ...PV.topo.jogadores];
+    for (const j of listas) for (const m of j.partidas || []) {
+      todas.push({ dono: j.nick, pontos: j.pontos, pks: m.eu?.pks, venceu: !!m.venci });
+      todas.push({ dono: m.oponente?.nick, pontos: m.oponente?.pontos, pks: m.ele?.pks, venceu: !m.venci });
+    }
+    for (const x of todas) for (const a of x.pks || []) if (a.caiu && a.recebido > 0) { const k = x.dono + '|' + a.id, h = hpVisto.get(k); hpVisto.set(k, h ? Math.min(h, a.recebido) : a.recebido); }
+    for (const x of todas) {
+      if (!x.dono || x.dono === meu || (x.pks || []).length !== 5) continue;
+      const k = x.dono + '|' + x.pks.map(a => a.id).sort().join(',');
+      const t = times.get(k) || { dono: x.dono, pontos: 0, pks: x.pks, v: 0, d: 0 };
+      times.set(k, t);
+      if (x.venceu) t.v++; else t.d++;
+      t.pontos = Math.max(t.pontos, Number(x.pontos) || 0);
+    }
+    const out = [];
+    for (const t of times.values()) {
+      const L = t.pks.map(a => {
+        const e = D.especies[a.id], f = D.flags[a.id];
+        if (!e || !f) return null;
+        const nv = Math.max(1, Number(a.nivel) || 150), lv = nv <= 150 ? nv : Math.round(150 * (nv / 150) ** (1 / 0.45)), hp = hpVisto.get(t.dono + '|' + a.id);
+        let q = 1.6;
+        if (hp) q = Math.min(2.2, Math.max(0.8, Math.pow(Math.max(0.2, hp / 18 / ((e.b[0] + 44) * nv / 100) / POT[4] / (a.shiny ? 3 : 1) / (f[1] ? 4 : 1)), 1 / EXPO.hp)));
+        const l = lutador({ sp: a.id, lv, pot: 4, q, ivs: Object.fromEntries(K.map(k => [k, 22])), shiny: !!a.shiny, z: '', aoe: false, temRef: false, nota: 10 }, { ...PADRAO });
+        if (hp) l.hp = hp;
+        return l;
+      });
+      if (L.every(Boolean)) out.push({ eq: ordenar(L), v: t.v, d: t.d, nick: t.dono, forte: t.pontos >= 3000, pontos: t.pontos, torneio: 'PvP ranqueado' });
+    }
+    return out;
+  }
   function reais(r) {
+    if (escolhido === 'pvp') return reaisPvp();
     const out = [];
     for (const t of D.reais || []) {
       if ((t.regras.nivelPkTeto ?? null) !== (r.nivelPkTeto ?? null)) continue;
@@ -274,7 +313,9 @@
   }
   // Os de busca e os da medida final são times diferentes. Forte = ganhou 4 ou mais lutas
   function campo(r, nivel) {
-    const R = reais(r), F = R.filter(x => x.v >= 4), N = R.filter(x => x.v < 4);
+    const R = reais(r), forte = x => (escolhido === 'pvp' ? x.forte : x.v >= 4), F = R.filter(forte), N = R.filter(x => !forte(x));
+    // No 🏟 PvP ranqueado os do topo repetem o mesmo time em todas as lutas: bastam 8 de cada (e a busca usa todos)
+    if (escolhido === 'pvp' && F.length >= 8 && N.length >= 8) return { real: true, total: R.length, busca: [...F, ...N].filter((_, i) => i % 2 === 0).map(x => x.eq), fortes: F.map(x => x.eq), comuns: N.map(x => x.eq) };
     if (F.length < 12 || N.length < 24) return { real: false, busca: [...adversarios(r, nivel, true, 7, 8), ...adversarios(r, nivel, false, 91, 8)], fortes: adversarios(r, nivel, true, 4001, 12), comuns: adversarios(r, nivel, false, 5003, 12) };
     const parte = (L, k, n) => L.filter((_, i) => i % 2 === k).slice(0, n).map(x => x.eq);
     return { real: true, total: R.length, busca: [...parte(F, 0, 10), ...parte(N, 0, 10)], fortes: parte(F, 1, 20), comuns: parte(N, 1, 24) };
@@ -367,6 +408,17 @@
       }
       const u = { modo, eq: ordenar(eq), real: cp.real, totalReal: cp.total, fortes: cp.fortes, comuns: cp.comuns, podem: podem.length, r, meus, compras: null, precos: null, venda };
       u.melhor = medir(u.eq, u);
+      // 🏟 O time que a conta usou na última luta ranqueada, com os pokémon dela: quanto o sugerido melhora
+      if (escolhido === 'pvp' && PV?.partidas?.[0]?.eu?.pks?.length) {
+        const usados = new Set(), atual = PV.partidas[0].eu.pks.map(a => {
+          const p = c.lista.filter(x => x.sp === a.id && !usados.has(x.id)).sort((x, y) => (y.shiny === !!a.shiny) - (x.shiny === !!a.shiny) || y.lv - x.lv)[0];
+          if (!p) return null;
+          usados.add(p.id);
+          return lutador(p, r);
+        });
+        if (atual.every(Boolean)) { u.atual = ordenar(atual); u.atualNota = medir(u.atual, u); }
+        else u.atualFalta = PV.partidas[0].eu.pks.filter((a, i) => !atual[i]).map(a => a.nome);
+      }
       ultimo = u;
       mostrar();
       if (modo === 'meus') await compras(eu);
@@ -443,11 +495,12 @@
     const custoTxt = [custo.orb ? `<span class="gema">${num(custo.orb)} gemas</span>` : '', custo.gold ? `<span class="gema">${num(custo.gold)} coins</span>` : ''].filter(Boolean).join(' + ');
     const subVenda = u.modo === 'venda' ? `${num(u.venda.lista.length)} anúncios vistos (as ${u.venda.buscadas} espécies mais fortes permitidas, buscadas agora, e o que o Radar viu em 3 h); ${u.podem} cabem nas regras e no preço. Comprar a equipe toda: ${custoTxt}.` : '';
     $('saida').innerHTML = `<h2>${u.modo === 'venda' ? '🛒 Melhor equipe só com pokémon à venda' : u.modo === 'meus' ? `Melhor equipe com os pokémon da ${esc(D.nomes[conta])}` : 'A melhor equipe possível nestas regras'}</h2>
-      <p>Vence <b class="${u.melhor.c >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.c * 100)}%</b> contra ${u.real ? 'times reais comuns' : 'equipes comuns'} e <b class="${u.melhor.f >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.f * 100)}%</b> contra ${u.real ? 'times reais fortes' : 'equipes fortes'}, nas lutas simuladas. <span class="mut">${u.modo === 'venda' ? subVenda : u.modo === 'meus' ? `${u.podem} pokémon seus cabem nas regras.` : `Escolhida entre ${u.podem} espécies, todas com um exemplar bom: P${u.eq[0].p.pot}, qualidade ${num(u.eq[0].p.q, 2)} e IV ${u.eq[0].p.ivs.hp} em cada stat.`}</span></p>
+      <p>Vence <b class="${u.melhor.c >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.c * 100)}%</b> contra ${escolhido === 'pvp' ? 'os times do seu nível' : u.real ? 'times reais comuns' : 'equipes comuns'} e <b class="${u.melhor.f >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.f * 100)}%</b> contra ${escolhido === 'pvp' ? 'os times do topo' : u.real ? 'times reais fortes' : 'equipes fortes'}, nas lutas simuladas. <span class="mut">${u.modo === 'venda' ? subVenda : u.modo === 'meus' ? `${u.podem} pokémon seus cabem nas regras.` : `Escolhida entre ${u.podem} espécies, todas com um exemplar bom: P${u.eq[0].p.pot}, qualidade ${num(u.eq[0].p.q, 2)} e IV ${u.eq[0].p.ivs.hp} em cada stat.`}</span></p>
+      ${u.atualNota ? `<p>O seu time de agora (${u.atual.map(nomePk).join(', ')}) vence <b class="${u.atualNota.c >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.atualNota.c * 100)}%</b> contra os do seu nível e <b class="${u.atualNota.f >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.atualNota.f * 100)}%</b> contra o topo, nas mesmas lutas simuladas.</p>` : u.atualFalta ? `<p class="mut">Não achei na conta: ${esc(u.atualFalta.join(', '))} (do time da última luta ranqueada).</p>` : ''}
       <div class="res"><div>${linhas}${u.eq.length < 5 ? `<p class="ruim">Faltam ${5 - u.eq.length} pokémon que caibam nas regras.</p>` : ''}</div><div><div class="tab">${tab.join('')}</div><p class="mut">Em cima é a frente. Monte igual no jogo em Editar tabuleiro.</p></div></div>
       ${u.modo === 'venda' ? `${filtroVenda()}${u.venda.erro ? `<p class="ruim">A busca parou antes do fim: ${esc(u.venda.erro)}</p>` : ''}<p class="mut">Os anúncios podem ter sido vendidos desde a busca (${new Date(u.venda.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}). Os retidos só podem ser comprados quando a retenção acaba.</p>` : u.modo === 'ideal' ? '' : `<h2>O que comprar para melhorar</h2><div class="regras" style="margin-bottom:8px">Até <input type="number" id="orc" value="${orcamento}" min="1"> <select id="moe"><option value="orb"${moeda === 'orb' ? ' selected' : ''}>gemas</option><option value="gold"${moeda === 'gold' ? ' selected' : ''}>coins</option></select> <button id="recomp">Procurar</button> <span class="mut">nos anúncios que o Radar viu nas últimas 3 horas</span></div>${comp}`}
       ${motivos(D.contas[conta].lista, u.r)}
-      <div class="nota"><b>É uma estimativa.</b> ${u.real ? `Os adversários são times de verdade: ${num(u.totalReal)} que jogaram torneios com regras parecidas. Forte é quem ganhou 4 lutas ou mais.` : 'Ainda não há times reais suficientes para estas regras, então os adversários são inventados com as espécies mais fortes permitidas. Confie menos neste número.'} A luta simulada acertou 82% dos vencedores em 340 lutas reais da Copa D2K. Use o número para comparar equipes e teste a escolhida no Treinamento.</div>${aprendido(u.r)}`;
+      <div class="nota"><b>É uma estimativa.</b> ${u.real && escolhido === 'pvp' ? `Os adversários são ${num(u.totalReal)} times de verdade do PvP ranqueado, tirados do tracker do jogo: comuns são os do seu nível, fortes são os dos jogadores com 3.000 pontos ou mais. O tracker não diz o Z-Move nem os IVs deles, então os adversários entram sem Z-Move e com IV 22.` : u.real ? `Os adversários são times de verdade: ${num(u.totalReal)} que jogaram torneios com regras parecidas. Forte é quem ganhou 4 lutas ou mais.` : 'Ainda não há times reais suficientes para estas regras, então os adversários são inventados com as espécies mais fortes permitidas. Confie menos neste número.'} A luta simulada acertou 82% dos vencedores em 340 lutas reais da Copa D2K. Use o número para comparar equipes e teste a escolhida no Treinamento.</div>${aprendido(u.r)}`;
     if (u.modo === 'venda') ligarFiltroVenda();
     if (u.modo === 'meus') $('recomp').onclick = async () => { orcamento = Math.max(1, Number($('orc').value) || 1); moeda = $('moe').value; u.compras = null; mostrar(); await compras(rodada); };
     for (const b of document.querySelectorAll('[data-ab]')) b.onclick = () => api.pkAbrirAnuncio(Number(b.dataset.ab));
@@ -485,14 +538,48 @@
     else if (d.n) mudou({ [d.n]: d.n === 'nivelPkTeto' && v === '' ? null : Math.max(d.n === 'notaMin' ? 0 : 1, Math.min(d.n.startsWith('pot') ? 5 : 9999, Number(v) || 0)) });
   };
   $('tipos').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) mudou({ tipos: regras.tipos.includes(t) ? regras.tipos.filter(x => x !== t) : [...regras.tipos, t] }); };
+  // 🏟 O resumo do PvP ranqueado da conta, do tracker
+  function painelPvp() {
+    if (pvpTxt) return `<p class="mut">${esc(pvpTxt)}</p>`;
+    if (!PV) return '';
+    if (PV.erro) return `<p class="ruim">Não consegui ler o tracker: ${esc(PV.erro)} <button id="pvpDeNovo">Tentar de novo</button></p>`;
+    const rk = PV.rank || {}, L = PV.partidas || [], v = L.filter(x => x.venci).length, pc = x => Math.round(x * 100) + '%';
+    const por = {};
+    for (const m of L) for (const a of m.eu?.pks || []) { const o = (por[a.nome] ||= { n: 0, d: 0, caiu: 0 }); o.n++; o.d += a.dano; o.caiu += a.caiu ? 1 : 0; }
+    const temporadas = (PV.temporadas || []).slice(0, 6).map(t => `${new Date(t.temporada + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}: ${esc(String(t.tierId || '').replace('graomestre', 'grão-mestre').replace(/^./, x => x.toUpperCase()))} ${num(t.pontos)}`).join(' · ');
+    return `<div class="regras" style="margin:8px 0"><b>🏟 ${esc(PV.jogador?.nick)}</b> · ${esc(String(rk.rotulo || '').replace(/^./, x => x.toUpperCase()))} · <b>${num(rk.pontos || 0)}</b> pontos (pico ${num(rk.pico || 0)}) · ${num(rk.posicao || 0)}º · ${num(rk.vitorias || 0)} V × ${num(rk.derrotas || 0)} D (${pc(rk.winrate || 0)})
+      <br>Últimas ${L.length} lutas: <b>${v} V × ${L.length - v} D</b>, saldo ${L.reduce((s, x) => s + (x.delta || 0), 0)} pontos.
+      ${Object.keys(por).length ? `<table style="margin-top:6px"><thead><tr><th>No seu time</th><th class="r">Dano por luta</th><th class="r">Caiu</th></tr></thead><tbody>${Object.entries(por).sort((a, b) => b[1].d - a[1].d).map(([n, o]) => `<tr><td>${esc(n)}</td><td class="r">${num(o.d / o.n)}</td><td class="r ${o.caiu / o.n > 0.8 ? 'ruim' : ''}">${pc(o.caiu / o.n)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${(PV.counters || []).length ? `<p>Quem mais vence você: ${PV.counters.slice(0, 6).map(c => `<b>${esc(c.nome)}</b> <span class="mut">(você ganha ${pc(c.winrate)})</span>`).join(', ')}.</p>` : ''}
+      ${temporadas ? `<p class="mut">Temporadas: ${temporadas}</p>` : ''}
+      <p class="mut">Do tracker do jogo, lido às ${new Date(PV.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}; ${num(reaisPvp().length)} times reais do ranqueado para as lutas simuladas. <button id="pvpDeNovo" style="height:22px">Ler de novo</button></p></div>`;
+  }
+  async function carregarPvp(forcar) {
+    const nick = D?.contas[conta]?.nick;
+    PV = null; pvpTxt = 'Lendo o tracker do jogo…';
+    limpar();
+    const eu = rodada;
+    const d = await api.eqPvp(nick, !!forcar).catch(e => ({ erro: e.message }));
+    if (eu !== rodada || escolhido !== 'pvp') return;
+    PV = d; pvpTxt = '';
+    limpar();
+  }
+  api.onEqPvp(s => { if (escolhido === 'pvp' && !PV && s.txt) { pvpTxt = `Lendo o tracker do jogo: ${s.txt}${s.total > 1 ? ` (${s.feito} de ${s.total})` : ''}…`; limpar(); } });
   function limpar() {
     ultimo = null;
+    if (escolhido === 'pvp') {
+      const c = D?.contas[conta];
+      $('saida').innerHTML = painelPvp() + (c?.lista ? `<p><b>Com os meus</b> monta o melhor time com os pokémon da ${esc(D.nomes[conta])} contra os times de verdade do ranqueado; <b>A melhor possível</b> diz qual seria o time ideal; <b>🛒 Só à venda</b> monta com o que está à venda agora.</p>` : `<p class="mut">${esc(c?.erro || 'A conta ainda não entrou no jogo.')}</p>`);
+      if ($('pvpDeNovo')) $('pvpDeNovo').onclick = () => carregarPvp(true);
+      return;
+    }
     const c = D?.contas[conta];
     $('saida').innerHTML = !c?.lista ? `<p class="mut">${esc(c?.erro || 'A conta ainda não entrou no jogo.')}</p>`
       : `<p>${c.lista.filter(p => !recusa(p, regras)).length} de ${c.lista.length} pokémon da ${esc(D.nomes[conta])} cabem nas regras. <b>Com os meus</b> monta com eles; <b>A melhor possível</b> escolhe entre todas as espécies permitidas e diz o que falta; <b>🛒 Só à venda</b> monta só com o que está à venda agora no Mercado.</p>`;
   }
   function escolher(id) {
     rodada++; travar(false);
+    if (id === 'pvp') { escolhido = 'pvp'; regras = { ...PADRAO }; desenharRegras(); carregarPvp(false); return; }
     const t = D.contas[conta]?.torneios?.find(x => x.id === id);
     escolhido = t ? id : '';
     regras = t ? { ...PADRAO, ...t.regras } : { ...PADRAO };
@@ -501,8 +588,8 @@
   function desenharTopo() {
     $('contas').innerHTML = D.nomes.map((n, i) => `<button data-i="${i}" class="${i === conta ? 'on' : ''}">${esc(n)}</button>`).join(' ');
     const ts = D.contas[conta]?.torneios || [];
-    $('torneio').innerHTML = `<option value="">Regras à mão</option>` + ts.map(t => `<option value="${esc(t.id)}">${t.inscrito ? '✔ ' : ''}${esc(t.nome)} · ${new Date(t.lutasEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</option>`).join('');
-    if (!ts.some(t => t.id === escolhido)) escolhido = '';
+    $('torneio').innerHTML = `<option value="pvp">🏟 PvP ranqueado</option><option value="">Regras à mão</option>` + ts.map(t => `<option value="${esc(t.id)}">${t.inscrito ? '✔ ' : ''}${esc(t.nome)} · ${new Date(t.lutasEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</option>`).join('');
+    if (escolhido !== 'pvp' && !ts.some(t => t.id === escolhido)) escolhido = '';
     $('torneio').value = escolhido;
   }
   function desenharEstudo() {
@@ -517,7 +604,7 @@
     desenharEstudo();
   });
   $('et-lista').onclick = e => { const id = e.target.dataset.et; if (id && !ET) api.etBaixar(id); };
-  $('contas').onclick = e => { const i = e.target.dataset.i; if (i == null) return; rodada++; conta = Number(i); desenharTopo(); escolher(escolhido || D.contas[conta]?.torneios?.[0]?.id || ''); $('torneio').value = escolhido; };
+  $('contas').onclick = e => { const i = e.target.dataset.i; if (i == null) return; rodada++; conta = Number(i); PV = null; desenharTopo(); escolher(escolhido || D.contas[conta]?.torneios?.[0]?.id || ''); $('torneio').value = escolhido; };
   $('torneio').onchange = e => escolher(e.target.value);
   const ir = m => { modo = m; recomendar().catch(e => { $('saida').innerHTML = `<p class="ruim">Deu erro: ${esc(e.message)}</p>`; travar(false); }); };
   $('montar').onclick = () => ir('meus');
@@ -532,7 +619,7 @@
       if (!D.matriz) { $('saida').innerHTML = `<p class="mut">${esc(D.erro || D.contas[0]?.erro || 'Nenhuma conta no jogo.')}</p>`; return; }
       desenharTopo();
       desenharEstudo();
-      escolher(escolhido || (primeira ? D.contas[conta]?.torneios?.[0]?.id : '') || '');
+      escolher(escolhido || (primeira ? D.contas[conta]?.torneios?.[0]?.id || 'pvp' : '') || ''); // sem torneio marcado, abre no 🏟 PvP ranqueado
       $('torneio').value = escolhido;
       travar(false);
     } catch (e) { $('saida').innerHTML = `<p class="ruim">Não consegui ler: ${esc(e.message)}</p>`; } finally { $('atualizar').disabled = false; }

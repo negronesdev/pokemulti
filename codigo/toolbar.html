@@ -59,6 +59,8 @@
   button.lic-aviso { border-color:#e3b341; color:#e3b341; }
   /* Plano grátis: as Contas 2 a 4 ficam com cadeado (o app mostra o que o Premium libera no lugar do jogo) */
   body.gratis .tab.trava { opacity:.55; }
+  /* ⋯ Em tela estreita (11/12/2026): o que não cabe nem no compacto sai da barra e vai para o menu do ⋯ */
+  #bar > button.sobra { display:none !important; }
 </style>
 </head>
 <body>
@@ -97,6 +99,8 @@
   <button id="ultra" title="Ultra leve: o mínimo de processador e memória. Tudo da Economia extra, mais:&#10;• o 'movimento reduzido' do próprio jogo (sem chuva, brilhos e animações contínuas);&#10;• a página escondida que inchar de memória é recarregada.&#10;O vídeo das lives da Twitch e da Kick fica como está: é ele que dá os pontos.">🍃<span class="lbl opc"> Ultra leve</span></button>
   <button id="rel" title="Recarregar conta atual (F5)">⟳</button>
   <button id="relAll" title="Recarregar as 4 contas">⟳<span class="lbl"> Todas</span></button>
+  <button id="mais" title="Mais ferramentas: as que não couberam na barra nesta tela" style="display:none">⋯</button>
+  <button id="idioma" title="Idioma do app: português, inglês ou espanhol">🌐</button>
   <button id="ajuda" title="Ajuda: o tutorial de todas as ferramentas, as novidades de cada versão e Verificar atualizações">❓</button>
   <button id="nova" class="lic-aviso" style="display:none">⬆ Nova versão</button>
   <button id="lic" style="display:none"></button>
@@ -161,11 +165,26 @@
   }
 
   // Mede com os nomes à vista: se a barra passar da largura, esconde os nomes dos botões de modo
+  // Primeiro o compacto (sem os rótulos); se ainda não couber (telas de 1280 a 1500 px, como notebooks e Macs de 13"), os
+  // botões do fim da barra saem um a um para o menu do ⋯. A Ajuda, a versão nova e o plano ficam sempre à vista.
+  const FIXOS = new Set(['mais', 'idioma', 'ajuda', 'nova', 'lic']);
   function ajustar() {
-    const bar = document.getElementById('bar');
+    const bar = document.getElementById('bar'), mais = document.getElementById('mais');
     document.body.classList.remove('compacto');
-    if (bar.scrollWidth > bar.clientWidth) document.body.classList.add('compacto');
+    for (const b of bar.querySelectorAll('button.sobra')) b.classList.remove('sobra');
+    mais.style.display = 'none';
+    if (bar.scrollWidth <= bar.clientWidth) return;
+    document.body.classList.add('compacto');
+    if (bar.scrollWidth <= bar.clientWidth) return;
+    mais.style.display = '';
+    const podem = [...bar.querySelectorAll(':scope > button')].filter(b => !FIXOS.has(b.id) && b.offsetParent);
+    for (let k = podem.length - 1; k >= 0 && bar.scrollWidth > bar.clientWidth; k--) podem[k].classList.add('sobra');
   }
+  window.addEventListener('resize', ajustar);
+  // O menu do ⋯ é o do sistema (a barra é baixa demais para um menu dela); o clique volta aqui e aperta o botão escondido
+  document.getElementById('mais').onclick = () => api.barMais([...document.getElementById('bar').querySelectorAll('button.sobra')]
+    .map(b => ({ id: b.id, rot: `${b.textContent.trim()}  ${String(b.dataset.dica || b.title || '').split(/[:.(\n]/)[0].trim()}`.trim(), on: b.classList.contains('on') })));
+  api.onBarClicar(id => document.getElementById(id)?.click());
 
   // Renomear (pelo menu do botão direito): o campo entra no lugar do número; Enter grava, Esc desiste
   let renomeando = false;
@@ -250,6 +269,7 @@
     ajustar();
   });
   document.getElementById('ajuda').onclick = () => api.ajudaAbrir('ferramentas');
+  document.getElementById('idioma').onclick = () => window.pmIdioma?.menu();
 </script>
 </body>
 </html>

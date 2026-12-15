@@ -48,6 +48,16 @@ async function baixar(url, destino, aoAvancar) {
 async function iniciar({ versao, janela, barra, repo, log = () => {}, publicaB64 }) {
   if (rodando || !/^\d+\.\d+\.\d+$/.test(String(versao))) return;
   const paginaDaVersao = `https://github.com/${repo}/releases/tag/v${versao}`;
+  // 🍎 No Mac (11/12/2026), por enquanto, a versão nova é baixada pela página dela: o app ainda não troca a si mesmo lá
+  if (process.platform === 'darwin') {
+    const m = await dialog.showMessageBox(janela, {
+      type: 'question', title: 'PokeMulti', buttons: ['Baixar a versão nova', 'Depois'], defaultId: 0, cancelId: 1,
+      message: `Saiu a versão ${versao} do PokeMulti.`,
+      detail: 'A página da versão abre no navegador. Baixe o arquivo do Mac, feche o PokeMulti e troque o app antigo pelo novo na pasta Aplicativos. Seus logins e ajustes continuam guardados.'
+    });
+    if (m.response === 0) shell.openExternal(paginaDaVersao);
+    return;
+  }
   const r = await dialog.showMessageBox(janela, {
     type: 'question', title: 'PokeMulti', buttons: ['Atualizar agora', 'Ver o que mudou', 'Depois'], defaultId: 0, cancelId: 2,
     message: `Atualizar para a versão ${versao}?`,
