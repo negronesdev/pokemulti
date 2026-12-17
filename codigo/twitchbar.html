@@ -163,7 +163,7 @@
       el.title = (kick ? 'Kick · ' : 'Twitch · ') + (c.video ? 'vídeo + chat' : 'só o chat — atenção: os pontos só caem assistindo o vídeo') +
         (c.pontos != null ? ` · ${c.pontos.toLocaleString('pt-BR')} pontos do canal` : '');
       el.innerHTML = `<span class="pl ${kick ? 'kick' : 'twitch'}">${kick ? 'K' : 'T'}</span><span class="ic"></span><span class="n"></span><span class="pts"></span>
-        <span class="acao ouv">🔊</span><span class="acao md"></span><span class="acao rl" title="Recarregar">⟳</span><span class="acao x" title="Fechar esta live">✕</span>`;
+        <span class="acao ouv">🔊</span><span class="acao md"></span><span class="acao rl" title="Recarregar">⟳</span><span class="acao bl" title="Bloquear esta live: a ferramenta fecha e não abre mais, nem gasta pontos nela (desbloqueia no menu do ⚡)">🚫</span><span class="acao x" title="Fechar esta live">✕</span>`;
       const ouvindo = o && o.conta === st.conta && o.id === c.id;
       const ouv = el.querySelector('.ouv');
       ouv.classList.toggle('ligado', !!ouvindo);
@@ -177,6 +177,7 @@
       el.onclick = e => {
         const cl = e.target.classList;
         if (cl.contains('x')) return api.twRemove(c.id);
+        if (cl.contains('bl')) return api.twBloquear(c.id);
         if (cl.contains('ouv')) return api.twOuvir(c.id);
         if (cl.contains('md')) return api.twVideo(c.id);
         if (cl.contains('rl')) return api.twReload(c.id);

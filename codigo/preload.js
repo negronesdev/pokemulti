@@ -153,6 +153,7 @@ contextBridge.exposeInMainWorld('api', {
   twAdd: s => ipcRenderer.send('tw:add', s),
   twSelect: login => ipcRenderer.send('tw:select', login),
   twRemove: login => ipcRenderer.send('tw:remove', login),
+  twBloquear: id => ipcRenderer.send('tw:bloquear', id),
   twVideo: login => ipcRenderer.send('tw:video', login),
   twReload: login => ipcRenderer.send('tw:reload', login),
   twOuvir: id => ipcRenderer.send('tw:ouvir', id),

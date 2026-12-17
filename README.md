@@ -20,9 +20,9 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.5.0 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.5.1 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`ac7173e36d564d922ba1078384d7f4a6d08a4550b8fd4dcec9cb8aa154d78d68`
+`1483a709cce06107cc1200660dfc40c6ad1ceb938e1528eadb88aec4cc1ba6f0`
 
 ## Mac (versão de teste)
 

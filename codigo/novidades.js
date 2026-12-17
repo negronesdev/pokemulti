@@ -1,6 +1,13 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.5.1', data: '17/12/2026', itens: [
+    ['👀 Vistos e capturas de hoje no Início', 'Cada treinador mostra os shinies que apareceram para ele hoje e quantos pegou, e as melhores capturas do dia com a nota de cada uma.'],
+    ['🔴 Beast Ball volta para a Ultra Ball', 'Na Torre, quando você captura os pokémon que faltavam do andar, o app volta para as bolas normais na hora, sem esperar você sair do andar.'],
+    ['🚫 Bloquear live', 'O 🚫 de cada live da barra fecha a live e a ferramenta não abre mais nem gasta pontos nela. Para desbloquear, use o menu do ⚡.'],
+    ['📈 Pontos de hoje certos', 'Os pontos da Twitch e da Kick no Início não zeram mais quando você gasta pontos ou reabre o app.'],
+    ['🛡 Mais seguro', 'O PokeMulti agora roda numa versão mais nova do Electron, com as correções de segurança do navegador.']
+  ] },
   { versao: '1.5.0', data: '15/12/2026', itens: [
     ['🌐 Inglês e espanhol', 'O PokeMulti agora fala português, inglês e espanhol. Escolha no 🌐 da barra ou no menu do ícone da bandeja; as telas mudam na hora.'],
     ['🏠 Início novo', 'Uma tela no tema Pokémon: cada treinador com o pokémon em campo, a equipe, os shinies da conta, os shinies vistos e capturados, a Pokédex, os abates, o Top Catch e o PvP. Do lado, os shinies que estão saindo no servidor, ao vivo.'],

@@ -127,6 +127,13 @@
   .time { display:flex; align-items:center; gap:4px; padding:8px 14px 0; }
   .time .slot { width:46px; height:46px; border-radius:50%; display:grid; place-items:center; background:radial-gradient(circle, #232842, #171a2c); border:1px solid var(--linha2); position:relative; }
   .time .slot.vazio { opacity:.35; }
+  .melhores { display:flex; align-items:center; gap:4px; padding:8px 14px 0; min-width:0; }
+  .melhores .rot { color:var(--mut); font-size:10px; text-transform:uppercase; letter-spacing:.5px; font-weight:700; margin-right:4px; line-height:1.15; width:64px; flex:none; }
+  .melhores .rot b { display:block; color:var(--txt, #fff); font-size:14px; letter-spacing:0; }
+  .melhores .pkh { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; background:radial-gradient(circle, #232842, #171a2c); border:1px solid var(--linha2); position:relative; flex:none; }
+  .melhores .pkh.shy { border-color:#6a5618; background:radial-gradient(circle, #3a3014, #1d1a10); }
+  .melhores .pkh i.nt { position:absolute; bottom:-5px; left:50%; transform:translateX(-50%); font-style:normal; font-size:9.5px; font-weight:800; padding:0 4px; border-radius:5px; background:#0d0e18; border:1px solid var(--linha2); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .melhores .vazio { color:var(--mut); font-size:11.5px; }
   .time .rot { color:var(--mut); font-size:10.5px; text-transform:uppercase; letter-spacing:.6px; font-weight:700; margin-right:6px; writing-mode:vertical-rl; transform:rotate(180deg); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; padding:9px 14px 0; }
   .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:8px; background:var(--card3); border:1px solid var(--linha2); font-size:11.5px; white-space:nowrap; }
@@ -288,10 +295,11 @@
       </div>
       ${x || col ? `<div class="stats">
         <div class="st ou" title="Shinies que a conta tem agora"><div class="r">✨ Shinies</div><div class="v">${num(col?.shinies)}<small> de ${num(col?.total)}</small></div></div>
-        <div class="st ou" title="Shinies que apareceram para a conta e os que ela capturou, a vida toda"><div class="r">Vistos · pegos</div><div class="v">${num(x?.shVistos)}<small> · ${num(x?.shPegos)}</small></div></div>
+        <div class="st ou" title="${esc(vistosTit(c))}"><div class="r">👀 Vistos hoje</div><div class="v">${c.shHoje ? num(c.shHoje.vistos) : '—'}<small> · ${c.shHoje ? num(c.shHoje.pegos) : '—'} pegos</small></div></div>
         <div class="st vm" title="Espécies capturadas e espécies vistas na Pokédex"><div class="r">Pokédex</div><div class="v">${num(x?.pegas)}<small> / ${num(x?.vistas)}</small></div></div>
         <div class="st az" title="Abates e capturas da vida toda"><div class="r">Abates</div><div class="v">${curto(x?.abates)}<small> · ${curto(x?.capturas)} 🎯</small></div></div>
       </div>` : ''}
+      ${melhores(c)}
       ${eq.length ? `<div class="time"><span class="rot">Equipe</span>${slots}</div>` : ''}
       <div class="chips">
         ${c.abates != null ? `<span class="chip">🗡 <b>${curto(c.abates)}</b> abates hoje</span>` : ''}
@@ -304,6 +312,20 @@
       ${c.con ? `<div class="pe"><span><i class="moeda"></i>${curto(c.coins)}</span><span>💎 ${num(c.gemas)}</span><span>🔷 ${num(c.diamantes)}</span><span class="mem" title="Memória desta conta">${memTxt(c.mem)}</span></div>` : ''}
     </div>`;
   }
+  // 👀 O título do "Vistos hoje": de quando conta e os números da vida toda
+  function vistosTit(c) {
+    const h = c.shHoje, x = c.dex;
+    const ini = h?.desde ? `desde as ${new Date(h.desde).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'hoje';
+    return (h ? `Shinies que apareceram para a conta ${ini} e os que ela capturou` : 'Ainda contando o começo do dia (a primeira leitura sai em até 10 min)')
+      + (x ? `. Na vida toda: ${num(x.shVistos)} vistos, ${num(x.shPegos)} capturados` : '');
+  }
+  // 🎯 As melhores capturas de hoje: shiny primeiro, depois a nota
+  function melhores(c) {
+    const k = c.capturas;
+    if (!k) return '';
+    const pks = k.melhores.map(p => `<span class="pkh${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''}`)}">${spr(p.sp, 36, p.shiny)}${p.nota != null ? `<i class="nt">${p.nota.toFixed(1)}</i>` : ''}</span>`).join('');
+    return `<div class="melhores"><span class="rot" title="Pokémon que a conta capturou hoje">Capturas hoje<b>${num(k.n)}</b></span>${pks || '<span class="vazio">nenhuma ainda hoje</span>'}</div>`;
+  }
   function linha(c) {
     const [dot, estado] = estadoDe(c);
     return `<tr data-i="${c.i}">
@@ -312,7 +334,8 @@
       <td class="cort">${c.pk ? `<div class="jg">${spr(c.pk.sp, 24, c.pk.shiny)}${esc(c.pk.nome)}</div>` : '<span class="mut">—</span>'}</td>
       <td class="cort">${esc(c.onde) || '<span class="mut">—</span>'}</td>
       <td class="n">${num(c.colecao?.shinies)}</td>
-      <td class="n">${num(c.dex?.shVistos)}</td>
+      <td class="n" title="${esc(vistosTit(c))}">${c.shHoje ? num(c.shHoje.vistos) : '—'}</td>
+      <td class="n">${c.capturas ? num(c.capturas.n) : '—'}</td>
       <td class="n">${num(c.dex?.pegas)}</td>
       <td class="n">${c.abates != null ? curto(c.abates) : '—'}</td>
       <td>${c.con ? `${curto(c.coins)} · ${num(c.gemas)} 💎` : ''}</td>
@@ -348,7 +371,7 @@
     const on = pk.filter(c => c.con).length, tocando = d.lives.filter(l => l.tocando);
     const tw = tocando.filter(l => l.plat === 'twitch').length, kk = tocando.filter(l => l.plat === 'kick').length;
     const soma = f => pk.reduce((s, c) => s + (Number(f(c)) || 0), 0);
-    const abates = soma(c => c.abates), shHoje = soma(c => c.shinies?.length), shConta = soma(c => c.colecao?.shinies), shVistos = soma(c => c.dex?.shVistos), shPegos = soma(c => c.dex?.shPegos);
+    const abates = soma(c => c.abates), shHoje = soma(c => c.shinies?.length), shConta = soma(c => c.colecao?.shinies), shVistos = soma(c => c.dex?.shVistos), shPegos = soma(c => c.dex?.shPegos), vHoje = soma(c => c.shHoje?.vistos), temHoje = pk.some(c => c.shHoje);
     const total = soma(c => c.colecao?.total), dexMax = Math.max(0, ...pk.map(c => c.dex?.pegas || 0)), lider = pk.find(c => (c.dex?.pegas || 0) === dexMax && dexMax);
 
     $('titulo').textContent = on === pk.length && on ? 'Todos os treinadores em campo' : on ? `${on} de ${pk.length} treinadores em campo` : 'Nenhum treinador em campo';
@@ -363,7 +386,7 @@
     $('numeros').innerHTML = [
       { c: '#ef3b3b', t: '<i class="bola" style="--t:14px"></i> Treinadores', v: `${on}<small>/${pk.length}</small>`, s: on === pk.length ? 'todos conectados' : `${pk.length - on} fora` },
       { c: '#ffd23f', c2: '#ffe68a', t: '✨ Shinies nas contas', v: num(shConta), s: `<b>+${shHoje}</b> hoje` },
-      { c: '#ffd23f', c2: '#ffe68a', t: '👀 Shinies vistos', v: curto(shVistos), s: `${curto(shPegos)} capturados · vida toda` },
+      { c: '#ffd23f', c2: '#ffe68a', t: '👀 Shinies vistos hoje', v: temHoje ? num(vHoje) : '—', s: `${curto(shVistos)} na vida toda · ${curto(shPegos)} pegos` },
       { c: '#ff6b5e', t: '📕 Pokédex', v: num(dexMax), s: lider ? `espécies · melhor: ${esc(lider.nome)}` : 'espécies capturadas' },
       { c: '#3d7dff', c2: '#b9d0ff', t: '🗡 Abates hoje', v: curto(abates), s: `${curto(soma(c => c.dex?.abates))} na vida toda` },
       { c: '#9146ff', t: '✨ No servidor hoje', v: num(d.shServidor?.hoje), s: 'shinies que o Monitor viu' }
@@ -374,7 +397,7 @@
     const cxFarming = `<section><h2>📺 Farming</h2><div class="caixa">${farming(d, tocando)}</div></section>`;
     let html;
     if (layout === 'lista') {
-      html = `<section><table class="tabela"><thead><tr><th>Treinador</th><th>Nível</th><th>Em campo</th><th>Onde</th><th class="n">Shinies</th><th class="n">Vistos</th><th class="n">Pokédex</th><th class="n">Abates hoje</th><th>Saldo</th><th>Estado</th></tr></thead>
+      html = `<section><table class="tabela"><thead><tr><th>Treinador</th><th>Nível</th><th>Em campo</th><th>Onde</th><th class="n">Shinies</th><th class="n">Vistos hoje</th><th class="n">Capturas hoje</th><th class="n">Pokédex</th><th class="n">Abates hoje</th><th>Saldo</th><th>Estado</th></tr></thead>
         <tbody>${pk.map(linha).join('')}</tbody></table></section><div class="rodapeGrade">${cxShiny}${cxMonitor}</div><div class="rodapeGrade">${cxFarming}</div>`;
     } else {
       html = `<div class="painel"><section><h2><i class="bola" style="--t:18px"></i>Treinadores <small>${on} de ${pk.length} em campo</small></h2><div class="contas">${pk.map(c => cartao(c, d)).join('')}</div></section>

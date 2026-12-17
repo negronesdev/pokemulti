@@ -744,10 +744,10 @@ const HUNT_ESCUTA = `(() => {
   window.__pkmAbates = () => {
     const d = window.__pkmEu && window.__pkmEu.pokedex;
     if (!d || typeof d !== 'object') return null;
-    let k = 0, c = 0;
+    let k = 0, c = 0, sv = 0, sc = 0;
     const por = {};
-    for (const ch in d) { const v = d[ch] || {}, n = Number(v.k) || 0; k += n; c += Number(v.c) || 0; if (n > 0) por[ch] = (por[ch] || 0) + n; }
-    return { k, c, por };
+    for (const ch in d) { const v = d[ch] || {}, n = Number(v.k) || 0; k += n; c += Number(v.c) || 0; sv += Number(v.sv) || 0; sc += Number(v.sc) || 0; if (n > 0) por[ch] = (por[ch] || 0) + n; }
+    return { k, c, sv, sc, por };
   };
   // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs); do servidor, só o torre.info
   // que a janela da Torre também pede (no máximo um a cada 20 s). Nunca entra na Torre.
@@ -855,6 +855,9 @@ const HUNT_ESCUTA = `(() => {
       if (soFalta && tem) { res.fora.push({ id: Number(id), tem }); continue; }
       res.alvos.push({ id: Number(id), tem });
     }
+    // 15/12/2026 (pedido do dono: "voltar para a Ultra Ball quando os que faltam da dex forem capturados"): com o modo
+    // "só os que faltam", capturou o último alvo do andar, a Beast sai na hora (antes, só ao trocar de andar)
+    if (st && soFalta && !res.alvos.length && st.andar === andar && st.rot === rot) { voltar('capturou os que faltavam do andar ' + andar); return res; }
     if (st) { res.ligada = true; return res; }
     if (soFalta && !listaOk) { res.esperaLista = true; return res; }
     if (!res.alvos.length) {
@@ -4760,9 +4763,15 @@ const INICIO_JS = `(() => {
       shRecentes: [...sh].sort((a, b) => n(b.id) - n(a.id)).slice(0, 8).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level) })) }; })(),
     equipe: (() => { const m = new Map((e.pokemons || []).map(x => [x.id, x])); return (e.equipeIds || []).map(id => m.get(id)).filter(Boolean).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny })); })(),
     guild: e.guild ? { nome: String(e.guild.nome || ''), tag: String(e.guild.tag || '') } : null,
-    topCatch: e.topCatch ? n(e.topCatch.n) : null };
+    topCatch: e.topCatch ? n(e.topCatch.n) : null,
+    // 15/12/2026: os pokémon que a própria conta capturou hoje (o caughtAt de cada um; os trocados ficam de fora)
+    capHoje: (() => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); const nk = String(e.nick || '').toLowerCase(), K = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+      const t = v => { const x = v == null || v === '' ? 0 : Number.isFinite(Number(v)) ? Number(v) : Date.parse(v) || 0; return x > 0 && x < 1e11 ? x * 1000 : x; };
+      return (e.pokemons || []).filter(x => { const por = x.caughtBy; return t(x.caughtAt ?? x.capturadoEm) >= d0.getTime() && (por == null || por === '' || por === true || String(por).toLowerCase() === nk); })
+        .slice(0, 3000).map(x => ({ id: n(x.id), sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny, pot: n(x.potencia) || 1, q: n(x.quality ?? x.qualidade),
+          ivs: x.ivs && typeof x.ivs === 'object' ? Object.fromEntries(K.map(k => [k, n(x.ivs[k])])) : null })); })() };
 })()`;
-const inicioPontos = { dia: '', base: {} };       // os pontos de cada canal no começo do dia (para o "+ hoje")
+const inicioNotas = new Map();                 // a nota de cada pokémon capturado hoje (conta:id), calculada uma vez
 let inicioCpu = { em: 0, por: new Map() };        // o tempo de CPU de cada processo na leitura anterior
 function criarInicio() {
   inicioView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
@@ -4797,7 +4806,17 @@ async function inicioDados() {
     const nick = String(c.nick || '').toLowerCase();
     c.shinies = nick ? sh.filter(s => s.em >= dia0.getTime() && String(s.nick).toLowerCase() === nick).map(s => String(s.nome || '')) : [];
     c.voto = !!votos[c.i]?.pode;
+    c.shHoje = c.dex ? abShHoje(a, { sv: c.dex.shVistos, sc: c.dex.shPegos }, hoje) : null;
+    // 🎯 As melhores de hoje: shiny primeiro, depois a nota (a mesma da Calculadora), depois a potência e o nível
+    const cap = Array.isArray(c.capHoje) ? c.capHoje : null;
+    delete c.capHoje;
+    if (cap) {
+      for (const p of cap) { const k = c.i + ':' + p.id; if (!inicioNotas.has(k)) inicioNotas.set(k, shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny })); p.nota = inicioNotas.get(k); delete p.ivs; }
+      cap.sort((x, y) => (y.shiny - x.shiny) || ((y.nota ?? -1) - (x.nota ?? -1)) || (y.pot - x.pot) || (y.nivel - x.nivel));
+      c.capturas = { n: cap.length, melhores: cap.slice(0, 6) };
+    }
   }
+  if (inicioNotas.size > 20000) inicioNotas.clear();
   // 🏟 O rank do PvP, do que a janela de Equipes já leu do tracker (sem pedido novo daqui)
   let pvp = null;
   try { pvp = JSON.parse(fs.readFileSync(pvpPath(), 'utf8')); } catch {}
@@ -4806,12 +4825,10 @@ async function inicioDados() {
   const shHoje = sh.filter(s => s.em >= dia0.getTime());
   const shServidor = { hoje: shHoje.length, raros: shHoje.filter(s => s.lend || s.mit).length, ultimos: shHoje.slice(-10).reverse().map(s => ({ sp: Number(s.sp) || 0, nome: String(s.nome || ''), nick: String(s.nick || ''), em: s.em, lend: !!(s.lend || s.mit) })) };
   // As lives: cada canal, se está tocando, os pontos e o ganho de hoje
-  if (inicioPontos.dia !== hoje) { inicioPontos.dia = hoje; inicioPontos.base = {}; }
   const lives = [];
-  const ganho = { twitch: 0, kick: 0 };
+  const gd = twGanhoAnotar(), ganho = { twitch: gd.twitch, kick: gd.kick };
   for (let i = 0; i < TOTAL; i++) for (const c of cfg.twitch.canais[i] || []) {
     const id = canalId(c), plat = c.plat === 'kick' ? 'kick' : 'twitch', pts = i === TW_AUTO_CONTA ? twAuto.pontos[id] ?? null : null;
-    if (pts != null) { inicioPontos.base[id] ??= pts; ganho[plat] += Math.max(0, pts - inicioPontos.base[id]); }
     lives.push({ conta: i, login: c.login, plat, tocando: !!twViews[i]?.has(id) && !cfg.twitch.pausado, pontos: pts });
   }
   // CPU (o tempo acumulado entre duas leituras) e memória, por parte
@@ -4937,7 +4954,9 @@ function abAnotar(d, i, r, agora = Date.now()) {
   const c = (d.contas[i] ||= { dias: {}, meses: {}, ult: null });
   if (c.ult && r.k < c.ult.k) return false; // o total nunca desce: a Pokédex ainda está chegando (a conta entrando)
   const dia = abDia(agora), mes = dia.slice(0, 7), ponto = { k: r.k, c: Number(r.c) || 0, em: agora };
-  if (!c.dias[dia]) c.dias[dia] = { ini: ponto, fim: ponto }; else c.dias[dia].fim = ponto;
+  if (Number.isFinite(r.sv)) { ponto.sv = r.sv; ponto.sc = Number(r.sc) || 0; }
+  if (!c.dias[dia]) c.dias[dia] = { ini: ponto, fim: ponto };
+  else { c.dias[dia].fim = ponto; if (ponto.sv != null && c.dias[dia].ini.sv == null) c.dias[dia].sv0 = { sv: ponto.sv, sc: ponto.sc, em: agora }; }
   if (!c.meses[mes]) c.meses[mes] = { base: c.ult?.por || r.por || {} };
   c.ult = { ...ponto, por: r.por || {} };
   for (const k of Object.keys(c.dias).sort().slice(0, -400)) delete c.dias[k];
@@ -4951,6 +4970,16 @@ function abEntre(c, ini, fim = '9999') {
   if (!ate || !dentro) return { n: null, parcial: false }; // sem leitura dentro do período (app fechado): não sabe
   const base = antes ? c.dias[antes].fim.k : c.dias[dentro].ini.k;
   return { n: c.dias[ate].fim.k - base, parcial: !antes, desde: antes ? null : dentro };
+}
+// 👀 Shinies vistos e capturados hoje (15/12/2026): o total de agora menos o da última leitura de um dia anterior; sem ela,
+// o da 1ª leitura de hoje (e aí "desde hh:mm"). null = ainda sem base (o app acabou de abrir com a versão nova).
+function abShHoje(c, atual, hoje = abDia()) {
+  if (!c || !atual || !Number.isFinite(atual.sv)) return null;
+  const dias = Object.keys(c.dias || {}).sort(), antes = dias.filter(x => x < hoje).pop(), h = c.dias[hoje];
+  let base = antes && c.dias[antes].fim.sv != null ? c.dias[antes].fim : null, desde = null;
+  if (!base && h) { base = h.ini.sv != null ? h.ini : h.sv0 || null; desde = base?.em || null; }
+  if (!base) return null;
+  return { vistos: Math.max(0, atual.sv - base.sv), pegos: Math.max(0, (atual.sc || 0) - (base.sc || 0)), desde };
 }
 function abResumo(agora = Date.now()) {
   const d = abLer(), hoje = abDia(agora), ontem = abDia(agora - 864e5), mes = hoje.slice(0, 7);
@@ -6191,6 +6220,7 @@ async function twTelaAberta(qual) {
       const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
       const p = await kickPontos(i, (kk?.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
       for (const [s, n] of Object.entries(p)) twAuto.pontos[`kick:${s}`] = n;
+      twGanhoAnotar();
     }
   } else {
     for (const [l, e] of Object.entries(await twLivesEstado(i))) twGuardarPontos(l, e.pontos);
@@ -6227,6 +6257,24 @@ const TW_BAU_RESUMO_JS = `(() => {
 })()`;
 let twBauRodando = false, twBauVisto = Date.now(), twBauAnotou = false;
 const twBauEspera = new Map(); // "conta:login" -> não tenta antes disto: o clique não fez o baú sumir
+// 📈 Pontos ganhos hoje, somados a cada leitura dos saldos (16/12/2026): só a subida conta, a queda é gasto (bônus, baú) e é ignorada.
+// Fica no config, então sobrevive a reabrir o app. Na Twitch o saldo vem arredondado ("8,3 mil"), então quedas pequenas são ruído e não mexem na referência.
+function twGanhoAnotar() {
+  const dia = repHoje();
+  let g = cfg.twitch.ganhoDia;
+  if (!g || g.dia !== dia) g = cfg.twitch.ganhoDia = { dia, twitch: 0, kick: 0, ult: g?.ult || {} };
+  let mudou = false;
+  for (const [id, v] of Object.entries(twAuto.pontos)) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) continue;
+    const a = g.ult[id], kick = id.startsWith('kick:');
+    if (a == null) { g.ult[id] = n; mudou = true; continue; }
+    if (n > a) { g[kick ? 'kick' : 'twitch'] += n - a; g.ult[id] = n; mudou = true; }
+    else if (n < a && (kick || a - n > Math.max(100, a * 0.02))) { g.ult[id] = n; mudou = true; }
+  }
+  if (mudou) saveCfg();
+  return g;
+}
 const twBauHoje = () => (cfg.twitch.bauDia?.dia === repHoje() ? cfg.twitch.bauDia.n : 0);
 async function twBauConferir() {
   if (!cfg.twitch.bau || twBauRodando || cfg.twitch.pausado) return;
@@ -6292,7 +6340,7 @@ function ulid(agora = Date.now()) {
 const kkResTipos = () => (Array.isArray(cfg.twitch.kickResTipos) ? cfg.twitch.kickResTipos : KK_RES_ORDEM).filter(t => KK_RES_ORDEM.includes(t));
 function kkResEscolher(kk, pontos, local = {}, agora = Date.now(), tipos = KK_RES_ORDEM) {
   if (!kk || !(kk.vinculado ?? !!kk.login)) return [];
-  const saldo = { ...pontos }, canais = (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)), out = [];
+  const saldo = { ...pontos }, canais = (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)).filter(s => !twBloqueada('kick:' + s)), out = [];
   for (const tipo of KK_RES_ORDEM.filter(t => tipos.includes(t))) {
     const r = (kk.recompensas ?? []).find(x => x.tipo === tipo), custo = Number(r?.custo) || 0;
     if (!custo) continue;
@@ -6341,6 +6389,7 @@ async function kkResgatarConferir() {
     if (!precisa) { twAuto.kickRes = ''; return; }
     const pontos = await kickPontos(i, (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
     for (const [s, n] of Object.entries(pontos)) twAuto.pontos[`kick:${s}`] = n;
+    twGanhoAnotar();
     const fila = kkResEscolher(kk, pontos, local, Date.now(), kkResTipos());
     twAuto.kickRes = fila.length ? '' : 'nenhum canal com pontos para o bônus que falta';
     for (const { tipo, slug, custo } of fila) {
@@ -6488,10 +6537,13 @@ const twAutoLog = msg => {
 // O que a lista de lives do jogo diz que vale abrir: nas duas plataformas, as lives no ar com as recompensas do jogo
 // no canal — a mesma regra do próprio jogo (`livesTwitchNoAr` e `livesKickNoAr`)
 const minusculo = x => String(x ?? '').toLowerCase();
+// 🚫 Menos as que a pessoa bloqueou (15/12/2026, pedido do dono: "tem live que tá sem loja para gastar o bônus"):
+// cfg.twitch.bloqueadas, com o id do canal (login da Twitch ou kick:slug)
+const twBloqueada = id => (cfg.twitch.bloqueadas || []).includes(id);
 function livesDoJogo(tw, kk) {
   return {
-    tw: (tw?.oficiais ?? []).filter(o => o.aoVivo && o.ativo).map(o => minusculo(o.login)),
-    kk: (kk?.oficiais ?? []).filter(o => o.aoVivo && o.ativo).map(o => minusculo(o.slug))
+    tw: (tw?.oficiais ?? []).filter(o => o.aoVivo && o.ativo).map(o => minusculo(o.login)).filter(l => !twBloqueada(l)),
+    kk: (kk?.oficiais ?? []).filter(o => o.aoVivo && o.ativo).map(o => minusculo(o.slug)).filter(s => !twBloqueada('kick:' + s))
   };
 }
 const assinaturaLives = (tw, kk) => { const l = livesDoJogo(tw, kk); return `${[...l.tw].sort()}|${[...l.kk].sort()}`; };
@@ -6618,6 +6670,7 @@ async function twAutoConferir() {
   twAuto.noAr = alvo.length;
   twAuto.abertas = novas.map(canalId);
   twAuto.pontos = { ...Object.fromEntries(Object.entries(pontosKk).map(([s, n]) => [`kick:${s}`, n])), ...pontosTw };
+  twGanhoAnotar();
   twAuto.erro = !logTw ? 'Twitch pulada (sem login)' : !logKk ? 'Kick pulada (sem login)' : '';
   twAutoLog(`Conta ${i + 1}: Twitch ${logTw ? `${noArTw.length} no ar com pontos (${noArTw.map(l => `${l}=${pontosTw[l] ?? '?'}`).join(', ') || 'nenhuma'}), mantidas ${twAlvo.join(', ') || 'nenhuma'}` : 'pulada, sem login'}; ` +
     `Kick ${logKk ? `${noArKk.length} no ar com pontos (${noArKk.map(s => `${s}=${pontosKk[s] ?? '?'}`).join(', ') || 'nenhuma'}), mantidas ${kickAlvo.join(', ') || 'nenhuma'}` : 'pulada, sem login'}; ` +
@@ -7866,7 +7919,17 @@ ipcMain.on('tw:kickRes', () => {
       twAutoLog(`Daily Reward automático da Kick ${cfg.twitch.kickDia ? 'ligado' : 'desligado'}`);
       saveCfg(); pushTwitchState(); kkDiariaConferir().catch(() => {});
     } },
-    { label: `Caixas do dia resgatadas hoje: ${kkDiaHoje()}${twAuto.kickDia ? ' · ' + twAuto.kickDia : ''}`, enabled: false }
+    { label: `Caixas do dia resgatadas hoje: ${kkDiaHoje()}${twAuto.kickDia ? ' · ' + twAuto.kickDia : ''}`, enabled: false },
+    { type: 'separator' },
+    { label: `🚫 Lives bloqueadas (${(cfg.twitch.bloqueadas || []).length})`, enabled: !!(cfg.twitch.bloqueadas || []).length, submenu: (cfg.twitch.bloqueadas || []).length
+      ? cfg.twitch.bloqueadas.map(id => ({ label: `Desbloquear ${id.startsWith('kick:') ? id.slice(5) + ' (Kick)' : id + ' (Twitch)'}`, click: () => {
+        cfg.twitch.bloqueadas = cfg.twitch.bloqueadas.filter(x => x !== id);
+        saveCfg();
+        twAutoLog(`Live desbloqueada: ${id}`);
+        pushTwitchState();
+        twAutoVerificar();
+      } }))
+      : [{ label: 'nenhuma', enabled: false }] }
   ]).popup({ window: win });
 });
 ipcMain.on('tw:lista', () => { cfg.twitch.lista = !cfg.twitch.lista; saveCfg(); layout(); pushTwitchState(); });
@@ -7876,6 +7939,15 @@ ipcMain.on('tw:select', (_e, login) => {
   cfg.twitch.ativo[active] = login; saveCfg(); applyTwitchVisibility(); pushTwitchState();
 });
 ipcMain.on('tw:remove', (_e, login) => twRemove(active, login));
+ipcMain.on('tw:bloquear', (_e, id) => {
+  if (typeof id !== 'string' || !id) return;
+  cfg.twitch.bloqueadas = [...new Set([...(cfg.twitch.bloqueadas || []), id])];
+  for (let i = 0; i < TOTAL; i++) twRemove(i, id);
+  saveCfg();
+  twAutoLog(`Live bloqueada: ${id} (a ferramenta não abre mais nem resgata nela)`);
+  pushTwitchState();
+  twAutoVerificar();
+});
 ipcMain.on('tw:ouvir', (_e, id) => twOuvir(active, id));
 ipcMain.on('tw:pararOuvir', () => { cfg.twitch.ouvir = null; saveCfg(); applyTwitchVisibility(); pushState(); });
 ipcMain.on('tw:video', (_e, login) => twToggleVideo(active, login));
