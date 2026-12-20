@@ -3,7 +3,7 @@
 //
 // O cálculo é o do "Precificador de Pokémon" de briaoAle (github.com/briaoAle/precificador-pokemon, licença MIT;
 // o aviso está no fim deste arquivo), refeito para rodar no app com os dados que ele já tem: as vendas do Monitor
-// de Pokémons (pokemons.json), o preço dos fragmentos do Monitor de Preços (precos.json) e as espécies do catálogo
+// de Pokémons (vendas-arquivo.js), o preço dos fragmentos do Monitor de Preços (precos.json) e as espécies do catálogo
 // que o app monta com o código do próprio jogo (jogo-especies.json). O Poder e a Nota seguem as fórmulas públicas
 // do jogo (shared/ginasios.mjs e shared/nota-pokemon.mjs).
 //
@@ -181,7 +181,10 @@ function catalogo(especies) {
   const tipos = id => species.get(id)?.t || [];
   // Para o texto da tela: as formas da cadeia em ordem (da primeira à Mega)
   function profundidadeDe(id) { let d = 0; while (parents.has(id) && d < 9) { id = [...parents.get(id)][0]; d++; } return d; }
-  return { species, megaBase, finais, poder, avaliar, nota, nivelDeHunt, tipos, profundidadeDe, kids };
+  // O número antigo de Hoenn (13xxx) é a mesma espécie de hoje (shared/hoenn-numero-antigo.mjs). Até 19/12/2026 essas
+  // vendas ficavam de fora (3 mil em 45 dias: Camerupt, Numel, Ninjask, Shiftry…).
+  const numero = id => (!species.has(Number(id)) && id >= 13000 && id < 14000 && species.has(id - 13000) ? id - 13000 : Number(id));
+  return { numero, species, megaBase, finais, poder, avaliar, nota, nivelDeHunt, tipos, profundidadeDe, kids };
 }
 
 // ---------------------------------------------------------------- o preço dos fragmentos (Adicionais)
@@ -235,6 +238,7 @@ function linhas(vendas, cat, itemPrices, { agora = Date.now(), dias = JANELA_DIA
   const quote = itemQuotes(itemPrices), rows = [], pulou = {};
   const pula = r => { pulou[r] = (pulou[r] || 0) + 1; };
   const corte = agora - dias * DIA, vistas = new Set();
+  const feitas = fichasFeitas.get(cat) || new Map(), estas = new Map();
   for (const v of vendas || []) {
     if (v[4] !== 1) continue; // só gemas
     if (vistas.has(v[0])) continue; // a mesma venda duas vezes conta uma
@@ -242,11 +246,15 @@ function linhas(vendas, cat, itemPrices, { agora = Date.now(), dias = JANELA_DIA
     if (v[1] < corte || v[1] > agora) continue;
     if (v[14] === 1) { pula('entre contas'); continue; }
     if (!(v[3] > 0) || !(v[6] > 0) || v[8] == null || v[10] == null) { pula('ficha incompleta'); continue; }
-    const exatos = ivsDeTexto(v[15]);
-    const ivs = exatos || (v[9] != null ? ivsDaSoma(v[9]) : null);
-    if (!ivs) { pula('ficha incompleta'); continue; }
-    const p = { ivs, quality: Number(v[10]), potencia: Number(v[8]), shiny: v[7] === 1 };
-    const a = cat.avaliar(p, v[2]);
+    let x = feitas.get(v[0]);
+    if (!x || x.iv !== v[15] || x.soma !== v[9] || x.q !== v[10] || x.pot !== v[8] || x.sh !== v[7] || x.e !== v[2]) {
+      const exatos = ivsDeTexto(v[15]), ivs = exatos || (v[9] != null ? ivsDaSoma(v[9]) : null);
+      const p = ivs && { ivs, quality: Number(v[10]), potencia: Number(v[8]), shiny: v[7] === 1 }, sp = cat.numero(v[2]);
+      x = { iv: v[15], soma: v[9], q: v[10], pot: v[8], sh: v[7], e: v[2], exatos: !!exatos, p, sp, a: p && cat.avaliar(p, sp) };
+    }
+    estas.set(v[0], x);
+    const { exatos, p, sp, a } = x;
+    if (!p) { pula('ficha incompleta'); continue; }
     if (!a) { pula('espécie desconhecida'); continue; }
     // Os Adicionais da venda. Desde 06/11 o Monitor guarda qual TM; antes, só "tem TM": vale a média dos dois.
     const temNovo = v.length > 15 && v[15] != null;
@@ -270,12 +278,15 @@ function linhas(vendas, cat, itemPrices, { agora = Date.now(), dias = JANELA_DIA
     const tmDaVenda = temNovo ? (!!v[16] || (v[17] & 1) === 1) : v[11] === 1;
     const lidaTarde = temNovo && v[18] != null && v[18] * 60000 > LIDA_TARDE;
     rows.push({ id: v[0], at: v[1], price: v[3], base, logBase: Math.log(base), addons, mega: a.mega, pve: a.pve, family: a.family,
-      familyName: a.familyName, shiny: p.shiny, level: v[6], speciesId: v[2], name: cat.species.get(v[2])?.n || String(v[2]),
+      familyName: a.familyName, shiny: p.shiny, level: v[6], speciesId: sp, name: cat.species.get(sp)?.n || String(sp),
       nota: v[5] != null ? Number(v[5]) : null, uncertain: far || (tmDaVenda && lidaTarde), refined: temNovo && (v[17] & 4) === 4,
-      aprox: !exatos });
+      aprox: !exatos, p, z: !!v[16], aoe: (v[17] & 1) === 1 });
   }
+  if (estas.size > 20000) fichasFeitas.set(cat, estas); // só as contas grandes (o treino e a calibração usam pedaços)
   return { rows, pulou };
 }
+// As fichas já avaliadas, por venda: a cada coleta só as vendas novas são calculadas (20/12/2026)
+const fichasFeitas = new WeakMap();
 const media = (a, b) => (a && b ? { price: (a.price + b.price) / 2, far: a.far || b.far } : a || b || null);
 // O preço de uma pedra Mega (por unidade) no dia de uma venda: o que se desconta das vendas incertas de Mega
 const megaUnitDe = itemPrices => { const q = itemQuotes(itemPrices); return (shiny, at) => q(shiny ? ITEM.MEGA_SHINY : ITEM.MEGA, at) ?? 0; };
@@ -296,6 +307,32 @@ function pav(points) {
   const curve = blocks.map(b => ({ lo: b.lo, hi: b.hi, y: b.sum / b.n }));
   curve.mids = Float64Array.from(curve, c => (c.lo + c.hi) / 2);
   return curve;
+}
+// A mesma regressão, com os pontos já em ordem (os índices) e os blocos em vetores
+function pavOrdenada(xs, ys, ordem) {
+  const n = ordem.length, sum = new Float64Array(n), qt = new Float64Array(n), lo = new Float64Array(n), hi = new Float64Array(n);
+  let t = 0;
+  for (let q = 0; q < n; q++) {
+    const i = ordem[q];
+    sum[t] = ys[i]; qt[t] = 1; lo[t] = hi[t] = xs[i]; t++;
+    while (t > 1 && !(sum[t - 2] / qt[t - 2] <= sum[t - 1] / qt[t - 1])) { sum[t - 2] += sum[t - 1]; qt[t - 2] += qt[t - 1]; hi[t - 2] = hi[t - 1]; t--; }
+  }
+  const curve = Array.from({ length: t }, (_, b) => ({ lo: lo[b], hi: hi[b], y: sum[b] / qt[b] }));
+  curve.mids = Float64Array.from(curve, c => (c.lo + c.hi) / 2);
+  return curve;
+}
+// O valor da curva em todas as vendas, andando junto com a ordem (o mesmo resultado de `at` uma a uma)
+function atTodos(curve, xs, ordem, sai) {
+  const mids = curve.mids, n = curve.length;
+  let j = 1;
+  for (let q = 0; q < ordem.length; q++) {
+    const i = ordem[q], x = xs[i];
+    if (x <= mids[0]) { sai[i] = curve[0].y; continue; }
+    if (x >= mids[n - 1]) { sai[i] = curve[n - 1].y; continue; }
+    while (j < n - 1 && !(x <= mids[j])) j++;
+    const a = curve[j - 1], b = curve[j], t = (x - mids[j - 1]) / (mids[j] - mids[j - 1]);
+    sai[i] = a.y + t * (b.y - a.y);
+  }
 }
 // O valor da curva em x: reta entre os meios dos blocos vizinhos (busca binária; o mesmo resultado da busca em ordem)
 function at(curve, x) {
@@ -332,11 +369,21 @@ function marketFit(same) {
   const y = L.map(r => r.logBase), X = { pve: L.map(r => Math.log(r.pve)), nota: L.map(r => r.nota), level: L.map(r => Math.log(r.level)) }, n = L.length;
   const mean = a => a.reduce((s, v) => s + v, 0) / a.length, a0 = mean(y), f = { pve: () => 0, nota: () => 0, level: () => 0 };
   const line = (xs, ys) => { const mx = mean(xs), my = mean(ys); let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; } const k = sxx > 1e-9 ? Math.max(0, sxy / sxx) : 0; return x => k * (x - mx); };
-  const curve = (xs, ys) => { const c = pav(xs.map((x, i) => ({ x, y: ys[i] }))); return x => at(c, x); };
-  for (let pass = 0; pass < 6; pass++) for (const k of ['pve', 'nota', 'level']) {
-    const others = Object.keys(f).filter(j => j !== k), res = y.map((v, i) => v - a0 - others.reduce((s, j) => s + f[j](X[j][i]), 0));
-    const g = (k === 'pve' ? line : curve)(X[k], res), m = mean(X[k].map(g));
+  // A ordem de cada eixo não muda entre as passadas, e o valor de cada curva em cada venda fica guardado: a mesma conta de
+  // antes (os mesmos números), sem reordenar 90 mil vendas 12 vezes nem percorrer as curvas de novo (20/12/2026: 1,1 s -> 0,2 s)
+  const K = ['pve', 'nota', 'level'], V = { pve: new Float64Array(n), nota: new Float64Array(n), level: new Float64Array(n) };
+  const ordem = {};
+  for (const k of ['nota', 'level']) { const xs = X[k]; ordem[k] = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => xs[a] - xs[b] || a - b); }
+  const res = new Float64Array(n), g0 = new Float64Array(n);
+  for (let pass = 0; pass < 6; pass++) for (const k of K) {
+    const [A, B] = K.filter(j => j !== k).map(j => V[j]);
+    for (let i = 0; i < n; i++) res[i] = y[i] - a0 - (0 + A[i] + B[i]);
+    let g;
+    if (k === 'pve') { g = line(X[k], res); for (let i = 0; i < n; i++) g0[i] = g(X[k][i]); }
+    else { const c = pavOrdenada(X[k], res, ordem[k]); g = x => at(c, x); atTodos(c, X[k], ordem[k], g0); }
+    const m = mean(g0);
     f[k] = x => g(x) - m;
+    for (let i = 0; i < n; i++) V[k][i] = g0[i] - m;
   }
   const notaMean = mean(X.nota);
   const g = (x, l, nota) => a0 + f.pve(x) + f.nota(Number.isFinite(nota) ? nota : notaMean) + f.level(l);
@@ -426,10 +473,14 @@ function dropLevel(cat, rows, speciesId) {
 // ---------------------------------------------------------------- o preço de UM pokémon
 
 // alvo: { speciesId, level, potencia, quality, shiny, ivs {hp…}, tmElemental, tmAoe, nota? (a do jogo, se veio) }
-// ctx: { cat, rows, itemPrices, unidades {itemId: preço por unidade escolhido pelo jogador}, agora, pesos, bias, fits }
+// ctx: { cat, rows, itemPrices, unidades {itemId: preço por unidade escolhido pelo jogador}, agora, pesos, bias, fits,
+//        motor: { PM, M } = preco-modelo.js e o modelo treinado }
+// Desde 19/12/2026 os três preços e a confiança saem do MODELO (preco-modelo.js), que olha também os status de combate e
+// deixa de fora as vendas fora do normal. As vendas parecidas, abaixo, ficam para a tela (quais foram) e valem como
+// cálculo só enquanto não há modelo treinado.
 function precificar(alvo, ctx) {
   const { cat, rows, itemPrices = [], unidades = {}, agora = Date.now() } = ctx;
-  const e = cat.species.get(Number(alvo.speciesId));
+  const e = cat.species.get(cat.numero(alvo.speciesId));
   if (!e) throw new Error('Espécie desconhecida no catálogo do jogo.');
   if (!STATS.every(k => Number.isInteger(alvo.ivs?.[k]))) throw new Error('Faltam os 6 IVs para calcular o Poder.');
   if (!(alvo.level > 0) || !(alvo.potencia >= 1 && alvo.potencia <= 5) || !(alvo.quality > 0)) throw new Error('Ficha incompleta (nível, potência ou qualidade).');
@@ -452,9 +503,15 @@ function precificar(alvo, ctx) {
   const fit = ctx.fits?.[p.shiny ? 1 : 0] || marketFit(same);
   const target = { pve: a.pve, family: a.family, familyName: a.familyName, shiny: p.shiny, level: alvo.level, at: agora, nota };
   const megaUnit = (shiny, at) => quote(shiny ? ITEM.MEGA_SHINY : ITEM.MEGA, at) ?? 0;
-  const r = neighbors(target, rows, { addons: known, typesOf: cat.tipos, megaUnit, weights: ctx.pesos, fit, same, ...(Number.isFinite(ctx.bias) ? { bias: ctx.bias } : {}) });
   const res = { name: e.n, speciesId: e.id, types: e.t || [], family: a.familyName, familyId: a.family, mega: a.mega, shiny: p.shiny, pve: a.pve, level: alvo.level,
     nota, parts, missing: parts.filter(x => x.total == null).map(x => x.label) };
+  const motor = ctx.motor?.M ? ctx.motor : null, gemas = (x, k = 1) => Math.max(1, Math.round(x * k + known));
+  const f = motor && { speciesId: e.id, family: a.family, mega: a.mega, pve: a.pve, level: alvo.level, nota, z: !!alvo.tmElemental, aoe: !!alvo.tmAoe, p };
+  const mp = motor && motor.PM.preco(motor.M, f, cat);
+  const doModelo = mp && { low: gemas(mp.low), median: gemas(mp.base), high: gemas(mp.high), base: mp.base, confidence: motor.PM.confianca(motor.M, mp.t, gemas(mp.base)) };
+  if (doModelo && ctx.leve) return { ...res, available: true, low: doModelo.low, median: doModelo.median, high: doModelo.high, confidence: doModelo.confidence };
+  let r = neighbors(target, rows, { addons: known, typesOf: cat.tipos, megaUnit, weights: ctx.pesos, fit, same, ...(Number.isFinite(ctx.bias) ? { bias: ctx.bias } : {}) });
+  if (doModelo) r = { weight: 0, familyCount: 0, marketCount: same.length, influence: [], uncertain: { family: 0, market: 0 }, ...r, ...doModelo };
   if (!r) return { ...res, available: false };
   if (ctx.leve) return { ...res, available: true, low: r.low, median: r.median, high: r.high, confidence: r.confidence };
   const comps = r.influence.map(({ r: x, share, closeness }) => ({ share, closeness: Math.round(closeness * 1000) / 1000, at: x.at, price: x.price, base: Math.round(x.base),
@@ -466,11 +523,20 @@ function precificar(alvo, ctx) {
     const k = Math.exp(fit.level(Math.log(level)) - here), pr = x => Math.max(1, Math.round(x * k + known));
     return { level, low: pr(r.low - known), median: pr(r.base), high: pr(r.high - known), current: level === alvo.level, drop: level === drop };
   });
+  if (motor) { // pela ficha inteira em cada nível; subir de nível nunca aparece como perda
+    const v = byLevel.map(b => motor.PM.preco(motor.M, { ...f, level: b.level }, cat)), eu = byLevel.findIndex(b => b.current);
+    for (const k of ['low', 'base', 'high']) {
+      for (let i = eu + 1; i < v.length; i++) v[i][k] = Math.max(v[i][k], v[i - 1][k]);
+      for (let i = eu - 1; i >= 0; i--) v[i][k] = Math.min(v[i][k], v[i + 1][k]);
+    }
+    byLevel.forEach((b, i) => { b.low = gemas(v[i].low); b.median = gemas(v[i].base); b.high = gemas(v[i].high); });
+  }
   // Os pontos do gráfico: as vendas da cadeia, com o preço sem Adicionais
   const cadeia = same.filter(x => x.family === a.family).sort((x, y) => x.at - y.at).slice(-1500).map(x => ({ at: x.at, base: Math.round(x.base), price: x.price,
     nota: x.nota, pve: Math.round(x.pve), level: x.level, name: x.name, speciesId: x.speciesId, uncertain: x.uncertain, aprox: x.aprox }));
   return { ...res, available: true, low: r.low, median: r.median, high: r.high, base: Math.round(r.base), weight: r.weight, familyCount: r.familyCount,
-    marketCount: r.marketCount, uncertain: r.uncertain, confidenceParts: r.parts, confidence: r.confidence, comps, byLevel, dropLevel: drop, cadeia };
+    marketCount: r.marketCount, uncertain: r.uncertain, confidenceParts: r.parts, confidence: r.confidence, modelo: !!motor,
+    ...(motor ? { pesos: motor.PM.pesos(motor.M, f, cat), posicao: motor.PM.posicao(f, rows, cat) } : {}), comps, byLevel, dropLevel: drop, cadeia };
 }
 
 // ---------------------------------------------------------------- o teste: cada venda precificada só com as anteriores

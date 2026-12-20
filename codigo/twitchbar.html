@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="proprio">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <style>
   :root { --bg:#18181b; --row:#1f1f23; --hover:#2c2c33; --on:#9147ff; --fg:#efeff1; --mut:#adadb8; }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
     font:12px system-ui, "Segoe UI", sans-serif; user-select:none; overflow:hidden; }
   body { display:flex; flex-direction:column; border-left:2px solid #000; }
-  .head { display:flex; align-items:center; gap:6px; height:40px; padding:0 6px; flex-shrink:0; }
+  .head { display:flex; align-items:center; gap:5px; height:40px; padding:0 6px; flex-shrink:0; }
   .sp { flex:1; }
   .qtd { color:var(--mut); white-space:nowrap; }
   button { height:28px; min-width:28px; border-radius:6px; border:1px solid #3a3a42; background:#1f1f23;
@@ -53,7 +53,19 @@
   .row .acao.ouv.ligado { opacity:1; background:#f5c518; color:#000; }
   #ouvindo { background:#f5c518; border-color:#f5c518; color:#000; font-weight:600; max-width:120px; min-width:40px;
     flex-shrink:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* 📌 O streamer que está na tela: adicionar à lista e manter aberto */
+  #topo { display:none; gap:6px; margin:0 6px 4px; height:30px; flex-shrink:0; }
+  #max { height:30px; font-weight:600; white-space:nowrap; }
+  #max.ligado { background:#f5c518; border-color:#f5c518; color:#000; }
+  .sec { height:28px; margin-top:2px; padding:0 8px; display:flex; align-items:center; color:var(--mut); cursor:pointer; white-space:nowrap; }
+  .sec:hover { color:var(--fg); }
+  .row.fora { opacity:.8; }
+  #vendo { flex:1; min-width:0; height:30px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; border-color:var(--on); }
+  #vendo.fixo { border-color:#3a3a42; color:var(--mut); font-weight:400; }
+  .row .acao.fx.ligado { opacity:1; }
 </style>
+<link rel="stylesheet" href="app.css">
+<script src="icones.js"></script>
 </head>
 <body>
 <div class="head">
@@ -70,6 +82,7 @@
   <button id="lst" title="Mostrar/esconder a lista de lives"></button>
   <button id="add" title="Abrir uma live (nome do canal ou link)">+</button>
 </div>
+<div id="topo"><button id="vendo"></button><button id="max"></button></div>
 <div id="lista"></div>
 <script>
   let st = { canais: [], ativo: '', lista: true };
@@ -96,9 +109,9 @@
       $('ouvindo').title = `Ouvindo ${o.nome} (${o.contaNome}). Clique para parar o som.`;
     }
     const n = st.canais.length;
-    $('qtd').textContent = st.pausado ? '' : n ? `${n} live${n > 1 ? 's' : ''}` : '';
+    $('qtd').textContent = ''; // sem a contagem: com o 🔄 em todas as contas, ela empurrava o + para fora (a lista já mostra)
     $('lst').textContent = st.lista ? '▲' : '▼';
-    $('lst').style.display = n ? '' : 'none';
+    $('lst').style.display = (n || st.noAr?.length) && !st.max ? '' : 'none';
 
     // O baú dos pontos do canal: vale para as lives da Twitch com vídeo de todas as contas
     const bau = st.bau ?? {};
@@ -119,11 +132,26 @@
       '\nOs termos da Kick não gostam de meios automáticos: ligar é decisão sua.';
     $('kkres').disabled = !!st.pausado;
 
-    // Verificação automática das lives com pontos (só aparece na conta que tem ela ligada)
+    // 📌 O streamer da live que está na tela
+    const ve = st.vendo;
+    $('topo').style.display = ve ? 'flex' : 'none';
+    $('max').style.display = st.temVista ? '' : 'none';
+    $('max').className = st.max ? 'ligado' : '';
+    $('max').textContent = st.max ? '🗗 Voltar (Esc)' : '⛶ Maximizar';
+    $('max').title = st.max ? 'Voltar a live para o painel ao lado do jogo' : 'Assistir a live grande, por cima do jogo (a caçada continua). A live recarrega uma vez para sair dos 160p.';
+    if (ve) {
+      $('vendo').className = ve.fixo ? 'fixo' : '';
+      $('vendo').textContent = ve.fixo ? `📌 ${ve.login} fica sempre aberta · soltar` : `📌 Adicionar ${ve.login} (a live na tela)`;
+      $('vendo').title = ve.fixo
+        ? 'A verificação automática não fecha esta live. Clique para soltar: ela volta a ficar só se estiver entre as de mais pontos.'
+        : 'Põe este streamer na lista e mantém a live aberta: a verificação automática não a fecha. Enquanto ela está no ar, ocupa uma das 2 vagas que dão pontos nesta plataforma.';
+    }
+
+    // Verificação automática das lives com pontos
     const a = st.auto, hora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     $('auto').style.display = a ? '' : 'none';
     if (a) {
-      $('auto').title = 'A cada 30 min, e em ~1 min quando a lista de lives do jogo muda: deixa abertas, na Twitch e na Kick, as 2 lives no ar com mais pontos (cada uma só dá pontos em 2 por vez) e fecha as outras. Clique para conferir agora.\n' +
+      $('auto').title = 'A cada 30 min, e em ~1 min quando a lista de lives do jogo muda: deixa abertas, na Twitch e na Kick, as 2 lives no ar com mais pontos desta conta (cada login só ganha pontos em 2 por vez) e fecha as outras, menos as com 📌. Vale para todas as contas logadas. Clique para conferir agora.\n' +
         'Só confere a plataforma em que esta conta está logada.\n' +
         (a.ultima ? `Última conferência: ${hora(a.ultima)} — ${a.noAr} lives mantidas, ${a.abertas.length ? 'abri ' + a.abertas.join(', ') : 'nenhuma nova'}${a.erro ? ` (${a.erro})` : ''}` : 'Ainda não conferiu.') +
         (a.proxima ? `\nPróxima: ${hora(a.proxima)}` : '');
@@ -138,6 +166,7 @@
     $('auto').disabled = !!st.pausado;
     $('bau').disabled = !!st.pausado;
     lista.innerHTML = '';
+    lista.style.display = st.max ? 'none' : ''; // maximizada: só os botões
     if (st.pausado) {
       const v = document.createElement('div');
       v.className = 'pausadas';
@@ -148,7 +177,7 @@
       v.querySelector('#retomar').onclick = () => api.twPausa();
       return;
     }
-    if (!n) {
+    if (!n && !st.noAr?.length) {
       const v = document.createElement('div');
       v.className = 'vazio';
       v.textContent = 'Clique num canal no Bônus Twitch ou na Kick do jogo, ou em +';
@@ -163,13 +192,17 @@
       el.title = (kick ? 'Kick · ' : 'Twitch · ') + (c.video ? 'vídeo + chat' : 'só o chat — atenção: os pontos só caem assistindo o vídeo') +
         (c.pontos != null ? ` · ${c.pontos.toLocaleString('pt-BR')} pontos do canal` : '');
       el.innerHTML = `<span class="pl ${kick ? 'kick' : 'twitch'}">${kick ? 'K' : 'T'}</span><span class="ic"></span><span class="n"></span><span class="pts"></span>
-        <span class="acao ouv">🔊</span><span class="acao md"></span><span class="acao rl" title="Recarregar">⟳</span><span class="acao bl" title="Bloquear esta live: a ferramenta fecha e não abre mais, nem gasta pontos nela (desbloqueia no menu do ⚡)">🚫</span><span class="acao x" title="Fechar esta live">✕</span>`;
+        <span class="acao fx">📌</span><span class="acao ouv">🔊</span><span class="acao md"></span><span class="acao rl" title="Recarregar">⟳</span><span class="acao bl" title="Bloquear esta live: a ferramenta fecha e não abre mais, nem gasta pontos nela (desbloqueia no menu do ⚡)">🚫</span><span class="acao x" title="Fechar esta live">✕</span>`;
+      const fx = el.querySelector('.fx');
+      fx.classList.toggle('ligado', !!c.fixo);
+      fx.title = c.fixo ? 'Soltar: a verificação automática volta a decidir' : 'Manter sempre aberta';
       const ouvindo = o && o.conta === st.conta && o.id === c.id;
       const ouv = el.querySelector('.ouv');
       ouv.classList.toggle('ligado', !!ouvindo);
       ouv.title = ouvindo ? 'Parar de ouvir esta live' : 'Ouvir esta live (o som continua mesmo com ela escondida; só uma por vez)';
       el.querySelector('.ic').textContent = c.video ? '▶' : '💬';
-      el.querySelector('.n').textContent = c.login;
+      el.querySelector('.n').textContent = c.login + (c.segue ? ' ❤' : '');
+      if (c.segue) el.title += ' · a conta segue este canal';
       el.querySelector('.pts').textContent = c.pontos != null ? c.pontos.toLocaleString('pt-BR') : '';
       const md = el.querySelector('.md');
       md.textContent = c.video ? '💬' : '▶';
@@ -178,12 +211,32 @@
         const cl = e.target.classList;
         if (cl.contains('x')) return api.twRemove(c.id);
         if (cl.contains('bl')) return api.twBloquear(c.id);
+        if (cl.contains('fx')) return api.twFixar(c.id);
         if (cl.contains('ouv')) return api.twOuvir(c.id);
         if (cl.contains('md')) return api.twVideo(c.id);
         if (cl.contains('rl')) return api.twReload(c.id);
         api.twSelect(c.id);
       };
       lista.appendChild(el);
+    }
+    // 📡 Os outros streamers do jogo que estão no ar: entram e saem sozinhos desta lista, sem abrir a página
+    if (st.noAr?.length) {
+      const s = document.createElement('div');
+      s.className = 'sec';
+      s.textContent = `${st.noArAberto ? '▾' : '▸'} No ar agora com bônus: ${st.noAr.length}`;
+      s.title = 'Os streamers da lista do jogo que estão no ar, com os seus pontos em cada um. O app já abre sozinho as 2 com mais pontos de cada plataforma. Clique num nome para assistir, ou no 📌 para manter aberta.';
+      s.onclick = () => api.twNoAr();
+      lista.appendChild(s);
+      if (st.noArAberto) for (const c of st.noAr) {
+        const kick = c.plat === 'kick', el = document.createElement('div');
+        el.className = 'row fora';
+        el.title = `Assistir ${c.login} na ${kick ? 'Kick' : 'Twitch'}`;
+        el.innerHTML = `<span class="pl ${kick ? 'kick' : 'twitch'}">${kick ? 'K' : 'T'}</span><span class="n"></span><span class="pts"></span><span class="acao fx" title="Adicionar e manter sempre aberta">📌</span><span class="acao bl" title="Bloquear: a ferramenta não abre esta live (desbloqueia no menu do ⚡)">🚫</span>`;
+        el.querySelector('.n').textContent = c.login;
+        el.querySelector('.pts').textContent = c.pontos != null ? c.pontos.toLocaleString('pt-BR') : '';
+        el.onclick = e => e.target.classList.contains('fx') ? api.twFixar(c.id) : e.target.classList.contains('bl') ? api.twBloquear(c.id) : api.twAdd(c.id);
+        lista.appendChild(el);
+      }
     }
     lista.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' });
   }
@@ -212,6 +265,8 @@
   });
   conta.onclick = () => api.twLogin('twitch');
   $('kick').onclick = () => api.twLogin('kick');
+  $('vendo').onclick = () => st.vendo && api.twFixar(st.vendo.id);
+  $('max').onclick = () => api.twMax();
   $('lst').onclick = () => api.twLista();
   $('auto').onclick = () => api.twAuto();
   $('bau').onclick = () => api.twBau();

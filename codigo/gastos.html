@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Gastos dos jogadores</title>
+<style>
+  :root { --bg:#0f1019; --box:#171a29; --linha:#282c44; --fg:#eceefa; --mut:#9a9eba; --roxo:#6d45e0; --estrela:#ffd23f; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 14px; }
+  .mut { color:var(--mut); font-size:12px; }
+  .sp { flex:1; }
+  button, input[type=search], input[type=date] { height:29px; padding:0 11px; border-radius:8px; border:1px solid #363c5c; background:#1c2036; color:var(--fg); font:inherit; }
+  button { cursor:pointer; }
+  button:hover { background:#2a2f4d; }
+  button:disabled { opacity:.4; cursor:default; }
+  .seg { display:inline-flex; border:1px solid #363c5c; border-radius:9px; overflow:hidden; background:#151828; flex:none; }
+  .seg button { border:0; border-radius:0; background:transparent; padding:0 11px; color:#c3c7e0; }
+  .seg button:hover { background:#242945; color:#fff; }
+  .seg button.on { background:var(--roxo); color:#fff; font-weight:600; }
+  .filtros { display:flex; gap:8px 10px; align-items:center; flex-wrap:wrap; padding:10px 14px; border-bottom:1px solid var(--linha); }
+  .filtros label { display:inline-flex; gap:6px; align-items:center; color:#c3c7e0; cursor:pointer; }
+  .cards { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; padding:12px 14px; }
+  .card { background:var(--box); border:1px solid var(--linha); border-radius:12px; padding:10px 14px; min-width:0; }
+  .card span { color:var(--mut); font-size:12px; }
+  .card b { display:block; font-size:22px; line-height:1.25; font-weight:700; letter-spacing:-.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card small { color:var(--mut); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:17px; }
+  .corpo { flex:1; min-height:0; display:grid; grid-template-columns:minmax(430px, 46fr) minmax(0, 54fr); grid-template-rows:minmax(0, 1fr); gap:12px; padding:0 14px 14px; }
+  .painel { background:var(--box); border:1px solid var(--linha); border-radius:12px; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+  .abas { display:flex; align-items:center; gap:4px; padding:8px 10px; border-bottom:1px solid var(--linha); }
+  .abas > button { border-color:transparent; background:transparent; color:#c3c7e0; }
+  .abas > button.on { background:#2b2350; border-color:#5a42b0; color:#fff; }
+  .rola { flex:1; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th { position:sticky; top:0; z-index:1; background:var(--box); text-align:left; font-size:11px; font-weight:600; color:var(--mut); padding:7px 8px; border-bottom:1px solid var(--linha); white-space:nowrap; }
+  #compras th { position:static; }
+  th[data-o] { cursor:pointer; } th[data-o]:hover { color:#fff; } th.on { color:#fff; }
+  td { padding:6px 8px; border-bottom:1px solid #20243a; white-space:nowrap; }
+  td.r, th.r { text-align:right; }
+  td.nome { max-width:190px; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  #lista tbody tr { cursor:pointer; }
+  #lista tbody tr:hover { background:#1f2338; }
+  #lista tbody tr.sel { background:#2b2350; }
+  .pos { color:var(--mut); width:34px; text-align:right; }
+  .zero { color:#5c6080; }
+  .estrela { background:none; border:0; padding:0 4px; height:22px; font-size:15px; color:#4d5274; line-height:1; }
+  .estrela:hover { background:none; color:var(--estrela); } .estrela.on { color:var(--estrela); }
+  .det { padding:14px 16px 18px; }
+  .det h1 { margin:0; font-size:20px; display:flex; align-items:center; gap:8px; }
+  .linha { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .tiles { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin:12px 0; }
+  .tile { background:#12141f; border:1px solid var(--linha); border-radius:10px; padding:8px 11px; min-width:0; }
+  .tile span { color:var(--mut); font-size:11.5px; }
+  .tile b { font-size:18px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile small { color:var(--mut); font-size:11.5px; }
+  h2 { font-size:12px; margin:16px 0 6px; color:#c3c7e0; font-weight:600; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .graficos { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .graf { background:#12141f; border:1px solid var(--linha); border-radius:10px; padding:8px 10px 6px; min-width:0; }
+  .graf .t { display:flex; justify-content:space-between; gap:8px; font-size:11.5px; color:var(--mut); }
+  .graf svg { display:block; width:100%; height:92px; margin:4px 0 2px; }
+  .graf .bar:hover .v { filter:brightness(1.3); }
+  .graf .bar:hover .fundo { fill:rgba(255, 255, 255, .05); }
+  .dupla { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .mini { background:#12141f; border:1px solid var(--linha); border-radius:10px; overflow:hidden; }
+  .mini div { display:flex; align-items:center; gap:7px; padding:4px 10px; min-height:33px; border-bottom:1px solid #1d2135; }
+  .mini div:last-child { border-bottom:0; }
+  .mini .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mini .q { color:var(--mut); font-size:11.5px; white-space:nowrap; } .mini .q.v { color:var(--fg); }
+  .ic-moeda { width:16px; height:16px; vertical-align:-3px; image-rendering:pixelated; }
+  .ico { display:inline-block; flex:none; width:24px; height:24px; background-repeat:no-repeat; vertical-align:middle; }
+  img.ico { object-fit:contain; }
+  .coisa { display:flex; align-items:center; gap:7px; min-width:0; }
+  .coisa .n { overflow:hidden; text-overflow:ellipsis; max-width:200px; }
+  .tag { font-size:10.5px; font-weight:600; padding:1px 6px; border-radius:5px; background:#262a41; color:#c3c7e0; }
+  .tag.sh { background:#3a3014; color:#ffdf7a; } .tag.tr { background:#33251a; color:#ffb77a; } .tag.eu { background:#17301f; color:#8ff0a5; }
+  .vazio { padding:34px 20px; text-align:center; color:var(--mut); line-height:1.6; }
+  .vazio .ic-app { width:40px; height:40px; opacity:.6; display:block; margin:0 auto 10px; }
+  .pag { display:flex; gap:8px; align-items:center; justify-content:center; padding:10px; }
+  .link { color:#a9c2ff; cursor:pointer; } .link:hover { text-decoration:underline; }
+  .ajuda { margin:10px 14px 0; background:#16223a; border:1px solid #27446b; border-radius:10px; padding:10px 14px; line-height:1.55; }
+  .ajuda p { margin:0 0 6px; } .ajuda p:last-child { margin:0; }
+  #dica { position:fixed; z-index:20; pointer-events:none; background:#05060c; border:1px solid #454b70; border-radius:8px; padding:6px 9px; font-size:12px; line-height:1.45; box-shadow:0 8px 24px rgba(0, 0, 0, .5); }
+  #dica b { display:block; }
+  [hidden] { display:none !important; }
+  @media (max-width:1080px) { .graficos, .dupla { grid-template-columns:1fr; } }
+</style>
+<link rel="stylesheet" href="app.css">
+<script src="icones.js"></script>
+</head>
+<body>
+<header>
+  <b class="tit"><i data-ic="gt"></i> Gastos dos jogadores</b>
+  <span class="mut" id="info">Lendo as compras…</span>
+  <span class="sp"></span>
+  <button id="como">Como funciona</button>
+</header>
+<div class="ajuda" id="ajuda" hidden>
+  <p><b>De onde vem:</b> da Tabela de preços do jogo, que mostra o comprador, o vendedor e o valor de cada venda do Mercado. O app já lê essa tabela para os monitores de preço; aqui ele guarda quem comprou.</p>
+  <p><b>O que não entra:</b> compra na loja do jogo, depósito e troca direta entre jogadores. O jogo não mostra isso a ninguém.</p>
+  <p><b>Transferência:</b> venda entre contas que parecem ser da mesma pessoa (Fulano e Fulano2, ou quem só compra do mesmo vendedor). Fica fora dos totais, porque não é gasto; marque a caixa para contar.</p>
+  <p id="cobre"></p>
+</div>
+<div class="filtros">
+  <span class="seg" id="periodo"><button data-v="hoje">Hoje</button><button data-v="ontem">Ontem</button><button data-v="7">7 dias</button><button data-v="30">30 dias</button><button data-v="tudo">Tudo</button></span>
+  <input type="date" id="dia" title="Um dia só">
+  <span class="seg" id="tipo"><button data-v="">Pokémon e itens</button><button data-v="0">Pokémon</button><button data-v="1">Itens</button></span>
+  <input type="search" id="busca" placeholder="Procurar jogador" style="width:190px">
+  <label title="Só os jogadores que você marcou com a estrela"><input type="checkbox" id="so"> Só os marcados ★</label>
+  <label title="Vendas entre contas da mesma pessoa"><input type="checkbox" id="transf"> Contar transferências</label>
+</div>
+<div class="cards">
+  <div class="card"><span><img class="ic-moeda" src="gema.png" alt=""> Gasto em gemas</span><b id="cG">–</b><small id="cG2"></small></div>
+  <div class="card"><span><img class="ic-moeda" src="ouro.png" alt=""> Gasto em coins</span><b id="cC">–</b><small id="cC2"></small></div>
+  <div class="card"><span>Jogadores que compraram</span><b id="cJ">–</b><small id="cJ2"></small></div>
+  <div class="card"><span>Compras</span><b id="cN">–</b><small id="cN2"></small></div>
+</div>
+<div class="corpo">
+  <section class="painel">
+    <div class="abas" id="abas"><button data-a="jogadores" class="on">Jogadores</button><button data-a="caras">Maiores compras</button><button data-a="recentes">Últimas compras</button>
+      <span class="sp"></span><span class="seg" id="moeda" hidden><button data-v="1">Gemas</button><button data-v="0">Coins</button></span></div>
+    <div class="rola" id="lista"></div>
+  </section>
+  <section class="painel"><div class="rola" id="det"></div></section>
+</div>
+<div id="dica" hidden></div>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const op = { periodo: '7', dia: '', tipo: '', ordem: 'gemas', busca: '', so: false, transf: false, aba: 'jogadores', moeda: 1, sel: null, pag: 0, ordemC: 'recentes', moedaC: '' };
+  let N = null, pedido = 0, pedidoD = 0, ultimaLista = null;
+  const n0 = v => Math.round(v).toLocaleString('pt-BR');
+  const curto = v => {
+    for (const [lim, div, s] of [[1e12, 1e12, 'T'], [1e9, 1e9, 'B'], [1e6, 1e6, 'M'], [1e4, 1e3, 'K']]) if (v >= lim) { const d = v / div; return d.toLocaleString('pt-BR', { maximumFractionDigits: d >= 100 ? 0 : d >= 10 ? 1 : 2 }) + s; }
+    return n0(v);
+  };
+  const gemas = v => (v >= 1e7 ? curto(v) : n0(v));
+  const fmt = (v, m) => (m ? gemas(v) : curto(v));
+  const val = (v, m) => `<img class="ic-moeda" src="${m ? 'gema.png' : 'ouro.png'}" alt="${m ? 'gemas' : 'coins'}"> ${fmt(v, m)}`;
+  const num = (v, m) => (v ? fmt(v, m) : '<span class="zero">0</span>');
+  const diaN = d => d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate();
+  const diaD = n => new Date(Math.floor(n / 1e4), Math.floor(n / 100) % 100 - 1, n % 100);
+  const ddmm = n => `${String(n % 100).padStart(2, '0')}/${String(Math.floor(n / 100) % 100).padStart(2, '0')}`;
+  const quando = s => { const d = new Date(s * 1000); return `${ddmm(diaN(d))} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; };
+  const faz = s => { const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60)), d = Math.round(m / 1440); return m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${d} ${d === 1 ? 'dia' : 'dias'}`; };
+  function periodo() {
+    const h = new Date(); h.setHours(0, 0, 0, 0);
+    const menos = n => { const d = new Date(h); d.setDate(d.getDate() - n); return diaN(d); };
+    if (op.dia) { const n = Number(op.dia.replace(/-/g, '')); return { de: n, ate: n, txt: `em ${ddmm(n)}` }; }
+    if (op.periodo === 'hoje') return { de: diaN(h), ate: diaN(h), txt: 'hoje' };
+    if (op.periodo === 'ontem') return { de: menos(1), ate: menos(1), txt: 'ontem' };
+    if (op.periodo === 'tudo') return { txt: 'desde o começo' };
+    return { de: menos(Number(op.periodo) - 1), ate: diaN(h), txt: `nos últimos ${op.periodo} dias` };
+  }
+  const base = () => { const p = periodo(); return { de: p.de, ate: p.ate, tipo: op.tipo === '' ? null : Number(op.tipo), transf: op.transf }; };
+  const fav = n => N?.favoritos.includes(n);
+
+  // O nome e o desenho do que foi comprado
+  function desenho(tipo, ref) {
+    if (tipo === 1) return N.icones[ref] ? `<img class="ico" src="${N.icones[ref]}" alt="">` : '<i class="ico"></i>';
+    const i = N.lugar[ref];
+    if (i == null || !N.folha) return '<i class="ico"></i>';
+    const c = i % N.folha.cols, r = Math.floor(i / N.folha.cols);
+    return `<i class="ico pk" style="background-size:${N.folha.cols * 24}px auto;background-position:-${c * 24}px -${r * 24}px"></i>`;
+  }
+  const nomeDe = (tipo, ref, det) => (tipo === 1 ? N.itens[ref] || det || `item ${ref}` : N.especies[ref] || `espécie ${ref}`);
+  function coisa(tipo, ref, qtd, det) {
+    let x = '';
+    if (tipo === 0 && det) {
+      const [nv, nota, sh, pot] = det.split('|');
+      x = (nota ? `<span class="tag" title="Nota do jogo, de 0 a 10">N ${Number(nota).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}</span>` : '') + (nv ? `<span class="tag">Nv ${esc(nv)}</span>` : '') +
+        (pot ? `<span class="tag" title="Potência">P${esc(pot)}</span>` : '') + (sh ? '<span class="tag sh">Shiny</span>' : '');
+    }
+    const n = esc(nomeDe(tipo, ref, det));
+    return `<span class="coisa">${desenho(tipo, ref)}<span class="n" title="${n}">${tipo === 1 && qtd > 1 ? n0(qtd) + '× ' : ''}${n}</span>${x}</span>`;
+  }
+
+  const COLS = [['gemas', 'Gemas'], ['coins', 'Coins'], ['n', 'Compras'], ['ult', 'Última']];
+  function pintarJogadores(r) {
+    if (!r.linhas.length) {
+      $('lista').innerHTML = `<div class="vazio">${icone('gt')}${op.so && !N.favoritos.length ? 'Nenhum jogador marcado ainda.<br>Clique na ★ ao lado de um nome para acompanhar.' : op.busca ? 'Nenhum jogador com esse nome comprou neste período.' : 'Nenhuma compra neste período.'}</div>`;
+      return;
+    }
+    const cab = COLS.map(([k, t]) => `<th class="r${op.ordem === k ? ' on' : ''}" data-o="${k}" title="Ordenar por ${t.toLowerCase()}">${t}${op.ordem === k ? ' ▼' : ''}</th>`).join('');
+    const linha = (l, i) => `<tr data-n="${esc(l[0])}" class="${l[0] === op.sel ? 'sel' : ''}"><td class="pos">${i + 1}</td><td style="padding:0"><button class="estrela ${fav(l[0]) ? 'on' : ''}" data-fav title="Acompanhar este jogador">★</button></td>
+      <td class="nome" title="${esc(l[0])}">${esc(l[0])}${N.minhas.includes(l[0].toLowerCase()) ? ' <span class="tag eu">sua conta</span>' : ''}</td><td class="r">${num(l[1], 1)}</td><td class="r">${num(l[2], 0)}</td><td class="r">${n0(l[3])}</td><td class="r mut">${faz(l[5])}</td></tr>`;
+    $('lista').innerHTML = `<table><thead><tr><th class="pos">#</th><th></th><th>Jogador</th>${cab}</tr></thead><tbody>${r.linhas.map(linha).join('')}</tbody></table>` +
+      (r.total.jogadores > r.linhas.length ? `<div class="pag mut">Os ${r.linhas.length} primeiros de ${n0(r.total.jogadores)}. Use a busca para achar alguém.</div>` : '');
+  }
+  function pintarCompras(l) {
+    if (!l.length) { $('lista').innerHTML = `<div class="vazio">${icone('gt')}Nenhuma compra neste período.</div>`; return; }
+    $('lista').innerHTML = `<table><thead><tr><th>Quando</th><th>Comprador</th><th>O que</th><th class="r">Valor</th></tr></thead><tbody>${l.map(c =>
+      `<tr data-n="${esc(c[10])}" class="${c[10] === op.sel ? 'sel' : ''}"><td class="mut">${quando(c[1])}</td><td class="nome" style="max-width:130px" title="${esc(c[10])}">${esc(c[10])}</td><td>${coisa(c[2], c[3], c[4], c[9])}</td><td class="r">${val(c[5], c[6])}</td></tr>`).join('')}</tbody></table>`;
+  }
+  async function listar() {
+    const meu = ++pedido, p = periodo(), aba = op.aba;
+    const [r, l, g] = await Promise.all([
+      api.gtPedir('ranking', { ...base(), ordem: op.ordem, busca: op.busca, so: op.so, limite: 300 }),
+      aba === 'jogadores' ? null : api.gtPedir('compras', { ...base(), ordem: aba, moeda: aba === 'caras' ? op.moeda : null, limite: 200 }),
+      api.gtPedir('resumo')]);
+    if (meu !== pedido || !N) return;
+    if (!r || r.erro) { $('info').textContent = `Não consegui ler as compras${r?.erro ? ': ' + r.erro : ''}.`; return; }
+    const t = r.total;
+    $('cG').textContent = gemas(t.gemas); $('cC').textContent = curto(t.coins); $('cJ').textContent = n0(t.jogadores); $('cN').textContent = n0(t.n);
+    $('cG2').textContent = $('cC2').textContent = p.txt;
+    $('cJ2').textContent = t.jogadores ? `média de ${gemas(t.gemas / t.jogadores)} gemas por jogador` : '';
+    $('cN2').textContent = r.linhas[0] && op.ordem !== 'ult' ? `${{ gemas: 'quem mais gastou gemas', coins: 'quem mais gastou coins', n: 'quem mais comprou' }[op.ordem]}: ${r.linhas[0][0]}` : '';
+    $('info').textContent = g?.n ? `${n0(g.n)} compras guardadas · ${n0(g.jogadores)} jogadores · a última ${faz(g.ate)}` : 'As compras ainda estão sendo lidas. Volte em alguns minutos.';
+    $('cobre').innerHTML = `<b>Desde quando:</b> pokémon desde ${g?.pkDe ? quando(g.pkDe) : '–'}; itens, todas as compras desde ${g?.itensDesde ? quando(g.itensDesde / 1000) : 'quando você ligar "Contar os vendidos" no 📈 Monitor de Preços do RMT'}. Antes disso, só as compras de item que o jogo ainda mostra${g?.fila ? ` (faltam ${g.fila} listas para ler)` : ''}. O detalhe fica guardado 90 dias para pokémon e 30 para itens; o total de cada dia, 1 ano.`;
+    const y = $('lista').scrollTop, mesma = ultimaLista === aba;
+    if (aba === 'jogadores') pintarJogadores(r); else pintarCompras(Array.isArray(l) ? l : []);
+    $('lista').scrollTop = mesma ? y : 0;
+    ultimaLista = aba;
+  }
+  const vazioDet = () => { $('det').innerHTML = `<div class="vazio">${icone('gt')}Clique num jogador para ver cada compra dele.</div>`; };
+
+  // Barras por dia, uma moeda por gráfico (as duas têm escalas muito diferentes)
+  function barras(dias, col, cor, m) {
+    const p = periodo(), ini = p.de ? diaD(p.de) : diaD(dias[0][0]), fim = p.ate ? diaD(p.ate) : new Date();
+    const mapa = new Map(dias.map(d => [d[0], d])), todos = [];
+    for (const d = new Date(ini); d <= fim && todos.length < 400; d.setDate(d.getDate() + 1)) todos.push(diaN(d));
+    const W = 320, H = 92, chao = 90, max = Math.max(1, ...dias.map(d => d[col])), passo = W / todos.length, larg = Math.min(24, Math.max(1.5, passo - 2)), q = Math.min(3, larg / 2);
+    const barra = (d, i) => {
+      const v = mapa.get(d)?.[col] || 0, h = v ? Math.max(3, v / max * (chao - 4)) : 0, x = i * passo + (passo - larg) / 2;
+      return `<g class="bar" data-dica="${esc(`${ddmm(d)}|${fmt(v, m)} ${m ? 'gemas' : 'coins'}|${n0(mapa.get(d)?.[3] || 0)} compras no dia`)}"><rect class="fundo" x="${i * passo}" y="0" width="${passo}" height="${chao}" fill="transparent"/>` +
+        (h ? `<path class="v" d="M${x} ${chao}v${q - h}q0 ${-q} ${q} ${-q}h${larg - 2 * q}q${q} 0 ${q} ${q}v${h - q}z" fill="${cor}"/>` : '') + '</g>';
+    };
+    const rot = todos.length <= 8 ? todos.map((_, i) => i) : [0, Math.floor((todos.length - 1) / 2), todos.length - 1];
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Gasto por dia em ${m ? 'gemas' : 'coins'}"><line x1="0" y1="${chao}" x2="${W}" y2="${chao}" stroke="#333853" vector-effect="non-scaling-stroke"/>${todos.map(barra).join('')}</svg>` +
+      `<div class="t" style="${todos.length <= 8 ? 'justify-content:space-around' : ''}">${rot.map(i => `<span>${ddmm(todos[i])}</span>`).join('')}</div>`;
+  }
+  function tabelaCompras(r) {
+    if (!r.compras.length) return '<div class="vazio">Nenhuma compra com este filtro.</div>';
+    const paginas = Math.ceil(r.n / r.porPagina);
+    const linha = c => `<tr><td class="mut">${quando(c[1])}</td><td>${coisa(c[2], c[3], c[4], c[9])}</td>
+      <td class="nome" style="max-width:150px;font-weight:400"><span class="link" data-ver="${esc(c[7])}" title="Ver os gastos de ${esc(c[7])}">${esc(c[7])}</span>${c[8] ? ' <span class="tag tr" title="Parecem ser contas da mesma pessoa">transferência</span>' : ''}</td>
+      <td class="r" title="${c[4] > 1 ? `${fmt(c[5] / c[4], c[6])} cada` : ''}">${val(c[5], c[6])}</td></tr>`;
+    return `<table><thead><tr><th>Quando</th><th>O que comprou</th><th>De quem</th><th class="r">Valor</th></tr></thead><tbody>${r.compras.map(linha).join('')}</tbody></table>` +
+      (paginas > 1 ? `<div class="pag"><button data-pag="-1" ${r.pagina ? '' : 'disabled'}>Anterior</button><span class="mut">${r.pagina + 1} de ${n0(paginas)}</span><button data-pag="1" ${r.pagina + 1 < paginas ? '' : 'disabled'}>Próxima</button></div>` : '');
+  }
+  const ligarSeg = () => { for (const k of ['ordemC', 'moedaC']) if ($(k)) for (const b of $(k).children) b.classList.toggle('on', b.dataset.v === String(op[k])); };
+  const pedirCompras = extra => api.gtPedir('jogador', { ...base(), nome: op.sel, ordem: op.ordemC, moeda: op.moedaC === '' ? null : Number(op.moedaC), pagina: op.pag, porPagina: 50, ...extra });
+  async function detalhar(manter) {
+    if (!op.sel) return vazioDet();
+    const meu = ++pedidoD, nome = op.sel, r = await pedirCompras({ foco: op.ordem === 'coins' ? 0 : 1 });
+    if (meu !== pedidoD || !r || r.erro) return;
+    const p = periodo(), titulo = `<h1>${esc(nome)}<button class="estrela ${fav(nome) ? 'on' : ''}" data-favd title="Acompanhar este jogador">★</button></h1>`;
+    if (!r.achou || !r.dias.length) {
+      $('det').innerHTML = `<div class="det">${titulo}<div class="vazio">${r.achou && r.primeira ? `Nenhuma compra ${p.txt}.<br>A última foi ${faz(r.ult)}. <span class="link" data-tudo>Ver tudo</span>` : 'Nenhuma compra guardada deste jogador: aqui ele só aparece vendendo.'}</div></div>`;
+      return;
+    }
+    const soma = (t, m) => r.partes.filter(x => (t == null || x[0] === t) && x[1] === m).reduce((s, x) => [s[0] + x[2], s[1] + x[3]], [0, 0]);
+    const g = soma(null, 1), c = soma(null, 0);
+    const parte = m => { const pk = soma(0, m)[1], it = soma(1, m)[1]; return pk && it ? `${fmt(pk, m)} em pokémon, ${fmt(it, m)} em itens` : pk ? 'tudo em pokémon' : it ? 'tudo em itens' : 'nada'; };
+    const graf = (col, cor, m, t) => `<div class="graf"><div class="t"><span>${t}</span><span>maior dia: ${fmt(Math.max(...r.dias.map(d => d[col])), m)}</span></div>${barras(r.dias, col, cor, m)}</div>`;
+    const valores = (a, b) => `<span class="q v">${a ? val(a, 1) : ''} ${b ? val(b, 0) : ''}</span>`;
+    const y = $('det').scrollTop;
+    $('det').innerHTML = `<div class="det">
+      <div class="linha">${titulo}<span class="sp"></span><span class="mut">última compra ${faz(r.ult)} · primeira guardada em ${quando(r.primeira)}</span></div>
+      <div class="tiles">
+        <div class="tile"><span><img class="ic-moeda" src="gema.png" alt=""> Gemas ${p.txt}</span><b>${gemas(g[1])}</b><small>${parte(1)}</small></div>
+        <div class="tile"><span><img class="ic-moeda" src="ouro.png" alt=""> Coins ${p.txt}</span><b>${curto(c[1])}</b><small>${parte(0)}</small></div>
+        <div class="tile"><span>Compras</span><b>${n0(g[0] + c[0])}</b><small>${r.transf[0] ? `${op.transf ? 'contando' : 'sem contar'} ${n0(r.transf[0])} transferência${r.transf[0] > 1 ? 's' : ''}` : `${n0(g[0])} em gemas, ${n0(c[0])} em coins`}</small></div>
+      </div>
+      <div class="graficos">${graf(1, '#c95ee6', 1, 'Gemas por dia')}${graf(2, '#cc9a12', 0, 'Coins por dia')}</div>
+      <div class="dupla"><div><h2>O que mais comprou</h2><div class="mini">${r.coisas.map(x => `<div>${desenho(x[0], x[1])}<span class="n">${esc(nomeDe(x[0], x[1]))}</span><span class="q">${n0(x[0] === 1 ? x[3] : x[2])}×</span>${valores(x[4], x[5])}</div>`).join('')}</div></div>
+        <div><h2>De quem mais comprou</h2><div class="mini">${r.vendedores.map(x => `<div><span class="n"><span class="link" data-ver="${esc(x[0])}">${esc(x[0])}</span></span><span class="q">${n0(x[1])}×</span>${valores(x[2], x[3])}</div>`).join('')}</div></div></div>
+      <h2>Todas as compras<span class="sp"></span><span class="seg" id="ordemC"><button data-v="recentes">Mais novas</button><button data-v="caras">Mais caras</button></span><span class="seg" id="moedaC"><button data-v="">Todas</button><button data-v="1">Gemas</button><button data-v="0">Coins</button></span></h2>
+      <div id="compras">${tabelaCompras(r)}</div></div>`;
+    ligarSeg();
+    $('det').scrollTop = manter ? y : 0;
+  }
+  // Só a tabela de compras (trocou de página, de ordem ou de moeda)
+  async function soCompras() {
+    const nome = op.sel, r = await pedirCompras({ soCompras: true });
+    if (nome !== op.sel || !r?.compras || !$('compras')) return;
+    $('compras').innerHTML = tabelaCompras(r);
+    ligarSeg();
+  }
+  function botoes() {
+    for (const k of ['periodo', 'tipo', 'moeda']) for (const b of $(k).children) b.classList.toggle('on', b.dataset.v === String(op[k]) && !(k === 'periodo' && op.dia));
+    for (const b of $('abas').querySelectorAll('[data-a]')) b.classList.toggle('on', b.dataset.a === op.aba);
+    $('moeda').hidden = op.aba !== 'caras';
+  }
+  const tudo = () => { op.pag = 0; botoes(); listar(); detalhar(); };
+  function ver(nome) {
+    op.sel = nome; op.pag = 0;
+    for (const tr of $('lista').querySelectorAll('tr[data-n]')) tr.classList.toggle('sel', tr.dataset.n === nome);
+    detalhar();
+  }
+  async function marcar(nome) {
+    N.favoritos = await api.gtFavorito(nome, !fav(nome));
+    if (op.so) listar();
+    for (const tr of $('lista').querySelectorAll('tr[data-n]')) if (tr.dataset.n === nome) tr.querySelector('.estrela')?.classList.toggle('on', fav(nome));
+    if (op.sel === nome) $('det').querySelector('[data-favd]')?.classList.toggle('on', fav(nome));
+  }
+
+  $('periodo').onclick = e => { if (!e.target.dataset.v) return; op.periodo = e.target.dataset.v; op.dia = ''; $('dia').value = ''; tudo(); };
+  $('dia').onchange = e => { op.dia = e.target.value; tudo(); };
+  $('tipo').onclick = e => { if (e.target.dataset.v == null) return; op.tipo = e.target.dataset.v; tudo(); };
+  $('moeda').onclick = e => { if (e.target.dataset.v == null) return; op.moeda = Number(e.target.dataset.v); botoes(); ultimaLista = null; listar(); };
+  $('abas').onclick = e => { if (!e.target.dataset.a) return; op.aba = e.target.dataset.a; botoes(); listar(); };
+  let tb = null;
+  $('busca').oninput = e => { clearTimeout(tb); tb = setTimeout(() => { op.busca = e.target.value.trim(); if (op.busca && op.aba !== 'jogadores') { op.aba = 'jogadores'; botoes(); } listar(); }, 220); };
+  $('so').onchange = e => { op.so = e.target.checked; op.aba = 'jogadores'; botoes(); listar(); };
+  $('transf').onchange = e => { op.transf = e.target.checked; tudo(); };
+  $('como').onclick = () => { $('ajuda').hidden = !$('ajuda').hidden; };
+  $('lista').onclick = e => {
+    const o = e.target.closest('[data-o]');
+    if (o) { op.ordem = o.dataset.o; ultimaLista = null; listar(); return; }
+    const tr = e.target.closest('tr[data-n]');
+    if (!tr) return;
+    if (e.target.closest('[data-fav]')) marcar(tr.dataset.n); else ver(tr.dataset.n);
+  };
+  $('det').onclick = e => {
+    const a = e.target;
+    if (a.closest('[data-favd]')) return marcar(op.sel);
+    if (a.dataset.ver) return ver(a.dataset.ver);
+    if (a.dataset.tudo != null) { op.periodo = 'tudo'; op.dia = ''; $('dia').value = ''; return tudo(); }
+    if (a.dataset.pag) { op.pag += Number(a.dataset.pag); return soCompras(); }
+    const s = a.closest('.seg');
+    if (!s || a.dataset.v == null) return;
+    op[s.id] = a.dataset.v;
+    // "Mais caras" não mistura as duas moedas
+    if (s.id === 'ordemC' && a.dataset.v === 'caras' && op.moedaC === '') op.moedaC = op.ordem === 'coins' ? '0' : '1';
+    if (s.id === 'moedaC' && a.dataset.v === '') op.ordemC = 'recentes';
+    op.pag = 0;
+    soCompras();
+  };
+  $('det').onmousemove = e => {
+    const b = e.target.closest('[data-dica]'), d = $('dica');
+    d.hidden = !b;
+    if (!b) return;
+    const [t, v, n] = b.dataset.dica.split('|');
+    d.innerHTML = `<b>${esc(v)}</b>${esc(t)} · ${esc(n)}`;
+    d.style.left = Math.min(innerWidth - d.offsetWidth - 8, e.clientX + 12) + 'px';
+    d.style.top = Math.max(8, e.clientY - d.offsetHeight - 12) + 'px';
+  };
+  $('det').onmouseleave = () => { $('dica').hidden = true; };
+  // Entraram compras: a lista se atualiza; o detalhe, só se a pessoa está na primeira página dele
+  api.onGtMudou(() => { if (document.hidden || !N) return; listar(); if (op.sel && op.pag === 0 && op.ordemC === 'recentes') detalhar(true); });
+  api.onGtVer(nome => { const ir = () => (N ? ver(nome) : setTimeout(ir, 200)); ir(); });
+  (async () => {
+    N = await api.gtNomes();
+    if (N?.folha) { const st = document.createElement('style'); st.textContent = `.ico.pk{background-image:url("${N.folha.png}")}`; document.head.appendChild(st); }
+    botoes();
+    vazioDet();
+    listar();
+  })();
+</script>
+</body>
+</html>

@@ -1,6 +1,16 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.6.0', data: '20/12/2026', itens: [
+    ['🧾 Gastos dos jogadores', 'Ferramenta nova: quanto cada jogador gasta no Mercado, em gemas e em coins. Mostra quem mais gasta no dia, na semana ou no mês e, clicando num nome, cada compra dele. As compras de pokémon entram a partir de quando o Monitor de Pokémons guarda as vendas (abrir os Gastos já liga ele), e as de item, com a contagem de vendidos do Monitor de Preços ligada.'],
+    ['🎨 Visual novo', 'Cada ferramenta ganhou um ícone próprio, sem repetir, e as janelas ficaram com o mesmo visual, mais limpo.'],
+    ['✨ Shiny para vender', 'Na Melhor hunt, os shinies que mais valem pelas vendas reais e a hunt onde cada um rende mais gemas por dia, com o tempo médio até sair um.'],
+    ['💲 Precificador que aprende', 'A cada 12 horas ele estuda as vendas guardadas e passa a olhar também a força em combate: dano, resistência e PvP. A ficha mostra quanto cada status pesa no preço.'],
+    ['🏠 Melhores capturas de hoje', 'O Início ganhou uma área com as 12 melhores capturas do dia de todas as contas juntas. Clique numa captura para ver os status, os IVs, a Nota, a potência e a qualidade.'],
+    ['📺 Lives em todas as contas', 'Cada conta logada na Twitch ou na Kick ganha pontos nas próprias lives. O 📌 adiciona o streamer da live que você está vendo e a mantém aberta, os streamers do jogo no ar aparecem no painel e o ⛶ abre a live grande dentro do app (Esc volta). Se você marcar no menu do ⚡, o app também segue sozinho os streamers da lista.'],
+    ['📡 Radar por potência', 'Escolha só as potências que quiser, como P3 e P4, na lista, nos avisos e no favoritar.'],
+    ['🔧 Mais estável', 'A Beast Ball que acaba no meio do andar da Torre volta na hora para as bolas normais, a live que fica parada é aberta de novo sozinha e as lives da Twitch não carregam mais os quadros invisíveis de rastreio de anúncio.']
+  ] },
   { versao: '1.5.1', data: '17/12/2026', itens: [
     ['👀 Vistos e capturas de hoje no Início', 'Cada treinador mostra os shinies que apareceram para ele hoje e quantos pegou, e as melhores capturas do dia com a nota de cada uma.'],
     ['🔴 Beast Ball volta para a Ultra Ball', 'Na Torre, quando você captura os pokémon que faltavam do andar, o app volta para as bolas normais na hora, sem esperar você sair do andar.'],

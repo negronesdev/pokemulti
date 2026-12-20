@@ -2,10 +2,10 @@
 <!-- 🏠 Início. Repaginado em 10/12/2026 e de novo em 14/12/2026, pedido do dono: tema Pokémon (Pokébola, cores dos tipos e
      os retratos dos pokémon do jogo) e com os dados de cada
      treinador: Pokédex, shinies na conta, vistos e capturados, equipe, guild, PvP e Top Catch. Dois layouts: Painel e Lista. -->
-<html lang="pt-BR">
+<html lang="pt-BR" class="proprio">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>Início</title>
 <style>
   :root { --bg:#0a0b12; --side:#0d0e17; --card:#141626; --card2:#1a1d31; --card3:#22263f; --linha:#252944; --linha2:#323758; --fg:#eef0fb; --mut:#8f93b3; --mut2:#666a8a;
@@ -40,7 +40,11 @@
   .bloco .cab:hover { background:linear-gradient(90deg, rgba(239, 59, 59, .26), transparent); }
   .bloco .cab img { width:24px; height:24px; border-radius:7px; object-fit:cover; flex:none; }
   .bloco .cab .dir { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:20px; background:#1f2236; color:#cfd2ea; font-variant-numeric:tabular-nums; }
-  .bloco .item { margin:2px 4px; padding:6px 8px; font-size:12.5px; }
+  .bloco .item { margin:1px 4px; padding:4.5px 8px; font-size:12.5px; }
+  .bloco .gr { margin:8px 12px 2px; color:var(--mut2); font-size:10px; text-transform:uppercase; letter-spacing:.8px; font-weight:700; }
+  .bloco .gr:first-child { margin-top:4px; }
+  .item .ic .ic-app { width:17px; height:17px; display:block; }
+  .item .ic.kk .ic-app { --ic:var(--kick) !important; }
   .bloco .item:hover { box-shadow:inset 2px 0 var(--red); }
   .bloco .pad { padding:4px 0; }
   .rodape { margin-top:auto; padding:10px; border:1px solid var(--linha); border-radius:12px; background:var(--card); color:var(--mut); font-size:12px; margin-top:14px; }
@@ -134,6 +138,50 @@
   .melhores .pkh.shy { border-color:#6a5618; background:radial-gradient(circle, #3a3014, #1d1a10); }
   .melhores .pkh i.nt { position:absolute; bottom:-5px; left:50%; transform:translateX(-50%); font-style:normal; font-size:9.5px; font-weight:800; padding:0 4px; border-radius:5px; background:#0d0e18; border:1px solid var(--linha2); white-space:nowrap; font-variant-numeric:tabular-nums; }
   .melhores .vazio { color:var(--mut); font-size:11.5px; }
+  .topcap { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px; }
+  .topcap .tc { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:12px; background:var(--card); border:1px solid var(--linha); min-width:0; position:relative; }
+  .topcap .tc.shy { border-color:#6a5618; background:linear-gradient(135deg, #2a2412, var(--card)); }
+  .topcap .tc .pos { position:absolute; top:5px; left:7px; font-size:10px; font-weight:800; color:var(--mut); }
+  .topcap .tc .sp { width:52px; height:52px; display:grid; place-items:center; flex:none; }
+  .topcap .tc .tx { min-width:0; line-height:1.3; padding-right:44px; }
+  .topcap .tc .tx b { display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .topcap .tc .tx span { display:block; font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .topcap .tc .nota { position:absolute; top:6px; right:8px; font-weight:800; font-size:13px; padding:1px 6px; border-radius:6px; background:#0d0e18; border:1px solid var(--linha2); font-variant-numeric:tabular-nums; color:#ffd24a; }
+  .topcap .vazio { color:var(--mut); font-size:12px; }
+  [data-pk] { cursor:pointer; }
+  .topcap .tc:hover { border-color:var(--azul2); background:var(--card2); }
+  .melhores .pkh:hover { border-color:var(--azul2); }
+  /* 🔎 A ficha do pokémon, por cima do Início */
+  #ficha { position:fixed; inset:0; z-index:50; display:grid; place-items:center; background:rgba(5, 6, 12, .72); }
+  #ficha[hidden] { display:none; }
+  #ficha .cx { width:min(440px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; background:var(--card); border:1px solid var(--linha2); border-radius:18px; box-shadow:0 24px 70px rgba(0, 0, 0, .6); position:relative; }
+  #ficha .cx.shy { border-color:#8a7020; }
+  #ficha .fx { position:absolute; top:12px; right:12px; width:30px; height:30px; border-radius:9px; border:1px solid var(--linha2); background:#0d0e18; color:var(--fg); cursor:pointer; font-size:14px; }
+  #ficha .fx:hover { background:var(--card3); }
+  #ficha .topo { display:flex; align-items:center; gap:16px; padding:18px 54px 16px 18px; border-bottom:1px solid var(--linha); background:linear-gradient(135deg, rgba(239, 59, 59, .18), transparent 70%); }
+  #ficha .shy .topo { background:linear-gradient(135deg, rgba(255, 210, 63, .2), transparent 70%); }
+  #ficha .ret { width:104px; height:104px; flex:none; display:grid; place-items:center; border-radius:14px; background:radial-gradient(circle, #2a3052, #131626); border:1px solid var(--linha2); }
+  #ficha h3 { margin:0; font-size:20px; line-height:1.2; }
+  #ficha .mut { color:var(--mut); font-size:12px; }
+  #ficha .tipos { display:flex; gap:5px; margin-top:7px; flex-wrap:wrap; }
+  #ficha .tipos span { font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; color:#fff; text-shadow:0 1px 2px rgba(0, 0, 0, .6); }
+  #ficha .nums { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; padding:14px 18px 4px; }
+  #ficha .nums div { background:#0f111d; border:1px solid var(--linha); border-radius:10px; padding:7px 9px; min-width:0; }
+  #ficha .nums small { display:block; color:var(--mut); font-size:10px; text-transform:uppercase; letter-spacing:.4px; font-weight:700; }
+  #ficha .nums b { font-size:16px; font-variant-numeric:tabular-nums; }
+  #ficha .nums .ouro b { color:var(--ouro); }
+  #ficha table { width:calc(100% - 36px); margin:10px 18px 0; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #ficha th { font-size:10px; text-transform:uppercase; letter-spacing:.4px; color:var(--mut); text-align:left; padding:0 0 4px; }
+  #ficha td { padding:4px 0; border-top:1px solid var(--linha); }
+  #ficha td.v { font-weight:800; font-size:14px; text-align:right; padding-right:16px; width:96px; } #ficha th.v { text-align:right; padding-right:16px; }
+  #ficha td.iv { width:44%; } #ficha td.iv span { display:flex; align-items:center; gap:9px; }
+  #ficha td.iv i { flex:1; height:7px; border-radius:5px; background:#262a45; overflow:hidden; } #ficha td.iv i b { display:block; height:100%; border-radius:5px; }
+  #ficha td.iv em { font-style:normal; width:40px; text-align:right; color:var(--mut); font-size:12px; } #ficha td.iv em b { color:var(--fg); }
+  #ficha .pe { display:flex; align-items:center; gap:10px; padding:14px 18px 16px; } #ficha .pe .mut { flex:1; }
+  #ficha .pe button { height:32px; padding:0 13px; border-radius:9px; border:1px solid var(--linha2); background:var(--card3); color:var(--fg); cursor:pointer; font:inherit; font-weight:700; flex:none; }
+  #ficha .pe button:hover { border-color:var(--azul2); }
+  #ficha .msg { padding:22px 58px 22px 18px; color:var(--mut); }
+  .secTop { margin-bottom:18px; }
   .time .rot { color:var(--mut); font-size:10.5px; text-transform:uppercase; letter-spacing:.6px; font-weight:700; margin-right:6px; writing-mode:vertical-rl; transform:rotate(180deg); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; padding:9px 14px 0; }
   .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:8px; background:var(--card3); border:1px solid var(--linha2); font-size:11.5px; white-space:nowrap; }
@@ -195,27 +243,46 @@
   @media (max-width: 1100px) { .rodapeGrade { grid-template-columns:1fr; } .layouts span { display:none; } .heroi .vitrine { display:none; } }
   @media (max-width: 900px) { .app { grid-template-columns:1fr; } aside { display:none; } .status { left:0; } .lado { grid-template-columns:1fr; } .numeros { grid-template-columns:1fr 1fr; } .contas { grid-template-columns:1fr; } }
 </style>
+<link rel="stylesheet" href="app.css">
+<script src="icones.js"></script>
 </head>
 <body>
 <div class="app">
   <aside>
     <div class="marca"><i class="bola" style="--t:26px"></i>Poke<span>Multi</span></div>
-    <div class="item on"><span class="ic">🏠</span>Início</div>
-    <div class="item" data-f="avisos"><span class="ic">🔔</span>Avisos no Discord</div>
+    <div class="item on"><span class="ic"><i data-ic="inicio"></i></span>Início</div>
 
     <div class="bloco">
       <div class="cab" data-ir="pokeidle" title="Abrir as contas do PokeIdle"><img src="icone-pokeidle.png" alt=""><b>PokeIdle</b><span class="dir" id="pkConta">0/4</span></div>
       <div class="pad">
-        <div class="item" data-f="hunts"><span class="ic">🗺</span>Melhor hunt</div>
-        <div class="item" data-f="radar"><span class="ic">📡</span>Radar do Mercado</div>
-        <div class="item" data-f="shiny"><span class="ic">✨</span>Monitor de Shiny</div>
-        <div class="item" data-f="abates"><span class="ic">🗡</span>Abates</div>
+        <div class="gr">Caçar e lutar</div>
+        <div class="item" data-f="hunts"><span class="ic"><i data-ic="hu"></i></span>Melhor hunt</div>
+        <div class="item" data-f="previsao"><span class="ic"><i data-ic="nv"></i></span>Previsão de nível</div>
+        <div class="item" data-f="topcatch"><span class="ic"><i data-ic="tc"></i></span>Caça do Top Catch</div>
+        <div class="item" data-f="torre"><span class="ic"><i data-ic="to"></i></span>Torre Eterna</div>
+        <div class="item" data-f="equipes"><span class="ic"><i data-ic="eq"></i></span>Equipes de torneio</div>
+        <div class="item" data-f="abates"><span class="ic"><i data-ic="ab"></i></span>Abates</div>
+        <div class="item" data-f="shiny"><span class="ic"><i data-ic="sy"></i></span>Monitor de Shiny</div>
+        <div class="item" data-f="pokedex"><span class="ic"><i data-ic="pd"></i></span>Pokédex de consulta</div>
+        <div class="gr">Mercado</div>
+        <div class="item" data-f="precos"><span class="ic"><i data-ic="pc"></i></span>Monitor de Preços</div>
+        <div class="item" data-f="pokemons"><span class="ic"><i data-ic="pk"></i></span>Monitor de Pokémons</div>
+        <div class="item" data-f="radar"><span class="ic"><i data-ic="rd"></i></span>Radar do Mercado</div>
+        <div class="item" data-f="precificar"><span class="ic"><i data-ic="pr"></i></span>Precificador</div>
+        <div class="item" data-f="economia"><span class="ic"><i data-ic="ec"></i></span>Economia do RMT</div>
+        <div class="item" data-f="gastos"><span class="ic"><i data-ic="gt"></i></span>Gastos dos jogadores</div>
+        <div class="item" data-f="sniper"><span class="ic"><i data-ic="sn"></i></span>Sniper do Mercado</div>
+        <div class="item" data-f="caixa"><span class="ic"><i data-ic="cx"></i></span>Caixa do projeto</div>
+        <div class="gr">Contas</div>
+        <div class="item" data-f="reposicao"><span class="ic"><i data-ic="rep"></i></span>Reposição automática</div>
+        <div class="item" data-f="temas"><span class="ic"><i data-ic="tema"></i></span>Temas do jogo</div>
+        <div class="item" data-f="avisos"><span class="ic"><i data-ic="dc"></i></span>Avisos no Discord</div>
       </div>
     </div>
 
     <div class="sec">Farming</div>
-    <div class="item" data-f="lives"><span class="ic" style="color:var(--tw)">◆</span>Twitch<span class="dir" id="lTw">0 lives</span></div>
-    <div class="item" data-f="lives"><span class="ic" style="color:var(--kick)">◆</span>Kick<span class="dir" id="lKk">0 lives</span></div>
+    <div class="item" data-f="lives"><span class="ic"><i data-ic="tw"></i></span>Twitch<span class="dir" id="lTw">0 lives</span></div>
+    <div class="item" data-f="lives"><span class="ic kk"><i data-ic="kick"></i></span>Kick<span class="dir" id="lKk">0 lives</span></div>
     <div class="rodape" id="rodape">Carregando…</div>
   </aside>
   <main>
@@ -236,6 +303,7 @@
   </main>
 </div>
 <div class="status" id="status"></div>
+<div id="ficha" hidden></div>
 <script>
   const $ = id => document.getElementById(id);
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -294,18 +362,18 @@
         </div>
       </div>
       ${x || col ? `<div class="stats">
-        <div class="st ou" title="Shinies que a conta tem agora"><div class="r">✨ Shinies</div><div class="v">${num(col?.shinies)}<small> de ${num(col?.total)}</small></div></div>
-        <div class="st ou" title="${esc(vistosTit(c))}"><div class="r">👀 Vistos hoje</div><div class="v">${c.shHoje ? num(c.shHoje.vistos) : '—'}<small> · ${c.shHoje ? num(c.shHoje.pegos) : '—'} pegos</small></div></div>
+        <div class="st ou" title="Shinies que a conta tem agora"><div class="r">${icone('sy')} Shinies</div><div class="v">${num(col?.shinies)}<small> de ${num(col?.total)}</small></div></div>
+        <div class="st ou" title="${esc(vistosTit(c))}"><div class="r">${icone('olho')} Vistos hoje</div><div class="v">${c.shHoje ? num(c.shHoje.vistos) : '—'}<small> · ${c.shHoje ? num(c.shHoje.pegos) : '—'} pegos</small></div></div>
         <div class="st vm" title="Espécies capturadas e espécies vistas na Pokédex"><div class="r">Pokédex</div><div class="v">${num(x?.pegas)}<small> / ${num(x?.vistas)}</small></div></div>
         <div class="st az" title="Abates e capturas da vida toda"><div class="r">Abates</div><div class="v">${curto(x?.abates)}<small> · ${curto(x?.capturas)} 🎯</small></div></div>
       </div>` : ''}
       ${melhores(c)}
       ${eq.length ? `<div class="time"><span class="rot">Equipe</span>${slots}</div>` : ''}
       <div class="chips">
-        ${c.abates != null ? `<span class="chip">🗡 <b>${curto(c.abates)}</b> abates hoje</span>` : ''}
+        ${c.abates != null ? `<span class="chip">${icone('ab')} <b>${curto(c.abates)}</b> abates hoje</span>` : ''}
         ${c.shinies?.length ? `<span class="chip sh" title="${esc(c.shinies.join(', '))}">✨ <b>${c.shinies.length}</b> shiny hoje</span>` : ''}
-        ${c.topCatch != null ? `<span class="chip" title="Capturas no Top Catch desta semana">🏆 Top Catch <b>${num(c.topCatch)}</b></span>` : ''}
-        ${c.pvp ? `<span class="chip pvp" title="PvP ranqueado (do tracker, lido pela janela de Equipes)">⚔ ${esc(maiusc(c.pvp.rotulo))} <b>${num(c.pvp.pontos)}</b>${c.pvp.posicao ? ` · ${num(c.pvp.posicao)}º` : ''}</span>` : ''}
+        ${c.topCatch != null ? `<span class="chip" title="Capturas no Top Catch desta semana">${icone('tc')} Top Catch <b>${num(c.topCatch)}</b></span>` : ''}
+        ${c.pvp ? `<span class="chip pvp" title="PvP ranqueado (do tracker, lido pela janela de Equipes)">${icone('eq')} ${esc(maiusc(c.pvp.rotulo))} <b>${num(c.pvp.pontos)}</b>${c.pvp.posicao ? ` · ${num(c.pvp.posicao)}º` : ''}</span>` : ''}
         ${col?.p5 ? `<span class="chip" title="Pokémon com potência 5">⭐ <b>${num(col.p5)}</b> P5</span>` : ''}
         ${c.voto ? '<span class="chip voto">🗳 voto liberado</span>' : ''}${raros}
       </div>
@@ -323,8 +391,15 @@
   function melhores(c) {
     const k = c.capturas;
     if (!k) return '';
-    const pks = k.melhores.map(p => `<span class="pkh${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''}`)}">${spr(p.sp, 36, p.shiny)}${p.nota != null ? `<i class="nt">${p.nota.toFixed(1)}</i>` : ''}</span>`).join('');
+    const pks = k.melhores.map(p => `<span data-pk="${c.i}:${p.id}" class="pkh${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''} · clique para ver os status`)}">${spr(p.sp, 36, p.shiny)}${p.nota != null ? `<i class="nt">${p.nota.toFixed(1)}</i>` : ''}</span>`).join('');
     return `<div class="melhores"><span class="rot" title="Pokémon que a conta capturou hoje">Capturas hoje<b>${num(k.n)}</b></span>${pks || '<span class="vazio">nenhuma ainda hoje</span>'}</div>`;
+  }
+  // 🏅 As melhores capturas de hoje, das contas todas juntas
+  function topCapturas(d) {
+    const t = d.melhoresHoje;
+    if (!t) return '';
+    const cards = t.lista.map((p, n) => `<div data-pk="${p.conta}:${p.id}" class="tc${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · ${p.dono} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''} · clique para ver os status`)}"><span class="pos">${n + 1}</span><span class="sp">${spr(p.sp, 48, p.shiny)}</span><span class="tx"><b>${esc(p.nome)}</b><span>${esc(p.dono)}</span><span>Nv ${num(p.nivel)} · P${p.pot}</span></span>${p.nota != null ? `<span class="nota">${p.nota.toFixed(2)}</span>` : ''}</div>`).join('');
+    return `<section class="secTop"><h2>${icone('medalha')} Melhores capturas de hoje <small>todas as contas · ${num(t.n)} capturas</small></h2><div class="topcap">${cards || '<span class="vazio">nenhuma captura ainda hoje</span>'}</div></section>`;
   }
   function linha(c) {
     const [dot, estado] = estadoDe(c);
@@ -363,7 +438,7 @@
     const lv = [...d.lives].sort((a, b) => b.tocando - a.tocando || (b.pontos ?? -1) - (a.pontos ?? -1));
     return `<div class="hoje"><div><span class="mut" style="font-size:12px"><span style="color:var(--tw)">◆</span> Twitch hoje</span><b>+${num(d.ganho.twitch)}</b><span class="mut" style="font-size:11px">pontos · ${num(d.baus)} baús</span></div>
         <div><span class="mut" style="font-size:12px"><span style="color:var(--kick)">◆</span> Kick hoje</span><b>+${num(d.ganho.kick)}</b><span class="mut" style="font-size:11px">pontos</span></div></div>
-      <div class="lives">${lv.length ? lv.slice(0, 14).map(l => `<div class="live${l.tocando ? '' : ' parada'}"><span class="pl ${l.plat}">${l.plat === 'kick' ? 'K' : 'T'}</span><span class="nm">${esc(l.login)}</span><span class="pt">${l.tocando ? 'tocando' : 'parada'}${l.pontos != null ? ' · ' + num(l.pontos) + ' pts' : ''}</span></div>`).join('') : '<div class="mut">Nenhuma live na lista.</div>'}</div>`;
+      <div class="lives">${lv.length ? lv.map(l => `<div class="live${l.tocando ? '' : ' parada'}" title="${esc(l.login)} na ${l.plat === 'kick' ? 'Kick' : 'Twitch'}, com a conta ${esc(l.nome)}${l.chat ? ' (só o chat: não ganha pontos)' : ''}"><span class="pl ${l.plat}">${l.plat === 'kick' ? 'K' : 'T'}</span><span class="nm">${esc(l.login)}</span><span class="mut" style="font-size:11px;white-space:nowrap">${l.fixo ? '📌 ' : ''}${esc(l.nome)}</span><span class="pt">${l.tocando ? 'tocando' : l.chat ? 'só chat, sem pontos' : 'parada'}${l.pontos != null ? ' · ' + num(l.pontos) + ' pts' : ''}</span></div>`).join('') : '<div class="mut">Nenhuma live na lista.</div>'}</div>`;
   }
 
   function desenhar(d) {
@@ -379,28 +454,28 @@
     pil.hidden = !pk.length;
     pil.className = 'pilula' + (on === pk.length ? '' : on ? ' meio' : ' ruim');
     pil.textContent = on === pk.length ? 'tudo certo' : `${pk.length - on} parada${pk.length - on === 1 ? '' : 's'}`;
-    $('subtitulo').textContent = `${num(total)} pokémon nas ${pk.length} contas · ${num(shConta)} shinies · ${tocando.length} ${tocando.length === 1 ? 'live tocando' : 'lives tocando'}${d.pausado ? ' (pausadas)' : ''}${d.ultra ? ' · 🍃 Ultra leve' : ''}`;
+    $('subtitulo').textContent = `${num(total)} pokémon nas ${pk.length} contas · ${num(shConta)} shinies · ${tocando.length} ${tocando.length === 1 ? 'live tocando' : 'lives tocando'}${d.pausado ? ' (pausadas)' : ''}${d.ultra ? ' · Ultra leve' : ''}`;
     // A vitrine: o pokémon em campo de cada conta
     $('vitrine').innerHTML = SPR ? pk.filter(c => c.pk).map(c => `<span title="${esc(c.nome)}: ${esc(c.pk.nome)} Nv ${num(c.pk.nivel)}">${spr(c.pk.sp, 64, c.pk.shiny)}</span>`).join('') : '';
 
     $('numeros').innerHTML = [
       { c: '#ef3b3b', t: '<i class="bola" style="--t:14px"></i> Treinadores', v: `${on}<small>/${pk.length}</small>`, s: on === pk.length ? 'todos conectados' : `${pk.length - on} fora` },
-      { c: '#ffd23f', c2: '#ffe68a', t: '✨ Shinies nas contas', v: num(shConta), s: `<b>+${shHoje}</b> hoje` },
-      { c: '#ffd23f', c2: '#ffe68a', t: '👀 Shinies vistos hoje', v: temHoje ? num(vHoje) : '—', s: `${curto(shVistos)} na vida toda · ${curto(shPegos)} pegos` },
-      { c: '#ff6b5e', t: '📕 Pokédex', v: num(dexMax), s: lider ? `espécies · melhor: ${esc(lider.nome)}` : 'espécies capturadas' },
-      { c: '#3d7dff', c2: '#b9d0ff', t: '🗡 Abates hoje', v: curto(abates), s: `${curto(soma(c => c.dex?.abates))} na vida toda` },
-      { c: '#9146ff', t: '✨ No servidor hoje', v: num(d.shServidor?.hoje), s: 'shinies que o Monitor viu' }
-    ].map(n => `<div class="num" style="--c:${n.c}${n.c2 ? `;--c2:${n.c2}` : ''}"><div class="t">${n.t}</div><div class="v">${n.v}</div><div class="d">${n.s}</div></div>`).join('');
+      { c: '#ffd23f', c2: '#ffe68a', i: 'sy', t: 'Shinies nas contas', v: num(shConta), s: `<b>+${shHoje}</b> hoje` },
+      { c: '#ffd23f', c2: '#ffe68a', i: 'olho', t: 'Shinies vistos hoje', v: temHoje ? num(vHoje) : '—', s: `${curto(shVistos)} na vida toda · ${curto(shPegos)} pegos` },
+      { c: '#ff6b5e', i: 'pd', t: 'Pokédex', v: num(dexMax), s: lider ? `espécies · melhor: ${esc(lider.nome)}` : 'espécies capturadas' },
+      { c: '#3d7dff', c2: '#b9d0ff', i: 'ab', t: 'Abates hoje', v: curto(abates), s: `${curto(soma(c => c.dex?.abates))} na vida toda` },
+      { c: '#9146ff', i: 'shServ', t: 'No servidor hoje', v: num(d.shServidor?.hoje), s: 'shinies que o Monitor viu' }
+    ].map(n => `<div class="num" style="--c:${n.c}${n.c2 ? `;--c2:${n.c2}` : ''}"><div class="t">${n.i ? `${icone(n.i)} ` : ''}${n.t}</div><div class="v">${n.v}</div><div class="d">${n.s}</div></div>`).join('');
 
-    const cxShiny = `<section><h2>✨ Shinies do servidor <small>ao vivo</small></h2><div class="caixa">${shinyFeed(d)}</div></section>`;
-    const cxMonitor = `<section><h2>🖥 Monitor <small>a cada 5 s</small></h2><div class="caixa">${monitor(d)}</div></section>`;
-    const cxFarming = `<section><h2>📺 Farming</h2><div class="caixa">${farming(d, tocando)}</div></section>`;
+    const cxShiny = `<section><h2>${icone('shServ')} Shinies do servidor <small>ao vivo</small></h2><div class="caixa">${shinyFeed(d)}</div></section>`;
+    const cxMonitor = `<section><h2>${icone('monitor')} Monitor <small>a cada 5 s</small></h2><div class="caixa">${monitor(d)}</div></section>`;
+    const cxFarming = `<section><h2>${icone('tw')} Farming</h2><div class="caixa">${farming(d, tocando)}</div></section>`;
     let html;
     if (layout === 'lista') {
-      html = `<section><table class="tabela"><thead><tr><th>Treinador</th><th>Nível</th><th>Em campo</th><th>Onde</th><th class="n">Shinies</th><th class="n">Vistos hoje</th><th class="n">Capturas hoje</th><th class="n">Pokédex</th><th class="n">Abates hoje</th><th>Saldo</th><th>Estado</th></tr></thead>
+      html = `${topCapturas(d)}<section><table class="tabela"><thead><tr><th>Treinador</th><th>Nível</th><th>Em campo</th><th>Onde</th><th class="n">Shinies</th><th class="n">Vistos hoje</th><th class="n">Capturas hoje</th><th class="n">Pokédex</th><th class="n">Abates hoje</th><th>Saldo</th><th>Estado</th></tr></thead>
         <tbody>${pk.map(linha).join('')}</tbody></table></section><div class="rodapeGrade">${cxShiny}${cxMonitor}</div><div class="rodapeGrade">${cxFarming}</div>`;
     } else {
-      html = `<div class="painel"><section><h2><i class="bola" style="--t:18px"></i>Treinadores <small>${on} de ${pk.length} em campo</small></h2><div class="contas">${pk.map(c => cartao(c, d)).join('')}</div></section>
+      html = `<div class="painel"><div>${topCapturas(d)}<section><h2><i class="bola" style="--t:18px"></i>Treinadores <small>${on} de ${pk.length} em campo</small></h2><div class="contas">${pk.map(c => cartao(c, d)).join('')}</div></section></div>
         <div class="lado">${cxShiny}${cxMonitor}${cxFarming}</div></div>`;
     }
     const sc = document.querySelector('main').scrollTop;
@@ -412,17 +487,46 @@
     $('pkConta').textContent = `${on}/${pk.length}`;
     $('lTw').textContent = `${tw} ${tw === 1 ? 'live' : 'lives'}`;
     $('lKk').textContent = `${kk} ${kk === 1 ? 'live' : 'lives'}`;
-    $('rodape').innerHTML = d.ultra ? '🍃 <b style="color:#fff">Ultra leve</b> ligado: as contas fora da tela gastam o mínimo.' : 'Dica: o 🍃 Ultra leve faz as contas fora da tela gastarem menos.';
+    $('rodape').innerHTML = d.ultra ? icone('ultra') + ' <b style="color:#fff">Ultra leve</b> ligado: as contas fora da tela gastam o mínimo.' : 'Dica: o Ultra leve faz as contas fora da tela gastarem menos.';
     const m = d.monitor, p = m.parte;
     $('status').innerHTML = `<span>CPU ${m.cpu.toFixed(1).replace('.', ',')}%</span><span>RAM ${gb(m.ram)} de ${gb(m.ramPc)}</span><span>PokeIdle ${memTxt(p.contas) || '0 MB'}</span><span>Lives ${memTxt((p.twitch || 0) + (p.kick || 0)) || '0 MB'}</span><span>Placa de vídeo ${memTxt(p.gpu) || '—'}</span><span class="sp">atualizado ${new Date(d.em).toLocaleTimeString('pt-BR')}</span>`;
   }
 
-  $('corpo').addEventListener('click', e => { const c = e.target.closest('[data-i]'); if (c) api.inicioConta(Number(c.dataset.i)); });
+  $('corpo').addEventListener('click', e => { const k = e.target.closest('[data-pk]'); if (k) return abrirFicha(...k.dataset.pk.split(':').map(Number)); const c = e.target.closest('[data-i]'); if (c) api.inicioConta(Number(c.dataset.i)); });
   $('layouts').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (!b) return; layout = b.dataset.l; try { localStorage.setItem('inicio-layout', layout); } catch {} if (ultimo) desenhar(ultimo); });
   document.querySelector('aside').addEventListener('click', e => {
     const it = e.target.closest('[data-f]'); if (it) return api.inicioFerramenta(it.dataset.f);
     const ir = e.target.closest('[data-ir]'); if (ir) return api.inicioConta(0);
   });
+  // 🔎 A ficha de um pokémon: o que ele tem agora na conta. Fica fora do #corpo, que se redesenha a cada 5 s
+  const TIPO_COR = { NORMAL:'#8a8a78', FIRE:'#e0662a', WATER:'#4a7de0', ELECTRIC:'#c9a21a', GRASS:'#5aa83e', ICE:'#58b0b0', FIGHTING:'#b5342c', POISON:'#93409a', GROUND:'#b8963f', FLYING:'#7d6fd6', PSYCHIC:'#e0487a', BUG:'#8a991c', ROCK:'#9c8734', GHOST:'#6a5491', DRAGON:'#6034e0', DARK:'#65503f', STEEL:'#8181a3', FAIRY:'#d06f88' };
+  const STATS = [['hp', 'HP'], ['atk', 'Ataque'], ['def', 'Defesa'], ['spAtk', 'Ataque esp.'], ['spDef', 'Defesa esp.'], ['speed', 'Velocidade']];
+  let fichaDe = '';
+  const fecharFicha = () => { fichaDe = ''; $('ficha').hidden = true; };
+  async function abrirFicha(conta, id) {
+    const chave = fichaDe = `${conta}:${id}`, dono = ultimo?.contas?.find(c => c.i === conta)?.nome || '';
+    const caixa = (dentro, shy) => { $('ficha').innerHTML = `<div class="cx${shy ? ' shy' : ''}"><button class="fx" title="Fechar (Esc)">✕</button>${dentro}</div>`; $('ficha').hidden = false; };
+    caixa('<div class="msg">Lendo o pokémon na conta…</div>');
+    const r = await api.inicioPk(conta, id).catch(() => null);
+    if (fichaDe !== chave) return; // fechou ou clicou em outro enquanto lia
+    if (!r?.pk) return caixa(`<div class="msg">${esc(r?.erro || 'Não deu para ler o pokémon agora.')}</div>`);
+    const p = r.pk, ivT = p.ivs ? STATS.reduce((s, [k]) => s + p.ivs[k], 0) : null, dec = (v, n) => v.toLocaleString('pt-BR', { minimumFractionDigits: n, maximumFractionDigits: n });
+    const temSt = p.stats && STATS.some(([k]) => p.stats[k] > 0), val = k => num(Math.round(k === 'hp' && p.hpMax ? p.hpMax : p.stats[k]));
+    const cor = v => v >= 28 ? 'var(--ok)' : v >= 20 ? 'var(--azul2)' : v >= 10 ? 'var(--aviso)' : 'var(--ruim)';
+    const extras = [p.zmove && `Z-Move ${p.zmove}`, p.aoe && 'TM AoE', p.refino > 0 && `refino +${num(p.refino)}`].filter(Boolean);
+    caixa(`<div class="topo"><span class="ret">${spr(p.sp, 92, p.shiny)}</span><div><h3>${p.shiny ? '✨ ' : ''}${esc(p.nome)}</h3>
+        <div class="mut">${p.apelido && p.apelido !== p.nome ? `${esc(p.apelido)} · ` : ''}${esc(dono)} · Nv ${num(p.nivel)}${p.onde ? ` · ${esc(p.onde)}` : ''}</div>
+        <div class="tipos">${p.tipos.map(t => `<span style="background:${TIPO_COR[t.toUpperCase()] || '#555'}">${esc(t.toUpperCase())}</span>`).join('')}</div></div></div>
+      <div class="nums"><div class="ouro"><small>Nota</small><b>${p.nota != null ? dec(p.nota, 2) : '—'}</b></div><div><small>Potência</small><b>P${p.pot}</b></div><div><small>Qualidade</small><b>${p.q ? dec(p.q, 3) : '—'}</b></div><div><small>IV total</small><b>${ivT != null ? ivT : '—'}</b><span class="mut"> /192</span></div></div>
+      ${p.ivs || temSt ? `<table><thead><tr><th>Status</th>${temSt ? '<th class="v">Agora</th>' : ''}<th>IV</th></tr></thead><tbody>${STATS.map(([k, n]) => `<tr><td>${n}</td>${temSt ? `<td class="v">${val(k)}</td>` : ''}<td class="iv">${p.ivs ? `<span><i><b style="width:${p.ivs[k] / 32 * 100}%;background:${cor(p.ivs[k])}"></b></i><em><b>${p.ivs[k]}</b>/32</em></span>` : '—'}</td></tr>`).join('')}</tbody></table>` : ''}
+      <div class="pe"><span class="mut">${p.em ? `Capturado em ${new Date(p.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}${extras.length ? `<br>${esc(extras.join(' · '))}` : ''}</span><button data-conta="${conta}">Ir para a conta</button></div>`, p.shiny);
+  }
+  $('ficha').addEventListener('click', e => {
+    const b = e.target.closest('[data-conta]');
+    if (b) { fecharFicha(); return api.inicioConta(Number(b.dataset.conta)); }
+    if (e.target === $('ficha') || e.target.closest('.fx')) fecharFicha();
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && fichaDe) fecharFicha(); });
   let ultimo = null;
   api.onInicio(d => { ultimo = d; desenhar(d); });
 </script>

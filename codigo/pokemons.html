@@ -2,24 +2,24 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>Monitor de Pokémons</title>
 <style>
-  :root { --bg:#151515; --box:#1f1f23; --linha:#2a2a30; --fg:#eee; --mut:#9a9a9a; --sobe:#3fb950; --desce:#f0544f; --gema:#e879f9; --coin:#f5c518; --azul:#8ab4f8; --op:#22d3ee; --shiny:#ffd166; }
+  :root { --bg:#0f1019; --box:#171a29; --linha:#282c44; --fg:#eee; --mut:#9a9a9a; --sobe:#3fb950; --desce:#f0544f; --gema:#e879f9; --coin:#f5c518; --azul:#8ab4f8; --op:#22d3ee; --shiny:#ffd166; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px system-ui, "Segoe UI", sans-serif; }
   body { display:flex; flex-direction:column; }
   header { display:flex; align-items:center; gap:10px; padding:10px 12px; border-bottom:1px solid var(--linha); flex-wrap:wrap; }
   .mut { color:var(--mut); font-size:12px; }
   .sp { flex:1; }
-  button { height:28px; padding:0 10px; border-radius:6px; border:1px solid #3a3a42; background:#26262c; color:var(--fg); cursor:pointer; font:inherit; }
-  button:hover { background:#32323a; }
+  button { height:28px; padding:0 10px; border-radius:6px; border:1px solid #363c5c; background:#20243a; color:var(--fg); cursor:pointer; font:inherit; }
+  button:hover { background:#2b3050; }
   button.on, .seg button.on { background:#6b3fd6; border-color:#6b3fd6; }
   button:disabled { opacity:.5; cursor:default; }
-  .seg { display:inline-flex; border:1px solid #3a3a42; border-radius:6px; overflow:hidden; }
+  .seg { display:inline-flex; border:1px solid #363c5c; border-radius:6px; overflow:hidden; }
   .seg button { border:0; border-radius:0; background:transparent; }
-  input[type=search] { height:28px; width:170px; background:#000; color:#fff; border:1px solid #444; border-radius:6px; padding:0 8px; font:inherit; }
-  input[type=number] { width:62px; height:26px; background:#000; color:#fff; border:1px solid #444; border-radius:5px; padding:0 6px; font:inherit; }
+  input[type=search] { height:28px; width:170px; background:#000; color:#fff; border:1px solid #3c4264; border-radius:6px; padding:0 8px; font:inherit; }
+  input[type=number] { width:62px; height:26px; background:#000; color:#fff; border:1px solid #3c4264; border-radius:5px; padding:0 6px; font:inherit; }
   .controles { display:flex; gap:10px; align-items:center; padding:8px 12px; flex-wrap:wrap; border-bottom:1px solid var(--linha); }
   .rot { color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
   #opcoes { display:none; gap:14px; align-items:center; padding:8px 12px; flex-wrap:wrap; border-bottom:1px solid var(--linha); background:#1a1a1e; }
@@ -34,7 +34,7 @@
   #tipoInfo:empty { display:none; }
   .soTipo { font-size:11px; font-weight:600; padding:1px 7px; border-radius:10px; background:#3a2a10; color:var(--shiny); }
   .row { display:grid; grid-template-columns:1fr 56px 80px 80px 52px; gap:8px; align-items:center; padding:6px 12px; border-bottom:1px solid var(--linha); cursor:pointer; }
-  .row:hover { background:#1c1c20; }
+  .row:hover { background:#151826; }
   .row.on { background:#2a2238; }
   .row .n { font-weight:600; display:flex; align-items:center; gap:6px; min-width:0; }
   .row .n .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -54,7 +54,7 @@
   .lnk:hover { text-decoration:underline; }
   details.golpes { margin:4px 0 6px; }
   details.golpes summary { cursor:pointer; color:var(--mut); font-size:12px; }
-  .explica { background:#1a2430; border:1px solid #23415a; border-radius:8px; padding:8px 10px; line-height:1.5; margin:6px 0 8px; font-size:12px; }
+  .explica { background:#16223a; border:1px solid #27446b; border-radius:8px; padding:8px 10px; line-height:1.5; margin:6px 0 8px; font-size:12px; }
   .explica b { color:#fff; }
   .row .v { text-align:right; font-variant-numeric:tabular-nums; }
   .cab { position:sticky; top:0; background:var(--bg); font-size:11px; color:var(--mut); cursor:default; z-index:1; }
@@ -75,7 +75,7 @@
   .filtros { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; background:var(--box); border:1px solid var(--linha); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
   .filtros label { display:flex; align-items:center; gap:4px; font-size:12px; color:var(--mut); }
   .filtros input[type=number] { width:58px; }
-  .filtros select { height:26px; background:#000; color:#fff; border:1px solid #444; border-radius:5px; font:inherit; }
+  .filtros select { height:26px; background:#000; color:#fff; border:1px solid #3c4264; border-radius:5px; font:inherit; }
   th.ord { cursor:pointer; user-select:none; white-space:nowrap; }
   th.ord:hover { color:#fff; }
   th.ord.on { color:var(--op); }
@@ -89,14 +89,14 @@
   .al:hover { color:#fff; }
   .al .q { color:var(--mut); width:86px; flex-shrink:0; }
   .vazio { padding:24px; color:var(--mut); text-align:center; line-height:1.6; }
-  #tip { position:fixed; pointer-events:none; background:#000; border:1px solid #444; border-radius:6px; padding:6px 8px; font-size:12px; display:none; z-index:9; white-space:pre; }
+  #tip { position:fixed; pointer-events:none; background:#000; border:1px solid #3c4264; border-radius:6px; padding:6px 8px; font-size:12px; display:none; z-index:9; white-space:pre; }
   /* Período: as últimas 24 h, 7 ou 30 dias, ou um dia do calendário */
   .diaNav { display:inline-flex; gap:4px; align-items:center; }
   .diaNav button { padding:0 8px; }
-  select.dia { height:28px; background:#000; color:#fff; border:1px solid #444; border-radius:6px; font:inherit; padding:0 4px; max-width:250px; }
+  select.dia { height:28px; background:#000; color:#fff; border:1px solid #3c4264; border-radius:6px; font:inherit; padding:0 4px; max-width:250px; }
   select.dia.on { border-color:#6b3fd6; background:#2a2238; }
   tr.clic { cursor:pointer; }
-  tr.clic:hover td { background:#1c1c20; }
+  tr.clic:hover td { background:#151826; }
   tr.dsel td, tr.dsel:hover td { background:#2a2238; }
   tr.transf td { color:#6f6f6f; }
   .stat.clic { cursor:pointer; }
@@ -122,11 +122,11 @@
   .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
   .pill.bom { background:#12301c; color:#7ee787; }
   .pill.ruim { background:#3a1f1f; color:#ff9a94; }
-  .pill.neutro { background:#26262c; color:var(--mut); font-weight:400; }
+  .pill.neutro { background:#20243a; color:var(--mut); font-weight:400; }
   .focoTxt { font-size:12px; font-weight:400; color:var(--mut); }
   .guia { color:var(--mut); font-size:12px; line-height:1.5; margin:0 0 8px; }
   .guia b { color:#ddd; }
-  #ajuda { display:none; padding:10px 14px; border-bottom:1px solid var(--linha); background:#1a2430; line-height:1.55; font-size:12.5px; max-height:45%; overflow-y:auto; }
+  #ajuda { display:none; padding:10px 14px; border-bottom:1px solid var(--linha); background:#16223a; line-height:1.55; font-size:12.5px; max-height:45%; overflow-y:auto; }
   #ajuda.aberto { display:block; }
   #ajuda dl { display:grid; grid-template-columns:max-content 1fr; gap:3px 14px; margin:6px 0 0; }
   #ajuda dt { font-weight:600; color:#fff; }
@@ -138,10 +138,12 @@
   details.avanc summary { cursor:pointer; color:var(--mut); font-size:12px; margin-bottom:6px; }
   details.avanc summary:hover { color:#fff; }
 </style>
+<link rel="stylesheet" href="app.css">
+<script src="icones.js"></script>
 </head>
 <body>
 <header>
-  <b>🐉 Monitor de Pokémons</b>
+  <b><i data-ic="pk"></i> Monitor de Pokémons</b>
   <span class="mut" id="info"></span>
   <span class="sp"></span>
   <button id="sino" title="Anúncios bem abaixo do valor, dos pokémons que você marcou com ★">🔔 Pechinchas</button>
@@ -705,7 +707,7 @@
     const X = n => L + (x1 === x0 ? 0.5 : (n - x0) / (x1 - x0)) * (W - L - R);
     const Y = p => T + (1 - (Math.min(y1, Math.max(y0, Math.log10(p))) - y0) / Math.max(1, y1 - y0)) * (H - T - B);
     let s = `<svg width="${W}" height="${H}" style="display:block">`;
-    for (let e = y0; e <= y1; e++) s += `<line x1="${L}" x2="${W - R}" y1="${Y(10 ** e)}" y2="${Y(10 ** e)}" stroke="#2a2a30"/><text x="${L - 6}" y="${Y(10 ** e) + 4}" fill="#9a9a9a" font-size="11" text-anchor="end">${fmt(10 ** e)}</text>`;
+    for (let e = y0; e <= y1; e++) s += `<line x1="${L}" x2="${W - R}" y1="${Y(10 ** e)}" y2="${Y(10 ** e)}" stroke="#282c44"/><text x="${L - 6}" y="${Y(10 ** e) + 4}" fill="#9a9a9a" font-size="11" text-anchor="end">${fmt(10 ** e)}</text>`;
     for (let n = x0; n <= x1; n++) s += `<text x="${X(n)}" y="${H - 8}" fill="#9a9a9a" font-size="11" text-anchor="middle">N${n}</text>`;
     // A linha da mediana por faixa de 0,25 de nota (só vendas não shiny)
     const med = faixasDeNota(v).map(([a, b]) => {
@@ -765,7 +767,7 @@
     let s = `<svg width="${W}" height="${H}" style="display:block">`;
     const iSel = dias.indexOf(op.periodo);
     if (iSel >= 0) s += `<rect x="${X(iSel) - bw / 2}" y="${T}" width="${bw}" height="${H - T - B}" fill="#2a2238"/>`;
-    for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3; s += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2a30"/><text x="${L - 6}" y="${Y(v) + 4}" fill="#9a9a9a" font-size="11" text-anchor="end">${fmt(v)}</text>`; }
+    for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3; s += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#282c44"/><text x="${L - 6}" y="${Y(v) + 4}" fill="#9a9a9a" font-size="11" text-anchor="end">${fmt(v)}</text>`; }
     dias.forEach((d, i) => {
       if (qtd[i]) s += `<rect x="${X(i) - bw * 0.35}" y="${YQ(qtd[i])}" width="${bw * 0.7}" height="${H - B - YQ(qtd[i])}" fill="#3a3a50"/>`;
       if (i % 5 === 0 || i === dias.length - 1) s += `<text x="${X(i)}" y="${H - 8}" fill="#9a9a9a" font-size="11" text-anchor="middle">${dm(d)}</text>`;
@@ -1287,6 +1289,12 @@
   $('o-alertas').onchange = () => api.pkOpcoes({ alertas: $('o-alertas').checked });
   window.onresize = () => D && detalhe();
   api.onPkState(s => {
+    // As vendas vêm inteiras só na 1ª vez; depois, as novas e as marcas de transferência que mudaram
+    if (!s.vendas) {
+      s.vendas = D?.vendas || [];
+      if (s.marcas?.length) { const m = new Map(s.marcas); for (const v of s.vendas) if (m.has(v[0])) v[14] = m.get(v[0]); }
+      if (s.vendasNovas?.length) { for (const v of s.vendasNovas) s.vendas.push(v); s.vendas.sort((x, y) => x[1] - y[1]); }
+    }
     D = s;
     // A resposta de um pedido de anúncios não tira a pessoa da tela de raros ou de atacantes (ela pode ter trocado de tela enquanto o pedido ia)
     if (s.foco?.especie && !(s.foco.resposta && (op.vista === 'raros' || op.vista === 'atacantes'))) { op.sel = Number(s.foco.especie); op.vista = 'especie'; if (!s.foco.resposta) { op.aba = 'venda'; op.tipo = 'todos'; } }

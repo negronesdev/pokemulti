@@ -1,5 +1,5 @@
 // PokeMulti — 4 contas em abas internas, cada uma com sessão (cookies/localStorage) isolada.
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, dialog, clipboard, Notification, crashReporter, screen, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, dialog, clipboard, Notification, crashReporter, screen, net, utilityProcess, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -8,6 +8,7 @@ const licenca = require('./licenca.js');
 const bandeja = require('./bandeja.js');
 const ajuda = require('./ajuda.js');
 const PR = require('./precificador.js'); // o 💲 Precificador (preço de um pokémon em gemas)
+const PM = require('./preco-modelo.js'); // o modelo de preço dele (aprende nas vendas com os status de combate)
 
 // ---------- Pasta de dados em Documentos ----------
 // Os dados (logins, lives, config) ficam em Documentos\PokeMulti-dados, e não no AppData.
@@ -86,8 +87,13 @@ let cfg = { ...defaults };
 function loadCfg() {
   try { cfg = { ...defaults, ...JSON.parse(fs.readFileSync(cfgPath(), 'utf8')) }; } catch { cfg = { ...defaults }; }
 }
+// Grava ao lado e troca: se o PC desligar no meio, fica o arquivo de antes, e não um pela metade (20/12/2026)
+function gravarInteiro(arq, texto) {
+  fs.writeFileSync(arq + '.tmp', texto);
+  try { fs.renameSync(arq + '.tmp', arq); } catch { fs.writeFileSync(arq, texto); } // um antivírus segurando o arquivo
+}
 function saveCfg() {
-  try { fs.writeFileSync(cfgPath(), JSON.stringify(cfg, null, 2)); } catch {}
+  try { gravarInteiro(cfgPath(), JSON.stringify(cfg, null, 2)); } catch {}
 }
 
 // ---------- Otimizações globais do Chromium ----------
@@ -97,6 +103,11 @@ function saveCfg() {
 // a cada 48 e 60 s — e o servidor derruba quem fica ~60 s calado. Sem essa trava, segue a cada 25 s.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,IntensiveWakeUpThrottling');
 app.commandLine.appendSwitch('enable-features', 'BackForwardCacheMemoryControls');
+// Cada página da Twitch abria uns 120 quadros invisíveis de empresas de anúncio trocando cookies entre si, em ~30 processos: todos
+// saem de um endereço só, que aqui não responde. Medido em 20/12/2026 com 2 lives: 75 -> 6 processos, 3,4 -> 1,3 GB, 37% menos
+// CPU. O vídeo, o chat, os pontos e os anúncios que aparecem na live vêm de outros endereços. Se um dia os pontos da Twitch
+// pararem de subir, a primeira coisa a testar é tirar esta linha.
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP s.amazon-adsystem.com ^NOTFOUND');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=768'); // 768 desde 09/12/2026
 
 let win, bar, twbar;
@@ -105,11 +116,13 @@ let active = 0;
 
 const TW_W = 380;    // largura do painel da Twitch
 // Altura da lista de lives no topo do painel: cabeçalho + uma linha por live (até ~45% do painel)
-const TWHEAD_H = 40, TWROW_H = 30;
+const TWHEAD_H = 40, TWROW_H = 30, TWVENDO_H = 34; // TWVENDO_H: a linha do 📌 (ver twVendo)
 function twbarHeight(area) {
-  const n = cfg.twitch.canais[active]?.length ?? 0;
-  if (!cfg.twitch.lista || !n) return TWHEAD_H;
-  return TWHEAD_H + Math.min(n * TWROW_H + 6, Math.max(TWROW_H * 2, Math.floor(area * 0.45)));
+  const n = cfg.twitch.canais[active]?.length ?? 0, topo = TWHEAD_H + (twVendo(active) ? TWVENDO_H : 0);
+  if (twMax) return topo; // ⛶ maximizada: só os botões, o resto é da live
+  const noAr = twNoAr(active).length, linhas = n + (noAr ? 1 + (cfg.twitch.noAr === false ? 0 : Math.min(noAr, 4)) : 0); // os outros no ar: 4 à vista e o resto rolando, para sobrar tela para a live
+  if (!cfg.twitch.lista || !linhas) return topo;
+  return topo + Math.min(linhas * TWROW_H + 6, Math.max(TWROW_H * 2, Math.floor(area * 0.45)));
 }
 
 function layout() {
@@ -129,8 +142,12 @@ function layout() {
     // Twitch não toca escondido, mas toca assim, sem aparecer na tela. No tamanho de uma janela normal: estreita, a
     // página esconde o chat, e é junto dele que ficam os pontos do canal.
     const fora = { x: W + 50, y: 0, width: 1100, height: 720 };
-    twViews.forEach((m, i) => m.forEach((v, id) => v.setBounds(tocaFora(i, id) ? fora : box)));
+    // A maximizada (ou em tela cheia) NÃO passa por aqui: posta no tamanho do painel e em seguida no grande, a página da Kick
+    // trocava do formato estreito para o largo, remontava o player e ele ficava parado em preto (19/12/2026)
+    const grande = twGrande();
+    twViews.forEach((m, i) => m.forEach((v, id) => { if (v !== grande) v.setBounds(tocaFora(i, id) ? fora : box); }));
   }
+  layoutMax(W, h);
   // 🎮 O menu dos jogos ocupa a faixa da esquerda; o jogo, o Início e a grade começam depois dele
   const x0 = jogosView ? JOGOS_W : 0, wj = Math.max(200, w - x0);
   if (jogosView) jogosView.setBounds({ x: 0, y: BAR_H, width: JOGOS_W, height: area });
@@ -148,6 +165,108 @@ function layout() {
   } else {
     todas.forEach(v => v.setBounds({ x: x0, y: BAR_H, width: wj, height: area }));
   }
+}
+
+// ⛶ A live maximizada (19/12/2026, pedido do dono: "maximizar a live e assistir dentro do app"): a live à vista e a barra dela
+// cobrem o jogo, que fica por baixo do mesmo tamanho (a caçada segue). Sai no botão, no Esc ou trocando de conta/tela. E o botão
+// de tela cheia do próprio player (twCheia) dá à live a janela inteira.
+let twMax = false, twCheia = null;
+const twVistaAtual = () => (cfg.twitch.open ? twViews[active].get(cfg.twitch.ativo[active]) ?? null : null);
+// A view que ocupa mais que o painel agora (maximizada ou na tela cheia do player), ou null
+function twGrande() {
+  const v = twVistaAtual();
+  return v && !cfg.twitch.pausado && (twMax || twCheia === v.webContents) ? v : null;
+}
+// Depois de mudar de tamanho (painel <-> grande), a Kick remonta o player e às vezes ele fica parado no começo, em preto. Vigia
+// por 30 s (com o PC cheio de lives a troca demora, e nos primeiros segundos quem toca ainda é o player antigo: até 19/12/2026 a
+// vigia parava ali): player novo parado no começo leva o play; 6 s parado assim mesmo com o play, a página recarrega, uma vez.
+// Parado mais adiante é a pessoa que pausou: não mexe.
+const TW_TOCAR_JS = `(() => {
+  const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!v) return 'sem';
+  if (v.currentTime >= 2) return v.paused ? 'pausado' : 'ok:' + v.currentTime.toFixed(1);
+  if (v.paused) v.play().catch(() => {});
+  return 'inicio:' + v.currentTime.toFixed(1);
+})()`;
+const twTocarVez = new WeakMap();
+async function twTocar(v) {
+  const wc = v.webContents;
+  const vez = (twTocarVez.get(wc) ?? 0) + 1;
+  twTocarVez.set(wc, vez);
+  let antes = '', parado = 0, recarregou = false;
+  for (let k = 0; k < 30; k++) {
+    await espera(1000);
+    if (wc.isDestroyed() || twTocarVez.get(wc) !== vez) return;
+    if (wc.isLoadingMainFrame()) { parado = 0; continue; } // só a página: com os anúncios dela, isLoading() quase nunca termina
+    const r = String(await wc.executeJavaScript(TW_TOCAR_JS).catch(() => ''));
+    // A página ficou no tamanho antigo (a mudança se perdeu numa recarga): um pixel de diferença e o tamanho certo de novo
+    const tam = await wc.executeJavaScript('[innerWidth, innerHeight]').catch(() => null);
+    if (wc.isDestroyed() || twTocarVez.get(wc) !== vez) return;
+    const caixa = v.getBounds();
+    const z = wc.getZoomFactor(), longe = (a, b) => b > 1 && Math.abs(a * z - b) > 40;
+    if (tam && (longe(tam[0], caixa.width) || longe(tam[1], caixa.height))) {
+      v.setBounds({ ...caixa, width: caixa.width - 1 });
+      await espera(60);
+      if (wc.isDestroyed() || twTocarVez.get(wc) !== vez) return;
+      v.setBounds(caixa);
+    }
+    // 'sem' = a página nem montou o player; 'ok' com o tempo parado = travou. 'pausado' é a pessoa
+    parado = r && r !== 'pausado' && r === antes ? parado + 1 : 0;
+    antes = r;
+    if (parado >= 6 && !recarregou) { recarregou = true; parado = 0; twAutoLog(`Live maximizada ou de volta ao painel ficou parada (${r}); recarreguei a página`); wc.reload(); }
+  }
+  if (parado >= 3) twAutoLog(`Live maximizada ou de volta ao painel continua parada (${antes})`);
+}
+function layoutMax(W, h) {
+  const v = twVistaAtual();
+  if (!v || cfg.twitch.pausado) twMax = false;
+  const cheia = !!v && twCheia === v.webContents;
+  if (twMax) {
+    const th = twbarHeight(0);
+    twbar.setBounds({ x: 0, y: BAR_H, width: W, height: th });
+    // Um tamanho só por vez: dois seguidos e o segundo se perde (a tela cheia da Kick ficava esperando por ele, 20/12/2026)
+    if (!cheia) v.setBounds({ x: 0, y: BAR_H + th, width: W, height: Math.max(0, h - BAR_H - th) });
+  }
+  if (cheia) v.setBounds({ x: 0, y: 0, width: W, height: h });
+  const grande = twGrande(), antes = layoutMax.grande ?? null;
+  if (grande !== antes) {
+    layoutMax.grande = grande;
+    for (const x of [antes, grande]) if (x?.webContents && !x.webContents.isDestroyed()) twTocar(x);
+  }
+  const ordem = twMax || cheia ? `${twMax}|${cheia}|${active}|${cfg.twitch.ativo[active]}` : '';
+  // Só mexe nas camadas se a live não estiver já por cima (recolocar a view esconde e mostra a página)
+  if (ordem && layoutMax.ordem !== ordem && win.contentView.children?.at(-1) !== v) { win.contentView.addChildView(twbar); win.contentView.addChildView(v); }
+  layoutMax.ordem = ordem;
+}
+// A qualidade da live: as que só estão pelos pontos tocam em 160p; a maximizada volta para o automático do player, e quando sai
+// de vista desce de novo. As duas plataformas só leem isso ao carregar, daí o recarregar.
+const twAltas = new Set(); // `${conta}|${id}`
+function twQualidade(i, id, alta) {
+  const wc = twViews[i].get(id)?.webContents, k = `${i}|${id}`;
+  if (!wc || wc.isDestroyed()) return twAltas.delete(k);
+  if (alta === twAltas.has(k)) return;
+  if (alta) twAltas.add(k); else twAltas.delete(k);
+  const js = id.startsWith('kick:')
+    ? (alta ? "sessionStorage.removeItem('stream_quality')" : "sessionStorage.setItem('stream_quality', '160')")
+    : (alta ? "localStorage.removeItem('video-quality')" : "localStorage.setItem('video-quality', '{\"default\":\"160p30\"}')");
+  // Recarregar no mesmo instante em que a view muda de tamanho deixava a página presa na largura antiga: espera ela assentar
+  wc.executeJavaScript(js + '; 0').catch(() => {}).then(() => espera(700)).then(() => { if (!wc.isDestroyed()) wc.reload(); });
+}
+function twMaximizar(ligar = !twMax) {
+  const i = active, id = cfg.twitch.ativo[i], v = twVistaAtual();
+  if (ligar && !v) return;
+  twMax = ligar;
+  if (ligar) {
+    const o = cfg.twitch.ouvir;
+    if (o && !(o.conta === i && o.id === id)) cfg.twitch.ouvir = null; // o som é da que a pessoa vai ver
+    const c = cfg.twitch.canais[i].find(x => canalId(x) === id);
+    if (c && !c.video) { c.video = true; v.webContents.loadURL(twUrl(c)); }
+    twQualidade(i, id, true);
+    saveCfg();
+  }
+  applyTwitchVisibility();
+  pushState();
+  if (ligar) v.webContents.focus();
 }
 
 function applyZoom(wc) {
@@ -224,6 +343,7 @@ function aplicarMovimento(wc) {
 const desacelera = () => cfg.throttleHidden || cfg.ultra;
 
 function applyVisibility(focus = true) {
+  twMax = false; // trocou de conta ou de tela: a live maximizada volta para o painel
   layout();
   views.forEach((v, i) => {
     const visible = !cfg.inicio && (cfg.grid || i === active); // com o 🏠 Início aberto, por baixo
@@ -360,7 +480,7 @@ function twUrl(c) {
 }
 const normCanal = c => {
   const p = lerCanal(c?.plat === 'kick' ? `kick:${c?.login}` : c?.login);
-  return p ? { ...p, video: p.plat === 'kick' ? c?.video !== false : !!c?.video } : null;
+  return p ? { ...p, video: p.plat === 'kick' ? c?.video !== false : !!c?.video, ...(c?.fixo ? { fixo: true } : {}) } : null;
 };
 
 function twCreate(i, c) {
@@ -375,7 +495,9 @@ function twCreate(i, c) {
   const wc = v.webContents;
   wc.setAudioMuted(true);
   // Login da Twitch/Kick e afins abrem em pop-up na mesma sessão; o resto vai para o navegador
-  wc.setWindowOpenHandler(abrirPopupNaSessao(part));
+  wc.setWindowOpenHandler(abrirPopupNaSessao(part, () => twAVista(i, canalId(c))));
+  wc.on('did-create-window', w => twGuardarPopup(i, part, w));
+  for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, twVendoMudou);
   wc.on('render-process-gone', () => setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 3000));
   wc.on('before-input-event', (e, input) => handleKeys(e, input, false));
   // A live da Twitch que só está ali pelos pontos roda na menor qualidade (o player lê isto ao iniciar). A que a
@@ -400,29 +522,129 @@ function twCreate(i, c) {
   // A live no "ouvir" volta com som depois de recarregar (o player pode guardar "mudo")
   wc.on('did-finish-load', () => {
     const o = cfg.twitch.ouvir;
-    if (o?.conta !== i || o?.id !== canalId(c)) return;
+    if ((o?.conta !== i || o?.id !== canalId(c)) && !(twMax && twAVista(i, canalId(c)))) return;
     setTimeout(() => wc.isDestroyed() || wc.executeJavaScript(
       `document.querySelectorAll('video').forEach(x => { x.muted = false; if (!x.volume) x.volume = 0.5; if (x.paused) x.play().catch(() => {}); })`).catch(() => {}), 8000);
   });
+  // O botão de tela cheia do player: a live toma a janela inteira, e não só o painel
+  wc.on('enter-html-full-screen', () => { twCheia = wc; layout(); twTocar(v); });
+  wc.on('leave-html-full-screen', () => { 
+    if (twCheia === wc) twCheia = null;
+    layout();
+    // A janela ainda está voltando da tela cheia: o tamanho dado agora pode se perder. Um pixel a menos e o certo, depois
+    setTimeout(() => {
+      if (wc.isDestroyed() || !win || win.isDestroyed()) return;
+      const b = v.getBounds(); v.setBounds({ ...b, height: Math.max(0, b.height - 1) });
+      setTimeout(() => { if (win && !win.isDestroyed()) layout(); }, 50);
+    }, 500);
+    twTocar(v);
+  });
+  twAltas.delete(`${i}|${canalId(c)}`);
+  wc.on('did-finish-load', () => { v.pkmCarregouEm = Date.now(); }); // ver twSeguirConferir
   wc.loadURL(twUrl(c));
   win.contentView.addChildView(v);
+  layoutMax.ordem = ''; // a que acabou de entrar fica por cima: com uma maximizada, a ordem é refeita
   v.setVisible(false);
   twViews[i].set(canalId(c), v);
   return v;
 }
 
-function abrirPopupNaSessao(part) {
+// O login com Google ou Apple abre uma janelinha EM BRANCO e só depois vai para a página de entrar. Até 19/12/2026 ela ia
+// para o navegador de fora (5 tentativas no registro, "about:blank") e o login não acontecia. Numa live, só a que está à
+// vista pode abrir janela em branco, para um anúncio de uma live escondida não abrir nada.
+const LOGIN_HOSTS = /^(accounts\.google\.com|appleid\.apple\.com)$/;
+function abrirPopupNaSessao(part, podeEmBranco = () => true) {
   return ({ url }) => {
-    try {
-      const host = new URL(url).hostname;
-      if (isTwitchHost(host) || isKickHost(host)) {
-        return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 760, autoHideMenuBar: true, webPreferences: { partition: part } } };
-      }
-    } catch {}
-    appLog(`link de uma live aberto no navegador: ${url}`);
+    let host = '';
+    try { host = new URL(url).hostname; } catch {}
+    if (isTwitchHost(host) || isKickHost(host) || LOGIN_HOSTS.test(host) || (/^about:blank/.test(url) && podeEmBranco())) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 760, autoHideMenuBar: true, webPreferences: { partition: part } } };
+    }
+    if (!/^https?:/i.test(url)) return { action: 'deny' };
+    appLog(`link de uma live aberto no navegador: ${host}`);
     shell.openExternal(url);
     return { action: 'deny' };
   };
+}
+
+// ---- 📌 O streamer que a pessoa está vendo (19/12/2026, pedido do dono: "um botão para adicionar o streamer da live que estou
+// assistindo"). A pessoa pode ter saído do canal da lista clicando em outro dentro da página, ou aberto numa janelinha: vale o
+// canal que está na tela. Adicionado pelo 📌, ele fica `fixo`: a verificação automática não o fecha, e ele ocupa uma das 2
+// vagas da plataforma naquela conta enquanto estiver no ar.
+const twPopups = [new Set(), new Set(), new Set(), new Set()];
+const TW_NAO_CANAL = new Set(['directory', 'login', 'signup', 'settings', 'videos', 'video', 'clips', 'clip', 'downloads', 'subscriptions', 'inventory', 'wallet', 'drops', 'search', 'jobs', 'turbo',
+  'u', 'p', 'following', 'browse', 'category', 'categories', 'dashboard', 'about', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'moderator', 'embed', 'popular', 'friends', 'bits', 'store',
+  'products', 'prime', 'logout', 'auth', 'community-guidelines', 'transactions', 'notifications', 'messages', 'activate', 'oauth', 'careers']);
+function canalDaUrl(url) {
+  try {
+    const u = new URL(url);
+    if (!/^(www\.|m\.)?(twitch\.tv|kick\.com)$/.test(u.hostname)) return null;
+    const p = u.pathname.split('/').filter(Boolean), s = p[0] === 'popout' ? p[1] : p[0];
+    return !s || TW_NAO_CANAL.has(s.toLowerCase()) ? null : lerCanal(url);
+  } catch { return null; }
+}
+function twGuardarPopup(i, part, w) {
+  twPopups[i].add(w);
+  w.webContents.setWindowOpenHandler(abrirPopupNaSessao(part));
+  w.webContents.on('did-create-window', x => twGuardarPopup(i, part, x));
+  for (const ev of ['did-navigate', 'did-navigate-in-page']) w.webContents.on(ev, twVendoMudou);
+  w.on('closed', () => { twPopups[i].delete(w); twVendoMudou(); });
+}
+// 📡 Os streamers do jogo que estão no ar com bônus e ainda não estão na lista da conta, só das plataformas em que ela está
+// logada: aparecem sozinhos no painel, sem abrir a página (só 2 por plataforma dão pontos). Da última conferência.
+function twNoAr(i) {
+  if (cfg.twitch.pausado) return [];
+  const tem = new Set(cfg.twitch.canais[i].map(canalId)), a = twAutos[i];
+  return (a.lista || []).filter(id => !tem.has(id) && !twBloqueada(id))
+    .map(id => ({ id, login: id.replace(/^kick:/, ''), plat: id.startsWith('kick:') ? 'kick' : 'twitch', pontos: a.pontos[id] ?? null }))
+    .sort((x, y) => (y.pontos ?? -1) - (x.pontos ?? -1));
+}
+// O canal na tela desta conta: a janelinha mais nova com uma live; senão, a live à vista no painel
+function twVendo(i) {
+  if (cfg.twitch.pausado) return null;
+  for (const w of [...twPopups[i], twLoginWins[`kick${i}`], twLoginWins[`twitch${i}`]].reverse()) {
+    const c = w && !w.isDestroyed() ? canalDaUrl(w.webContents.getURL()) : null;
+    if (c) return c;
+  }
+  const ativo = cfg.twitch.ativo[i], wc = twViews[i].get(ativo)?.webContents;
+  const salvo = cfg.twitch.canais[i].find(c => canalId(c) === ativo);
+  return (wc && !wc.isDestroyed() ? canalDaUrl(wc.getURL()) : null) ?? (wc && salvo ? { login: salvo.login, plat: salvo.plat } : null);
+}
+let twVendoTimer = null;
+function twVendoMudou() {
+  clearTimeout(twVendoTimer);
+  twVendoTimer = setTimeout(() => { if (win && !win.isDestroyed()) { layout(); pushTwitchState(); } }, 300);
+}
+function twFixar(i, c, contas = [i]) {
+  const id = canalId(c);
+  cfg.twitch.bloqueadas = (cfg.twitch.bloqueadas || []).filter(x => x !== id);
+  // A live da lista que a pessoa tinha trocado por esta volta para o canal dela, e a janelinha fecha: senão a mesma live
+  // ficaria aberta duas vezes
+  for (const [k, v] of twViews[i]) {
+    const la = v.webContents.isDestroyed() ? null : canalDaUrl(v.webContents.getURL()), dela = cfg.twitch.canais[i].find(x => canalId(x) === k);
+    if (la && dela && k !== id && canalId(la) === id) v.webContents.loadURL(twUrl(dela));
+  }
+  for (const w of [...twPopups[i]]) { const la = w.isDestroyed() ? null : canalDaUrl(w.webContents.getURL()); if (la && canalId(la) === id) w.close(); }
+  for (const j of contas) {
+    twAdd(j, { login: c.login, plat: c.plat }, { show: j === i });
+    const x = cfg.twitch.canais[j].find(y => canalId(y) === id);
+    if (!x) continue;
+    x.fixo = true;
+    if (!x.video) { x.video = true; twViews[j].get(id)?.webContents.loadURL(twUrl(x)); }
+  }
+  saveCfg();
+  twAutoLog(`📌 ${id} adicionado e fixo em: ${contas.map(j => cfg.names[j]).join(', ')}`);
+  applyTwitchVisibility();
+  pushState();
+  twAutoVerificar();
+}
+function twSoltar(i, id) {
+  const x = cfg.twitch.canais[i].find(y => canalId(y) === id);
+  if (!x) return;
+  delete x.fixo;
+  saveCfg();
+  twAutoLog(`📌 ${id} solto em ${cfg.names[i]}: a verificação automática volta a decidir`);
+  pushTwitchState();
 }
 
 function twAdd(i, raw, { show = true } = {}) {
@@ -442,13 +664,13 @@ function twAdd(i, raw, { show = true } = {}) {
   return true;
 }
 
-// ---------- Abrir sozinho as lives com pontos (só na Conta 1) ----------
+// ---------- Abrir sozinho as lives com pontos (todas as contas logadas; até 19/12/2026, só a Conta 1) ----------
 // O servidor manda ao jogo, pelo WebSocket, os blocos `twitch` e `kick` do estado: os canais oficiais
 // (`oficiais`, com `aoVivo` e `ativo` = as recompensas do jogo estão no canal) e as horas de bônus de
 // quem resgatou. O estado chega em delta, mas cada chave de topo vem INTEIRA quando muda (ver
 // shared/estado-delta.mjs do jogo), então basta guardar o último `twitch` e `kick` que passaram.
 // Este script só escuta as mensagens; não muda nada no jogo.
-const TW_AUTO_CONTA = 0;           // Conta 1
+const TW_AUTO_CONTA = 0;           // Conta 1: a lista de lives do jogo sai dela, e o ⚡ da Kick gasta os pontos dela
 const TW_AUTO_MS = 30 * 60 * 1000; // a cada 30 minutos
 // Também serve ao Sniper do Mercado (ver SNIPER_SCRIPT): guarda o socket do jogo (o sniper pede
 // pelo MESMO canal, sem abrir conexão nova), o relógio do servidor (a retenção é pelo relógio dele)
@@ -535,6 +757,9 @@ const WS_ESCUTA = `(() => {
             window.__pkmCatItensP = null;
           }
           // As hunts e as regras do combate da entrada, e o estado inteiro remontado: a Melhor hunt (HUNT_ESCUTA)
+          // ✨ As regras da captura e a chance de shiny que o servidor manda na entrada (Shiny para vender, na Melhor hunt)
+          if (m.t === 'welcome') window.__pkmCaptura = { chance: Number(m.chanceShiny) || 0, regras: m.captura && typeof m.captura === 'object' ? m.captura : null,
+            bolas: (Array.isArray(m.catalogoBolas) ? m.catalogoBolas : []).map(b => ({ id: Number(b.id), nome: String(b.nome || ''), taxa: Number(b.catchRate) || 0 })) };
           // O looktype do shiny de cada espécie (o Monitor de Pokémons desenha o shiny com as cores dele)
           if (m.t === 'welcome' && m.shinyLooks) window.__pkmShinyLooks = { looks: m.shinyLooks || {}, outland: m.shinyLooksOutland || {} };
           if (m.t === 'welcome') {
@@ -858,6 +1083,14 @@ const HUNT_ESCUTA = `(() => {
     // 15/12/2026 (pedido do dono: "voltar para a Ultra Ball quando os que faltam da dex forem capturados"): com o modo
     // "só os que faltam", capturou o último alvo do andar, a Beast sai na hora (antes, só ao trocar de andar)
     if (st && soFalta && !res.alvos.length && st.andar === andar && st.rot === rot) { voltar('capturou os que faltavam do andar ' + andar); return res; }
+    // 18/12/2026 (pedido do dono: "quando acabar as Beast Ball, trocar para Ultra Ball"): o estoque zerou no meio do andar,
+    // as bolas normais voltam na hora. Só vale com o estoque já recebido do jogo (sem ele, 0 seria "ainda não sei")
+    const acabou = !beasts && !!eu.balls && typeof eu.balls === 'object';
+    if (st && acabou) { res.semBola = true; voltar('ficou sem Beast Ball no andar ' + andar); return res; }
+    if (!st && acabou && marcadas.includes(BEAST) && res.acao !== 'desligou') {
+      const volta = normais(marcadas);
+      if (volta.length && con && window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: volta }))) { res.semBola = true; res.acao = 'desligou'; res.motivo = 'está sem Beast Ball no andar ' + andar; res.antes = volta; return res; }
+    }
     if (st) { res.ligada = true; return res; }
     if (soFalta && !listaOk) { res.esperaLista = true; return res; }
     if (!res.alvos.length) {
@@ -973,6 +1206,21 @@ const HUNT_ESCUTA = `(() => {
     }
     const T = ha.TIPOS_ELEMENTAIS, matriz = {};
     for (const a of T) { matriz[a] = {}; for (const d of T) matriz[a][d] = te.efetividade(a, d, null, base.tabelaTipos || {}); }
+    // ✨ Shiny para vender (18/12/2026): a chance de shiny, a bola marcada (a Beast fica de fora: é só da Torre) e as
+    // espécies que não seguem a captura pelo degrau da evolução (lendários e míticos)
+    let captura = null;
+    const cp = window.__pkmCaptura;
+    if (cp?.regras && cp.chance > 0) {
+      const cd = await import('/shared/captura-degrau.mjs').catch(() => null);
+      const marc = (Array.isArray(eu.automation?.ballIds) ? eu.automation.ballIds : []).map(Number).filter(x => x !== 5);
+      const b = cp.bolas.filter(x => marc.includes(x.id) && x.taxa > 0 && x.taxa < 255).sort((x, y) => y.taxa - x.taxa)[0] || cp.bolas.find(x => x.id === 4);
+      if (cd?.capturaPeloDegrau && b?.taxa > 0) {
+        const chaves = cd.chavesEmHunt(base.hunts), raros = new Set();
+        for (const h of hunts) for (const e of h.especies) if (!cd.capturaPeloDegrau(e[0], chaves)) raros.add(e[0]);
+        const g = cp.regras;
+        captura = { chance: cp.chance, base: Number(g.base) || 0.0075, piso: Number(g.piso) || 0, teto: Number(g.teto) || 1, porDegrau: { ...(g.porDegrau || cd.FATOR_CAPTURA_DO_DEGRAU) }, raros: [...raros], bola: b.nome, taxa: b.taxa };
+      }
+    }
     const pk = (eu.pokemons || []).find(p => p.id === eu.activeId) || null;
     const r = window.__pkmRitmo;
     return {
@@ -982,7 +1230,7 @@ const HUNT_ESCUTA = `(() => {
       multTr: ha.multXpTreinador(eu, agora, tb), multPk: ha.multXpPokemon(eu, agora, tb), bonusLoot: bonus,
       amp: base.amp, multHp: base.multHp, multDano: base.multDano,
       regras: { onda: ha.MS_ONDA, maxMobs: ha.MAX_MOBS, intervalo: ha.CD_GOLPE_MS, desloc: ha.MS_DESLOC_MS, espera: ha.CD_MOVIMENTO_MEDIO_MS ?? 2000, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT },
-      matriz, hunts, prey, preyInfo, medido: r ? { slug: r.slug, pk: r.pk, saz: r.saz, esc: !!r.esc, inicio: r.inicio, ultimo: r.ultimo, abates: r.abates, golpes: r.golpes, xpPk: r.xpPk, ouro: r.ouro } : null,
+      captura, matriz, hunts, prey, preyInfo, medido: r ? { slug: r.slug, pk: r.pk, saz: r.saz, esc: !!r.esc, inicio: r.inicio, ultimo: r.ultimo, abates: r.abates, golpes: r.golpes, xpPk: r.xpPk, ouro: r.ouro } : null,
       ativo: pk && { id: pk.id, nome: pk.nome || '', speciesId: pk.speciesId, level: pk.level, shiny: !!pk.shiny, potencia: pk.potencia,
         quality: pk.quality ?? pk.qualidade, ivs: pk.ivs || null, stats: pk.stats || null, maxHp: pk.maxHp ?? null, tipos: pk.tipos || null,
         tmAoe: !!(pk.tmAoe ?? pk.tm_aoe), zmove: pk.tmElemental ? tm.golpeTmElemental(pk.tmElemental, pk.tmFisico) : null }
@@ -1475,7 +1723,7 @@ async function sniperLer() {
 function abrirSniper() {
   if (sniperWin && !sniperWin.isDestroyed()) { if (sniperWin.isMinimized()) sniperWin.restore(); return sniperWin.focus(); }
   sniperWin = new BrowserWindow({
-    width: 760, height: 940, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 760, height: 940, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Sniper do Mercado',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -1701,7 +1949,7 @@ function repEnviar() {
 function abrirReposicao() {
   if (repWin && !repWin.isDestroyed()) { if (repWin.isMinimized()) repWin.restore(); return repWin.focus(); }
   repWin = new BrowserWindow({
-    width: 860, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 860, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Reposição automática',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -1855,7 +2103,7 @@ function somarNoDiario(p, em, itens) {
   for (const k of dias.slice(0, Math.max(0, dias.length - 730))) delete p.diario[k];
 }
 function precosGravar() {
-  try { fs.writeFileSync(precosPath(), JSON.stringify(precosCache)); } catch (e) { appLog(`preços: não gravei (${e.message})`); }
+  try { gravarInteiro(precosPath(), JSON.stringify(precosCache)); } catch (e) { appLog(`preços: não gravei (${e.message})`); }
 }
 
 // As colunas de cada moeda na linha do item
@@ -1961,7 +2209,7 @@ async function precoColetar(motivo = 'agendado') {
 
 // Confere a cada minuto se já é hora da próxima verificação
 function precoTalvezColetar() {
-  if (Date.now() - precoUltimaVerificacao >= precoOpcoes().verificarMin * 60000 - 5000) precoColetar();
+  if (!semJogo() && Date.now() - precoUltimaVerificacao >= precoOpcoes().verificarMin * 60000 - 5000) precoColetar();
 }
 
 function precosEnviar(foco) {
@@ -1971,7 +2219,7 @@ function precosEnviar(foco) {
     nomes: p.nomes, registros: p.registros, atual: p.atual ?? null, alertas: p.alertas, opcoes: o, diario: p.diario,
     rotulos: itensJogoLer().rotulos, icones: Object.fromEntries(Object.entries(itensJogoLer().icones).filter(([, x]) => x.d).map(([id, x]) => [id, x.d])),
     vendidos: vendResumo(p),
-    proxima: precoUltimaVerificacao + o.verificarMin * 60000,
+    proxima: precoUltimaVerificacao ? precoUltimaVerificacao + o.verificarMin * 60000 : 0,
     proximoHistorico: (p.registros.at(-1)?.em || Date.now()) + o.historicoMin * 60000,
     coletando: precoColetando, foco: foco ?? null
   });
@@ -1985,7 +2233,7 @@ function abrirPrecos(foco) {
     return;
   }
   precosWin = new BrowserWindow({
-    width: 1150, height: 800, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1150, height: 800, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Monitor de Preços do RMT',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -2005,6 +2253,10 @@ function precoSalvarOpcoes(novo) {
   appLog(`preços: verificar a cada ${o.verificarMin} min, histórico a cada ${o.historicoMin} min, alerta a -${o.alertaPct}% com ${o.alertaMinUnid}+ vendas, avisos ${o.alertas ? 'ligados' : 'desligados'}, pedras ${o.semStones ? 'fora' : 'dentro'}, vendidos ${o.vendidosMin ? `a cada ${o.vendidosMin} min` : 'desligado'}`);
   precosEnviar();
 }
+
+// A Conta 1 caiu e ainda não voltou (quem sabe é a 🛟 vigia): os monitores nem tentam. Até 20/12/2026 cada um pedia e anotava
+// "sem conexão com o jogo" a cada minuto
+const semJogo = (i = PRECO_CONTA) => cfg.vigia?.ligado !== false && !!vigia[i]?.jaConectou && !!vigia[i].foraDesde;
 
 // ---------- Vendidos por dia (gráfico Diário do Monitor de Preços) ----------
 // Pedido do usuário em 03/11/2026: "aparecer quantos foram vendidos cada dia no gráfico". O `market.itens` só diz o total
@@ -2100,11 +2352,14 @@ async function vendLerNovas() {
     await espera(VEND_TESTE ? 5 : 1200);
   }
   if (!novas.size) return pg;
+  const compras = []; // 🧾 para os Gastos dos jogadores
   for (const l of novas.values()) {
     const id = Number(l.itemId) || porNome.get(vendNome(l));
+    compras.push({ l, ref: id, qtd: vendQtd(l) });
     if (id) { vendSomar(v, id, l.moeda, vendQtd(l), l.bruto, l.em); continue; }
     if (!vendSemItem.has(vendNome(l))) { vendSemItem.add(vendNome(l)); appLog(`vendidos: venda de um item que não reconheci: "${l.descricao}"`); }
   }
+  GT.itens(compras, true).catch(e => appLog(`gastos: ${e.message}`));
   const ids = [...novas.keys()], velha = novas.get(Math.min(...ids)), antes = { id: v.marca, em: v.marcaEm };
   v.marca = Math.max(...ids);
   v.marcaEm = novas.get(v.marca).em;
@@ -2129,6 +2384,7 @@ async function vendLerFila(p, v) {
   const r = await pkmPedir({ t: 'market.historicoGlobal', tipo: 'item', itemId: Number(id), moeda, pagina: job.pag, seq: ++pkmSeq }, 'historicoGlobal');
   if (r?.erro) { appLog(`vendidos: parei a fila (${r.erro})`); return false; }
   const linhas = r.linhas || [];
+  GT.itens(linhas.filter(l => l.id < job.ateId).map(l => ({ l, ref: Number(id), qtd: vendQtd(l) })), false).catch(() => {}); // 🧾
   let chegou = false, ateId = job.ateId;
   const trecho = v.faltam[job.k]?.find(t => t[0] === job.de);
   for (const l of linhas) {
@@ -2157,7 +2413,7 @@ async function vendLerFila(p, v) {
 
 async function vendTick() {
   const o = precoOpcoes();
-  if (vendOcupado || !o.vendidosMin || !precosLer().atual) return;
+  if (vendOcupado || !o.vendidosMin || semJogo() || !precosLer().atual) return;
   vendOcupado = true;
   try {
     vendRecontarSeriais(precosLer(), vendEstado(precosLer()));
@@ -2200,7 +2456,10 @@ async function vendTick() {
 // As quatro últimas (para o 💲 Precificador) existem desde 06/11/2026, ver pkmFichaExtra; as de antes recebem as três
 // primeiras pela busca por espécie (pkmCompletarFichas).
 const PKM_DIAS = 90;
-const pkmPath = () => path.join(app.getPath('userData'), 'pokemons.json');
+// Um arquivo por dia, desde 20/12/2026 (ver vendas-arquivo.js)
+const { Arquivo: VendasArquivo } = require('./vendas-arquivo.js');
+let pkmArq = null;
+const pkmArquivo = () => (pkmArq ??= new VendasArquivo(app.getPath('userData'), m => appLog(m)));
 let pkmCache = null, pkmWin = null, pkmOcupado = false, pkmAviso = '';
 const pkmUlt = { vendas: 0, grade: 0, avaliar: 0 };
 
@@ -2220,8 +2479,7 @@ const pkmOpcoes = () => {
 
 function pkmLer() {
   if (pkmCache) return pkmCache;
-  try { pkmCache = JSON.parse(fs.readFileSync(pkmPath(), 'utf8')); } catch { pkmCache = null; }
-  pkmCache ??= {};
+  pkmCache = pkmArquivo().ler() ?? {};
   pkmCache.especies ??= {};
   pkmCache.vendas ??= [];
   pkmCache.ultimaVenda ??= 0;
@@ -2236,7 +2494,10 @@ function pkmLer() {
   const vistas = new Set(), antes = pkmCache.vendas.length;
   pkmCache.vendas = pkmCache.vendas.filter(v => (vistas.has(v[0]) ? false : (vistas.add(v[0]), true)));
   if (pkmCache.vendas.length < antes) appLog(`pokémons: ${antes - pkmCache.vendas.length} vendas repetidas tiradas`);
-  pkmMarcarTransferencias(pkmCache);
+  // De fábrica as marcas velhas sumiam (ver pkmMarcarTransferencias): refeitas uma vez, nos 90 dias
+  const tudo = !pkmCache.transfRefeitas;
+  pkmCache.transfRefeitas = true;
+  pkmMarcasAoLer = pkmMarcarTransferencias(pkmCache, tudo);
   return pkmCache;
 }
 
@@ -2272,29 +2533,44 @@ function distanciaNomes(a, b, teto = 2) {
   }
   return ant[b.length];
 }
-function pkmMarcarTransferencias(p) {
-  const corte = Date.now() - 14 * 864e5;
-  const compras = new Map(), par = new Map(), parecido = new Map();
-  for (const v of p.vendas) {
-    if (v[1] < corte || v[12] == null) continue;
-    compras.set(v[13], (compras.get(v[13]) || 0) + 1);
-    par.set(`${v[12]}:${v[13]}`, (par.get(`${v[12]}:${v[13]}`) || 0) + 1);
-  }
-  for (const v of p.vendas) {
+// Até 20/12/2026 as regras que contam compras (2ª e 3ª) só olhavam os últimos 14 dias e a marca de TODAS as vendas era refeita
+// a cada coleta: passados os 14 dias, a transferência voltava a valer como preço de mercado. Agora cada venda é julgada com as
+// compras do trecho de 14 dias dela, e só as dos últimos 14 são refeitas; as mais velhas ficam como estavam.
+// Devolve as que mudaram ([[id, marca]]), para o banco dos Gastos.
+const TRANSF_MS = 14 * 864e5;
+let pkmMarcasAoLer = []; // as que mudaram ao abrir o app (o banco dos 🧾 Gastos pega depois)
+const pkmParecidos = new Map(); // vendedor:comprador -> 'igual', 'quase' ou ''
+function pkmMarcarTransferencias(p, tudo = false) {
+  const agora = Date.now(), corte = agora - TRANSF_MS, mudaram = [];
+  const trechos = new Map();
+  for (let i = p.vendas.length - 1; i >= 0; i--) {
+    const v = p.vendas[i];
+    if (v[1] < corte && !tudo) break; // estão em ordem de data
     if (v[12] == null) continue;
-    const k = `${v[12]}:${v[13]}`, n = par.get(k) || 0, fatia = n / (compras.get(v[13]) || 1);
-    if (!parecido.has(k)) {
-      const a = p.contas[v[12]], b = p.contas[v[13]], ra = raizConta(a), rb = raizConta(b);
-      parecido.set(k, a === b || (ra.length >= 4 && ra === rb) ? 'igual'
-        : ra.length >= 5 && rb.length >= 5 && distanciaNomes(ra, rb) <= 2 ? 'quase' : '');
-    }
-    const nome = parecido.get(k);
-    v[14] = nome === 'igual' || (nome === 'quase' && fatia >= 0.3) || (n >= 4 && fatia >= 0.6) ? 1 : 0;
+    const n = Math.floor((agora - v[1]) / TRANSF_MS);
+    let g = trechos.get(n);
+    if (!g) trechos.set(n, g = { vendas: [], compras: new Map(), par: new Map() });
+    const k = v[12] * 1e7 + v[13];
+    g.vendas.push(v);
+    g.compras.set(v[13], (g.compras.get(v[13]) || 0) + 1);
+    g.par.set(k, (g.par.get(k) || 0) + 1);
   }
+  for (const g of trechos.values()) for (const v of g.vendas) {
+    const k = v[12] * 1e7 + v[13], n = g.par.get(k), fatia = n / g.compras.get(v[13]);
+    let nome = pkmParecidos.get(k);
+    if (nome == null) {
+      const a = p.contas[v[12]], b = p.contas[v[13]], ra = raizConta(a), rb = raizConta(b);
+      nome = a === b || (ra.length >= 4 && ra === rb) ? 'igual' : ra.length >= 5 && rb.length >= 5 && distanciaNomes(ra, rb) <= 2 ? 'quase' : '';
+      pkmParecidos.set(k, nome);
+    }
+    const marca = nome === 'igual' || (nome === 'quase' && fatia >= 0.3) || (n >= 4 && fatia >= 0.6) ? 1 : 0;
+    if (v[14] === marca) continue;
+    if (v[14] === 1 || marca) { mudaram.push([v[0], marca]); pkmArquivo().mudou(v[1]); }
+    v[14] = marca;
+  }
+  return mudaram;
 }
-function pkmGravar() {
-  try { fs.writeFileSync(pkmPath(), JSON.stringify(pkmCache)); } catch (e) { appLog(`pokémons: não gravei (${e.message})`); }
-}
+function pkmGravar() { return pkmArquivo().gravar(pkmLer()); }
 
 // O que o 💲 Precificador precisa de cada venda, além do que o Monitor sempre guardou (posições 15 a 18): os 6 IVs
 // em 6 letras (o IV − 1 em base 32, na ordem hp atk def spAtk spDef speed), o tipo do Z-Move, as marcas (1 AoE,
@@ -2404,6 +2680,7 @@ function pkmCompletarLinha(v, f) {
   }
   while (v.length < 15) v.push(v.length === 14 ? 0 : null);
   v[15] = ivs; v[16] = z; v[17] = marcas; v[18] = null;
+  pkmArquivo().mudou(v[1]);
   return true;
 }
 
@@ -2426,7 +2703,9 @@ async function pkmColetarVendas() {
   const p = pkmLer();
   const primeira = !p.vendas.length;
   const maxPaginas = primeira ? 40 : 120;
-  const conhecidas = new Set(p.vendas.map(v => v[0]));
+  // Só as de depois da marca importam (as outras nem passam daqui)
+  const conhecidas = new Set(), chegaram = [];
+  for (const v of p.vendas) if (v[0] > p.ultimaVenda) conhecidas.add(v[0]);
   let novas = 0, maior = p.ultimaVenda, parou = '', chegou = false, encostou = false, pg = 0, maisVelha = Infinity;
   for (; pg < maxPaginas; pg++) {
     const r = await pkmPedir({ t: 'market.historicoGlobal', tipo: 'pokemon', pagina: pg, seq: ++pkmSeq }, 'historicoGlobal');
@@ -2440,9 +2719,12 @@ async function pkmColetarVendas() {
       conhecidas.add(v.id);
       const f = v.ficha;
       p.especies[f.speciesId] ??= f.nome;
-      p.vendas.push([v.id, v.em, f.speciesId, Number(v.bruto) || 0, v.moeda === 'orb' ? 1 : 0, f.nota ?? null, f.level ?? null,
+      const linha = [v.id, v.em, f.speciesId, Number(v.bruto) || 0, v.moeda === 'orb' ? 1 : 0, f.nota ?? null, f.level ?? null,
         f.shiny ? 1 : 0, f.potencia ?? null, f.ivTotal ?? null, f.quality ?? null, (f.tmElemental || f.tmAoe) ? 1 : 0,
-        idxConta(p, v.vendedor), idxConta(p, v.comprador), 0, ...pkmFichaExtra(f, v.em, lidaEm)]);
+        idxConta(p, v.vendedor), idxConta(p, v.comprador), 0, ...pkmFichaExtra(f, v.em, lidaEm)];
+      p.vendas.push(linha);
+      chegaram.push(linha);
+      pkmArquivo().mudou(v.em);
       maior = Math.max(maior, v.id);
       novas++;
     }
@@ -2463,9 +2745,18 @@ async function pkmColetarVendas() {
   }
   if (chegou || primeira || buraco) p.ultimaVenda = maior;
   const corte = Date.now() - PKM_DIAS * 864e5;
-  p.vendas = p.vendas.filter(v => v[1] >= corte).sort((a, b) => a[1] - b[1]);
+  if (novas) p.vendas.sort((a, b) => a[1] - b[1]);
+  let velhas = 0;
+  while (velhas < p.vendas.length && p.vendas[velhas][1] < corte) velhas++;
+  if (velhas) { p.vendas = p.vendas.slice(velhas); pkmArquivo().apagarAntes(diaDe(corte)); }
   p.buracos = p.buracos.filter(b => b[1] >= corte);
-  if (novas) pkmMarcarTransferencias(p);
+  if (novas) {
+    const mudaram = pkmMarcarTransferencias(p);
+    pkmDelta.novas.push(...chegaram);
+    pkmDelta.marcas.push(...mudaram);
+    const jaVao = new Set(chegaram.map(v => v[0]));
+    GT.pokemons(p, chegaram, mudaram.filter(m => !jaVao.has(m[0]))).catch(e => appLog(`gastos: ${e.message}`)); // 🧾
+  }
   if (novas || parou) appLog(`pokémons: ${novas} vendas novas em ${pg} página(s)${parou ? ` (parou: ${parou})` : ''}${!chegou && !primeira && !buraco ? ' — ainda falta encostar nas guardadas' : ''}, ${p.vendas.length} guardadas`);
   return chegou ? pg : maxPaginas;
 }
@@ -2729,7 +3020,7 @@ function pkmJogoEnviar() {
 
 // Uma coleta por vez; a cada minuto vê o que está vencido
 async function pkmTalvezColetar(forcar = null) {
-  if (pkmOcupado || (!forcar && !cfg.pokemonsUsado)) return;
+  if (pkmOcupado || (!forcar && (semJogo() || !cfg.pokemonsUsado))) return;
   const o = pkmOpcoes(), agora = Date.now();
   const venc = k => forcar === k || forcar === 'tudo' || agora - pkmUlt[k] >= o[`${k}Min`] * 60000 - 5000;
   if (!venc('vendas') && !venc('grade') && !(venc('avaliar') && o.observadas.length)) return;
@@ -2754,11 +3045,16 @@ async function pkmTalvezColetar(forcar = null) {
 
 // As janelas do Monitor e da Economia leem só as 15 primeiras posições de cada venda (as do Precificador ficam aqui)
 const pkmCurta = v => (v.length > 15 ? v.slice(0, 15) : v);
+// A janela recebe as vendas inteiras uma vez, ao abrir; depois, só as que chegaram e as marcas que mudaram (20/12/2026: eram
+// 385 mil linhas copiadas a cada aviso, duas vezes por coleta)
+const pkmDelta = { cheia: false, novas: [], marcas: [] };
 function pkmEnviar(foco) {
-  if (!pkmWin || pkmWin.isDestroyed()) return;
+  if (!pkmWin || pkmWin.isDestroyed()) { pkmDelta.cheia = false; pkmDelta.novas = []; pkmDelta.marcas = []; return; }
   const p = pkmLer(), o = pkmOpcoes();
+  const vendas = pkmDelta.cheia ? { vendasNovas: pkmDelta.novas.map(pkmCurta), marcas: pkmDelta.marcas } : { vendas: p.vendas.map(pkmCurta) };
+  pkmDelta.cheia = true; pkmDelta.novas = []; pkmDelta.marcas = [];
   pkmWin.webContents.send('pkstate', {
-    especies: p.especies, vendas: p.vendas.map(pkmCurta), contas: p.contas, buracos: p.buracos, gradeAtual: p.gradeAtual, gradeDia: p.gradeDia,
+    especies: p.especies, ...vendas, contas: p.contas, buracos: p.buracos, gradeAtual: p.gradeAtual, gradeDia: p.gradeDia,
     ofertas: p.ofertas, atacantes: p.atacantes ?? null, raros: p.raros ?? null, alertas: p.alertas, opcoes: o, ocupado: pkmOcupado, ult: pkmUlt, foco: foco ?? null,
     aviso: pkmAviso, jogo: { em: jogoLer()?.em ?? 0, montando: jogoMontando }
   });
@@ -2773,13 +3069,13 @@ function abrirPokemons(foco) {
     return;
   }
   pkmWin = new BrowserWindow({
-    width: 1250, height: 830, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1250, height: 830, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Monitor de Pokémons',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   pkmWin.on('page-title-updated', e => e.preventDefault());
   pkmWin.loadFile(path.join(__dirname, 'pokemons.html'));
-  pkmWin.webContents.on('did-finish-load', () => { pkmJogoEnviar(); pkmEnviar(foco); shinyEnviar(); });
+  pkmWin.webContents.on('did-finish-load', () => { pkmDelta.cheia = false; pkmJogoEnviar(); pkmEnviar(foco); shinyEnviar(); });
   pkmWin.on('closed', () => { pkmWin = null; });
   if (!jogoLer()) jogoMontar();
 }
@@ -2823,6 +3119,7 @@ const rdOpcoes = () => {
     minVendas: Math.min(20, Math.max(2, Number(o.minVendas) || 4)),
     semOutland: o.semOutland === true,
     soPassiva: o.soPassiva === true,
+    pots: Array.isArray(o.pots) ? [...new Set(o.pots.map(Number).filter(p => p >= 1 && p <= 5))].sort() : [],
     favAuto: o.favAuto === true,
     favMin: o.favMin === 'otimo' ? 'otimo' : 'excepcional',
     favConta: Number.isInteger(o.favConta) && o.favConta >= 0 && o.favConta < TOTAL ? o.favConta : 0
@@ -2855,6 +3152,10 @@ function pvDe(sp) {
 }
 // Com "Só com passiva de PvP", a lista e os avisos do Radar ficam só com elas (as etiquetas no jogo continuam)
 const rdForaDaPassiva = a => rdOpcoes().soPassiva && !pvDe(a?.especie).length;
+// 💪 Só as potências marcadas (17/12/2026, pedido do dono: "opção de escolher somente P4 P3"). Nenhuma marcada = todas.
+// Vale para a lista, os avisos e o favoritar, como a passiva.
+const rdForaDaPotencia = a => { const p = rdOpcoes().pots; return p.length > 0 && !p.includes(Number(a?.potencia)); };
+const rdForaDoFiltro = a => rdForaDaPassiva(a) || rdForaDaPotencia(a);
 // Pokémon de Outland (shared/outland.mjs: isOutlandPokeId, e os ids antigos de antes do remapeamento). Com "Sem Outland"
 // (26/11/2026, pedido do dono) eles saem da lista, dos avisos e das etiquetas no Mercado.
 const rdOutland = sp => (sp >= 2001 && sp < 2059) || (sp >= 10501 && sp < 10548);
@@ -2977,9 +3278,9 @@ async function rdColher(i) {
       rdAnuncios.set(a.id, { visto: agora, a, av, precoAv: a.preco, avEm: ja && av === ja.av ? ja.avEm : agora, ctx: c.chave, desde: ja?.desde ?? agora });
       if (rdEscondido(a)) continue; // Sem Outland: nem etiqueta nem aviso
       marcas.push({ k: rdChaveCard(a), p: a.preco, av: { v: av.v, vs: av.vs, med: av.med, n: av.n, rar: av.rar, iu: av.iu, f: av.f, op: av.op, lucro: av.lucro, aprox: av.aprox, motivos: av.motivos } });
-      if (!rdForaDaPassiva(a) && RD.atende(av.v, rdOpcoes().alertaMin) && !(rdAvisados.get(a.id) <= a.preco)) { rdAvisados.set(a.id, a.preco); novos.push({ a, av }); }
+      if (!rdForaDoFiltro(a) && RD.atende(av.v, rdOpcoes().alertaMin) && !(rdAvisados.get(a.id) <= a.preco)) { rdAvisados.set(a.id, a.preco); novos.push({ a, av }); }
       const of = rdOpcoes();
-      if (of.favAuto && !rdForaDaPassiva(a) && RD.atende(av.v, of.favMin) && !rdFavoritados.has(a.id)) paraFav.push({ a, av });
+      if (of.favAuto && !rdForaDoFiltro(a) && RD.atende(av.v, of.favMin) && !rdFavoritados.has(a.id)) paraFav.push({ a, av });
     }
     if (paraFav.length) await rdFavoritar(paraFav);
     // Lista e avisos que já não servem: o que não é visto há 3 h, e o que passou do limite
@@ -3060,7 +3361,7 @@ function rdAvisar(novos) {
 // Espera o Monitor de Pokémons (usa o mesmo canal de pedido e resposta) e o Mercado aberto na tela da Conta 1.
 async function rdVarrer(forcar = false) {
   const o = rdOpcoes();
-  if (rdVarrendo || !cfg.radarUsado) return;
+  if (rdVarrendo || !cfg.radarUsado || (!forcar && semJogo())) return;
   if (!forcar && (!o.varrer || Date.now() - rdUltVarredura < o.varrerMin * 60000 - 5000)) return;
   if (pkmOcupado) return;
   if (await pkmMercadoAberto()) { rdAviso = 'Varredura esperando: o Mercado está aberto na Conta 1 (os anúncios que você vê lá já são avaliados).'; return rdEnviarLogo(); }
@@ -3090,7 +3391,7 @@ function rdEnviar() {
   if (!rdWin || rdWin.isDestroyed()) return;
   const o = rdOpcoes();
   rdWin.webContents.send('rdstate', {
-    anuncios: [...rdAnuncios.values()].filter(x => !rdEscondido(x.a) && !rdForaDaPassiva(x.a)).map(x => ({ ...x.a, ...x.av, pv: pvDe(x.a.especie), fav: rdFavoritados.has(x.a.id), visto: x.visto, desde: x.desde })),
+    anuncios: [...rdAnuncios.values()].filter(x => !rdEscondido(x.a) && !rdForaDoFiltro(x.a)).map(x => ({ ...x.a, ...x.av, pv: pvDe(x.a.especie), fav: rdFavoritados.has(x.a.id), visto: x.visto, desde: x.desde })),
     passivas: jogoLer()?.passivas || {}, nomes: cfg.names.slice(0, TOTAL),
     opcoes: o, rotulos: RD.ROTULO, motivos: RD.MOTIVOS, ultVarredura: rdUltVarredura, varrendo: rdVarrendo, aviso: rdAviso,
     vendas: pkmLer().vendas.length, agora: Date.now()
@@ -3105,7 +3406,7 @@ function abrirRadar() {
   if (mudou) saveCfg();
   if (rdWin && !rdWin.isDestroyed()) { if (rdWin.isMinimized()) rdWin.restore(); return rdWin.focus(); }
   rdWin = new BrowserWindow({
-    width: 1280, height: 840, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1280, height: 840, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Radar do Mercado',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -3124,6 +3425,7 @@ function rdSalvarOpcoes(novo) {
   if (Number.isInteger(novo?.favConta)) o.favConta = novo.favConta;
   for (const k of ['varrerMin', 'minVendas']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
   if (typeof novo?.alertaMin === 'string') o.alertaMin = novo.alertaMin;
+  if (Array.isArray(novo?.pots)) o.pots = novo.pots;
   rdOpcoes();
   saveCfg();
   // Etiquetas desligadas: tira as que estão nos cards das 4 contas
@@ -3189,7 +3491,7 @@ function pvPainel(shiny = false) {
 function abrirPassivas() {
   if (pvWin && !pvWin.isDestroyed()) { if (pvWin.isMinimized()) pvWin.restore(); return pvWin.focus(); }
   pvWin = new BrowserWindow({
-    width: 1180, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1180, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Preços das passivas do PvP',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -3222,7 +3524,7 @@ function shLer() {
 function shSalvar() {
   clearTimeout(shSalvarRelogio);
   shSalvarRelogio = setTimeout(() => {
-    try { fs.writeFileSync(shPath(), JSON.stringify(shLer())); } catch (e) { appLog(`shiny: não consegui salvar (${e.message})`); }
+    try { gravarInteiro(shPath(), JSON.stringify(shLer())); } catch (e) { appLog(`shiny: não consegui salvar (${e.message})`); }
   }, 3000);
 }
 const shOpcoes = () => {
@@ -3393,7 +3695,7 @@ function shRetratos() {
 function abrirShiny() {
   if (shWin && !shWin.isDestroyed()) { if (shWin.isMinimized()) shWin.restore(); return shWin.focus(); }
   shWin = new BrowserWindow({
-    width: 1240, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1240, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Monitor de Shiny',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -3761,7 +4063,7 @@ const prFichaUltima = {};
 // contas (lidos do estado de cada uma, ver __pkmMeusPokemons) e a janela precificar.html.
 const prCalibPath = () => path.join(app.getPath('userData'), 'precificador.json');
 const PR_CALIB_MS = 12 * 3600e3;
-let prWin = null, prCtxCache = null, prCalib, prCalibrando = false, prCalibProg = '';
+let prWin = null, prCtxCache = null, prCat = null, prCalib, prCalibrando = false, prCalibProg = '';
 function prCalibLer() {
   if (prCalib === undefined) { try { prCalib = JSON.parse(fs.readFileSync(prCalibPath(), 'utf8')); } catch { prCalib = null; } }
   return prCalib;
@@ -3773,11 +4075,49 @@ function prCtx() {
   const chave = `${d.em}|${p.vendas.length}|${p.vendas.at(-1)?.[0]}|${p.completar?.linhas ?? 0}|${regs.length}|${regs.at(-1)?.em}`;
   if (prCtxCache?.chave === chave && Date.now() - prCtxCache.em < 30 * 60000) return prCtxCache;
   const t0 = Date.now();
-  const cat = PR.catalogo(d.especies), itemPrices = PR.cotacoesDosRegistros(regs);
+  if (prCat?.em !== d.em) prCat = { em: d.em, cat: PR.catalogo(d.especies) };
+  const cat = prCat.cat, itemPrices = PR.cotacoesDosRegistros(regs);
   const { rows, pulou } = PR.linhas(p.vendas, cat, itemPrices);
   const fits = [false, true].map(sh => { const same = rows.filter(r => r.shiny === sh); return same.length >= 3 ? PR.marketFit(same) : null; });
   prCtxCache = { chave, em: Date.now(), cat, itemPrices, rows, pulou, fits, ms: Date.now() - t0 };
   return prCtxCache;
+}
+// 🧠 O modelo de preço (19/12/2026, pedido do dono: avaliar melhor, com os status que mais pesam no PvP e no dano). Vem de
+// preco-modelo.js, treinado com as vendas num processo à parte (prioridade baixa, 2 a 5 min), a cada 12 h: um preço de
+// dias atrás já erra mais. Vale para a janela, o Radar e a ficha do jogo.
+const prModeloPath = () => path.join(app.getPath('userData'), 'precificador-modelo.json');
+const PR_MODELO_MS = 12 * 3600e3;
+let prModeloCache, prTreino = null, prTreinoTentou = 0;
+function prModelo() {
+  if (prModeloCache === undefined) {
+    try { const m = JSON.parse(fs.readFileSync(prModeloPath(), 'utf8')); prModeloCache = m.v === PM.VERSAO && m.q?.length === 3 ? m : null; } catch { prModeloCache = null; }
+  }
+  return prModeloCache;
+}
+function prTreinar(forcar = false) {
+  const m = prModelo(), agora = Date.now();
+  if (prTreino || pkmOcupado || !jogoLer() || (!forcar && ((m && agora - m.em < PR_MODELO_MS) || agora - prTreinoTentou < 3600e3))) return;
+  prTreinoTentou = agora;
+  let fim = false;
+  const acabou = erro => {
+    if (fim) return;
+    fim = true; prTreino = null; prCalibrando = false; prCalibProg = '';
+    if (erro) appLog(`precificador: o modelo não treinou (${erro})`);
+    else {
+      prModeloCache = undefined;
+      const n = prModelo();
+      if (n) appLog(`precificador: modelo treinado com ${n.usadas} vendas em ${Math.round(n.ms / 1000)} s (${n.fora} fora do normal; no teste, a até 25%: ${Math.round(n.teste.ate25 * 100)}%, na faixa: ${Math.round(n.teste.dentroDaFaixa * 100)}%)`);
+    }
+    prEnviar();
+    if (erro && !prModelo() && prWin && !prWin.isDestroyed()) prCalibrar(); // sem modelo nenhum: o cálculo de antes, calibrado
+  };
+  try {
+    prTreino = utilityProcess.fork(path.join(__dirname, 'preco-modelo.js'), ['--treinar-preco', app.getPath('userData')], { serviceName: 'Precificador' });
+  } catch (e) { return acabou(e.message); }
+  prCalibrando = true; prCalibProg = ''; prEnviar();
+  const limite = setTimeout(() => { try { prTreino?.kill(); } catch {} acabou('passou de 30 min'); }, 30 * 60000);
+  prTreino.on('message', x => { if (x.fase) { prCalibProg = x.fase; prEnviar(); } else if (x.pronto) acabou(''); else if (x.erro) acabou(x.erro); });
+  prTreino.on('exit', c => { clearTimeout(limite); acabou(`o processo saiu, código ${c}`); });
 }
 const prOpcoes = () => { cfg.precificador ??= {}; cfg.precificador.unidades ??= {}; return cfg.precificador; };
 
@@ -3790,7 +4130,7 @@ function prPrecificar(alvo, leve = false) {
   try {
     const ivs = typeof alvo?.ivs === 'string' ? PR.ivsDeTexto(alvo.ivs) : alvo?.ivs;
     return PR.precificar({ ...alvo, ivs }, { cat: c.cat, rows: c.rows, itemPrices: c.itemPrices, unidades: prOpcoes().unidades, agora: Date.now(),
-      pesos: cal?.pronto ? cal.pesos : undefined, bias: cal?.pronto ? cal.bias : undefined, fits: c.fits, leve });
+      motor: prModelo() ? { PM, M: prModelo() } : null, pesos: cal?.pronto ? cal.pesos : undefined, bias: cal?.pronto ? cal.bias : undefined, fits: c.fits, leve });
   } catch (e) {
     return { erro: e.message };
   }
@@ -3858,7 +4198,8 @@ async function prCalibrar(forcar = false) {
 
 function prEnviar() {
   if (!prWin || prWin.isDestroyed()) return;
-  const c = prCtx(), cal = prCalibLer(), p = pkmLer();
+  const c = prCtx(), m = prModelo(), p = pkmLer();
+  const cal = m ? { pronto: true, modelo: true, em: m.em, dias: m.dias, vendas: m.vendas, usadas: m.usadas, fora: m.fora, teste: m.teste, conferencia: m.conferencia } : prCalibLer();
   const corte = Date.now() - 30 * 864e5;
   const faltam = p.vendas.reduce((n, v) => n + (v[4] === 1 && v[1] >= corte && v[15] == null ? 1 : 0), 0);
   prWin.webContents.send('prstate', {
@@ -3882,14 +4223,14 @@ function abrirPrecificador() {
   if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); }
   if (prWin && !prWin.isDestroyed()) { if (prWin.isMinimized()) prWin.restore(); return prWin.focus(); }
   prWin = new BrowserWindow({
-    width: 1280, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1280, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Precificador de Pokémon',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   prWin.on('page-title-updated', e => e.preventDefault());
   prWin.loadFile(path.join(__dirname, 'precificar.html'));
   prWin.webContents.on('did-finish-load', () => {
-    prJogoEnviar(); prEnviar(); setTimeout(() => prCalibrar(), 3000);
+    prJogoEnviar(); prEnviar(); setTimeout(() => prTreinar(), 3000);
     if (prFichaPendente) { prWin.webContents.send('prficha', prFichaPendente); prFichaPendente = null; }
   });
   prWin.on('closed', () => { prWin = null; });
@@ -3897,7 +4238,7 @@ function abrirPrecificador() {
 }
 
 // ---------- Economia (cotação gema ⇄ coin, rotas, ciclos, flips) ----------
-// Só lê o que os monitores já coletaram (precos.json e pokemons.json): nenhuma consulta a mais ao jogo.
+// Só lê o que os monitores já coletaram (precos.json e as vendas de vendas-arquivo.js): nenhuma consulta a mais ao jogo.
 // As contas moram em economia.html; aqui só se manda os dados, e de novo a cada coleta.
 let ecWin = null;
 function ecEnviar() {
@@ -3913,7 +4254,7 @@ function ecEnviar() {
 function abrirEconomia() {
   if (ecWin && !ecWin.isDestroyed()) { if (ecWin.isMinimized()) ecWin.restore(); return ecWin.focus(); }
   ecWin = new BrowserWindow({
-    width: 1200, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1200, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Economia do RMT',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -3921,6 +4262,37 @@ function abrirEconomia() {
   ecWin.loadFile(path.join(__dirname, 'economia.html'));
   ecWin.webContents.on('did-finish-load', ecEnviar);
   ecWin.on('closed', () => { ecWin = null; });
+}
+
+// ---------- 🧾 Gastos dos jogadores (20/12/2026, pedido do dono) ----------
+// Quanto cada jogador gasta no Mercado, e cada compra. A conta e o banco moram em gastos.js e gastos-db.js; as compras chegam
+// das leituras que o Monitor de Pokémons e o Monitor de Preços já fazem (pkmColetarVendas, vendLerNovas, vendLerFila).
+const GT = require('./gastos.js');
+function abrirGastos(nome) { if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); } GT.abrir(nome); }
+// O mesmo nome tirando números, símbolos e sufixo de conta reserva (a 1ª regra de pkmMarcarTransferencias)
+const mesmaPessoa = (a, b) => { const ra = raizConta(a), rb = raizConta(b); return a === b || (ra.length >= 4 && ra === rb); };
+function gastosLigar() {
+  GT.ligar({ cfg, saveCfg, appLog, janelaPrincipal: () => win, pkmLer, pkmPedir, mesmaPessoa, qtdDe: vendQtd,
+    // O histórico dos itens só anda com a Conta 1 no jogo e os dois monitores parados
+    podeHistorico: () => !vendOcupado && !pkmOcupado && !precoColetando && !vendEstado(precosLer()).fila.length && !semJogo(), seq: () => ++pkmSeq, nicks: async () => [...await dcNossos()], marcasAoLer: () => pkmMarcasAoLer.splice(0),
+    // [item, moeda] do que mais movimenta para o que menos, sem as pedras
+    itensDoHistorico: () => {
+      const p = precosLer(), l = [];
+      for (const [id, x] of Object.entries(p.atual?.itens ?? {})) {
+        if (ehStone(p.nomes[id])) continue;
+        for (const [moeda, c] of Object.entries(COL_PRECO)) if (x[c.uni]) l.push([Number(id), moeda, (x[c.med] || 0) * x[c.uni] * (moeda === 'orb' ? 6e6 : 1)]);
+      }
+      return l.sort((a, b) => b[2] - a[2]).map(x => [x[0], x[1]]);
+    },
+    // Os nomes e os desenhos, para a janela: espécies (com o lugar na folha de ícones) e itens
+    nomes: () => {
+      const d = jogoLer(), p = precosLer(), esp = { ...pkmLer().especies }, lugar = {};
+      for (const [id, e] of Object.entries(d?.especies ?? {})) { esp[id] = e.n || esp[id]; if (e.i != null) lugar[id] = e.i; }
+      let png = null;
+      try { if (d) png = `data:image/png;base64,${fs.readFileSync(jogoIcoPath()).toString('base64')}`; } catch {}
+      return { especies: esp, lugar, folha: png ? { png, cols: d.icones.cols } : null, itens: { ...p.nomes, ...itensJogoLer().rotulos },
+        icones: Object.fromEntries(Object.entries(itensJogoLer().icones).filter(([, x]) => x.d).map(([id, x]) => [id, x.d])) };
+    } });
 }
 
 // ---------- Pokédex de consulta (para o Mini Games) ----------
@@ -3947,7 +4319,7 @@ function abrirPokedex() {
   const largura = 560;
   pdWin = new BrowserWindow({
     ...(cabe ? b : { width: largura, height: Math.min(880, wb.height - 60), x: wb.x + wb.width - largura - 16, y: wb.y + 50 }),
-    minWidth: 420, minHeight: 420, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    minWidth: 420, minHeight: 420, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Pokédex de consulta',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -3974,14 +4346,40 @@ function huJogoEnviar() {
   const d = jogoLer();
   if (!d?.especies) return huWin.webContents.send('hujogo', null);
   const especies = {};
-  for (const [id, e] of Object.entries(d.especies)) especies[id] = { n: e.n, t: e.t, b: e.b, g: e.g };
+  for (const [id, e] of Object.entries(d.especies)) especies[id] = { n: e.n, t: e.t, b: e.b, g: e.g, e: e.e };
   huWin.webContents.send('hujogo', { em: d.em, especies });
+}
+// ✨ Shiny para vender (18/12/2026, pedido do dono: "os melhores pokémon para vender shiny, quais os mais caros pelo
+// relatório"): o preço de cada espécie shiny pelas vendas em gemas que o Monitor de Pokémons guardou. Só as de até o Nv
+// 150: o shiny recém-capturado vem no Nv 20, 40 ou 100, e o de nível alto vende por bem mais. Ficam de fora as vendas entre as
+// mesmas contas. O número antigo de Hoenn (13xxx) é a mesma espécie de hoje (shared/hoenn-numero-antigo.mjs).
+const HU_SHINY_DIAS = 45, HU_SHINY_NIVEL = 150;
+function huShinyPrecos(vendas = pkmLer().vendas, agora = Date.now()) {
+  const desde = agora - HU_SHINY_DIAS * 864e5, por = new Map();
+  for (const v of vendas) {
+    if (!v[7] || v[4] !== 1 || !(v[3] > 0) || v[1] < desde || !(v[6] <= HU_SHINY_NIVEL) || v[14] === 1) continue;
+    const sp = v[2] >= 13000 && v[2] < 14000 ? v[2] - 13000 : v[2];
+    if (!por.has(sp)) por.set(sp, []);
+    por.get(sp).push(v);
+  }
+  const precos = {};
+  for (const [sp, L] of por) {
+    const p = L.map(v => v[3]).sort((a, b) => a - b), q = f => p[Math.round((p.length - 1) * f)];
+    const u = L.reduce((a, b) => (b[1] > a[1] ? b : a));
+    precos[sp] = { n: p.length, med: Math.round(pvMed(p)), de: q(0.25), ate: q(0.75), nota: pvMed(L.map(v => Number(v[5])).filter(x => x > 0)), ultPreco: u[3], ultEm: u[1] };
+  }
+  return { dias: HU_SHINY_DIAS, nivel: HU_SHINY_NIVEL, precos };
+}
+function huShinyEnviar() {
+  if (!huWin || huWin.isDestroyed()) return;
+  try { huWin.webContents.send('hushiny', huShinyPrecos()); } catch (e) { appLog(`melhor hunt: preços de shiny, erro (${e.message})`); }
 }
 async function huCalcular(i) {
   if (!huWin || huWin.isDestroyed() || !(i >= 0 && i < TOTAL)) return;
   const wc = views[i]?.webContents;
   let d = null;
   try { d = wc && !wc.isDestroyed() ? await wc.executeJavaScript('window.__pkmHuntDados ? window.__pkmHuntDados() : null') : null; } catch (e) { d = { erro: e.message }; }
+  huShinyEnviar();
   if (huWin && !huWin.isDestroyed()) huWin.webContents.send('hudados', { conta: i, d: d ?? { erro: 'a conta ainda não carregou o jogo' } });
   ritmoColetar();
 }
@@ -4078,7 +4476,7 @@ async function ritmoColetar() {
     const corte = Date.now() - 14 * 864e5, porHunt = new Map();
     m.corridas = m.corridas.filter(c => c.ultimo >= corte).sort((a, b) => b.ultimo - a.ultimo)
       .filter(c => { const n = (porHunt.get(c.slug) || 0) + 1; porHunt.set(c.slug, n); return n <= 3; });
-    try { fs.writeFileSync(ritmoMedPath(), JSON.stringify(m)); } catch (e) { appLog(`ritmo das hunts: não gravei as medidas (${e.message})`); }
+    try { gravarInteiro(ritmoMedPath(), JSON.stringify(m)); } catch (e) { appLog(`ritmo das hunts: não gravei as medidas (${e.message})`); }
     huRitmoEnviar();
   } finally {
     ritmoColetando = false;
@@ -4097,7 +4495,7 @@ function abrirHunts({ oculta = false } = {}) {
     return huWin.focus();
   }
   huWin = new BrowserWindow({
-    width: 1180, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', show: !oculta,
+    width: 1180, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019', show: !oculta,
     title: 'Melhor hunt',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -4106,6 +4504,7 @@ function abrirHunts({ oculta = false } = {}) {
   huWin.webContents.on('did-finish-load', () => {
     huWin.webContents.send('huinicio', { nomes: cfg.names, ativa: active });
     huJogoEnviar();
+    huShinyEnviar();
     huRitmoEnviar();
     huAutoEnviar();
     ritmoBaixar();
@@ -4242,7 +4641,7 @@ async function eqDados() {
 function abrirEquipes() {
   if (eqWin && !eqWin.isDestroyed()) { if (eqWin.isMinimized()) eqWin.restore(); return eqWin.focus(); }
   eqWin = new BrowserWindow({
-    width: 1080, height: 880, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Equipes de torneio',
+    width: 1080, height: 880, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019', title: 'Equipes de torneio',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   eqWin.on('page-title-updated', e => e.preventDefault());
@@ -4466,7 +4865,7 @@ async function trDados(pedir) {
 function abrirTorre() {
   if (trWin && !trWin.isDestroyed()) { if (trWin.isMinimized()) trWin.restore(); return trWin.focus(); }
   trWin = new BrowserWindow({
-    width: 1080, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Painel da Torre Eterna',
+    width: 1080, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019', title: 'Painel da Torre Eterna',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   trWin.on('page-title-updated', e => e.preventDefault());
@@ -4715,7 +5114,7 @@ function dcEnviar() {
 function abrirAvisos() {
   if (dcWin && !dcWin.isDestroyed()) { if (dcWin.isMinimized()) dcWin.restore(); return dcWin.focus(); }
   dcWin = new BrowserWindow({
-    width: 760, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 760, height: 820, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Avisos no Discord',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -4800,6 +5199,9 @@ async function inicioDados() {
   }));
   // Abates e shinies de hoje
   const ab = abLer(), hoje = abDia(), sh = shLer().lista;
+  // 🏅 As melhores capturas de hoje das contas todas juntas (17/12/2026, pedido do dono: "1 área só com os melhores
+  // pokémon capturados de todas as contas junto"): as 12 primeiras de cada conta entram, e ficam as 12 melhores no geral.
+  const topHoje = [];
   for (const c of contas) {
     const a = ab.contas[c.i];
     c.abates = a?.ult ? abEntre(a, hoje).n : null;
@@ -4814,9 +5216,12 @@ async function inicioDados() {
       for (const p of cap) { const k = c.i + ':' + p.id; if (!inicioNotas.has(k)) inicioNotas.set(k, shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny })); p.nota = inicioNotas.get(k); delete p.ivs; }
       cap.sort((x, y) => (y.shiny - x.shiny) || ((y.nota ?? -1) - (x.nota ?? -1)) || (y.pot - x.pot) || (y.nivel - x.nivel));
       c.capturas = { n: cap.length, melhores: cap.slice(0, 6) };
+      for (const p of cap.slice(0, 12)) topHoje.push({ ...p, conta: c.i, dono: c.nome });
     }
   }
   if (inicioNotas.size > 20000) inicioNotas.clear();
+  topHoje.sort((x, y) => (y.shiny - x.shiny) || ((y.nota ?? -1) - (x.nota ?? -1)) || (y.pot - x.pot) || (y.nivel - x.nivel));
+  const melhoresHoje = { n: contas.reduce((s, c) => s + (c.capturas?.n || 0), 0), lista: topHoje.slice(0, 12) };
   // 🏟 O rank do PvP, do que a janela de Equipes já leu do tracker (sem pedido novo daqui)
   let pvp = null;
   try { pvp = JSON.parse(fs.readFileSync(pvpPath(), 'utf8')); } catch {}
@@ -4828,8 +5233,9 @@ async function inicioDados() {
   const lives = [];
   const gd = twGanhoAnotar(), ganho = { twitch: gd.twitch, kick: gd.kick };
   for (let i = 0; i < TOTAL; i++) for (const c of cfg.twitch.canais[i] || []) {
-    const id = canalId(c), plat = c.plat === 'kick' ? 'kick' : 'twitch', pts = i === TW_AUTO_CONTA ? twAuto.pontos[id] ?? null : null;
-    lives.push({ conta: i, login: c.login, plat, tocando: !!twViews[i]?.has(id) && !cfg.twitch.pausado, pontos: pts });
+    const id = canalId(c), plat = c.plat === 'kick' ? 'kick' : 'twitch', pts = twAutos[i].pontos[id] ?? null;
+    const aberta = !!twViews[i]?.has(id) && !cfg.twitch.pausado; // só com vídeo dá pontos: a que está só no chat não conta como tocando
+    lives.push({ conta: i, nome: cfg.names[i], login: c.login, plat, tocando: aberta && c.video !== false, chat: aberta && c.video === false, fixo: !!c.fixo, pontos: pts });
   }
   // CPU (o tempo acumulado entre duas leituras) e memória, por parte
   const met = app.getAppMetrics(), porPid = new Map(met.map(m => [m.pid, m]));
@@ -4850,7 +5256,7 @@ async function inicioDados() {
   inicioCpu = { em: agora, por: new Map(met.map(m => [m.pid, m.cpu?.cumulativeCPUUsage])) };
   const nucleos = os.cpus().length;
   return {
-    em: agora, contas, lives, ganho, shServidor, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
+    em: agora, contas, lives, ganho, shServidor, melhoresHoje, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
     raros: INICIO_RAROS.map(x => x[1]),
     monitor: { cpu: Math.round(cpuTotal / nucleos * 10) / 10, nucleos, ram: Math.round(total), ramPc: Math.round(os.totalmem() / 1048576),
       parte: Object.fromEntries(Object.entries(parte).map(([k, v]) => [k, Math.round(v)])) },
@@ -4879,8 +5285,37 @@ async function inicioEnviar() {
 }
 ipcMain.on('inicio:abrir', () => abrirInicio());
 ipcMain.on('inicio:conta', (_e, i) => { i = Number(i); if (i >= 0 && i < TOTAL) select(i); });
+// 🔎 A ficha de um pokémon do Início (17/12/2026, pedido do dono: clicar na captura e ver os status). Lê o estado que a
+// conta já tem, sem pedir nada ao jogo; se ele não está mais lá (vendido, trocado ou solto), diz isso.
+ipcMain.handle('inicio:pk', async (_e, i, id) => {
+  i = Number(i); id = Number(id);
+  const wc = views[i]?.webContents;
+  if (!(i >= 0 && i < TOTAL) || !(id > 0) || !wc || wc.isDestroyed()) return { erro: 'A conta não está aberta.' };
+  const r = await Promise.race([wc.executeJavaScript(`((id) => {
+    const e = window.__pkmEu;
+    if (!e || !Array.isArray(e.pokemons)) return { erro: 'A conta ainda não recebeu os pokémon do jogo.' };
+    const p = e.pokemons.find(x => Number(x.id) === id);
+    if (!p) return { erro: 'Esse pokémon não está mais na conta: foi vendido, trocado ou solto.' };
+    const K = ${JSON.stringify(IV_CHAVES)}, so = o => o && typeof o === 'object' ? Object.fromEntries(K.map(k => [k, Number(o[k]) || 0])) : null;
+    const t = v => { const x = v == null || v === '' ? 0 : Number.isFinite(Number(v)) ? Number(v) : Date.parse(v) || 0; return x > 0 && x < 1e11 ? x * 1000 : x; };
+    const col = e.automation && e.automation.pokemonTravado;
+    let ref = p.refino; if (typeof ref === 'string') { try { ref = JSON.parse(ref); } catch (_) { ref = null; } }
+    return { pk: { id, sp: Number(p.speciesId) || 0, nome: String(p.nome || ''), apelido: String(p.apelido || ''), nivel: Number(p.level) || 0, shiny: !!p.shiny, pot: Number(p.potencia) || 1,
+      q: Number(p.quality ?? p.qualidade) || 0, ivs: so(p.ivs), stats: so(p.stats), hpMax: Number(p.maxHp) || 0, tipos: Array.isArray(p.tipos) ? p.tipos.map(String) : [], zmove: String(p.tmElemental || ''), aoe: !!(p.tmAoe ?? p.tm_aoe),
+      refino: ref && typeof ref === 'object' ? Object.values(ref).reduce((s, x) => s + (Number(x) || 0), 0) : 0, em: t(p.caughtAt ?? p.capturadoEm),
+      onde: p.id === e.activeId ? 'Em campo' : p.slot != null ? 'Na equipe' : Array.isArray(col) ? (col.some(x => Number(x) === id) ? 'Coleção' : 'Depot') : '' } };
+  })(${id})`).catch(() => null), espera(4000).then(() => null)]);
+  if (!r) return { erro: 'A conta não respondeu agora. Tente de novo.' };
+  if (!r.pk) return r;
+  const p = r.pk, d = jogoLer();
+  if (!p.tipos.length) p.tipos = (d?.especies?.[p.sp]?.t || []).map(String);
+  p.nota = shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny });
+  return r;
+});
 ipcMain.on('inicio:ferramenta', (_e, qual) => {
-  const f = { hunts: () => abrirHunts(), radar: () => abrirRadar(), shiny: () => abrirShiny(), abates: () => abrirAbates(), avisos: () => abrirAvisos(), lives: () => { if (!cfg.twitch.open) toggleTwitch(); } }[qual];
+  const f = { hunts: () => abrirHunts(), previsao: () => abrirPrevisao(), topcatch: () => abrirTopCatch(), torre: () => abrirTorre(), equipes: () => abrirEquipes(), pokedex: () => abrirPokedex(),
+    precos: () => abrirPrecos(), pokemons: () => abrirPokemons(), precificar: () => abrirPrecificador(), economia: () => abrirEconomia(), gastos: () => abrirGastos(), sniper: () => abrirSniper(), caixa: () => abrirCaixa(),
+    reposicao: () => abrirReposicao(), temas: () => abrirTemas(), radar: () => abrirRadar(), shiny: () => abrirShiny(), abates: () => abrirAbates(), avisos: () => abrirAvisos(), lives: () => { if (!cfg.twitch.open) toggleTwitch(); } }[qual];
   if (f) f();
 });
 
@@ -5010,14 +5445,14 @@ async function abColetar() {
     const d = abLer();
     let mudou = false;
     for (let i = 0; i < TOTAL; i++) if (abAnotar(d, i, await abColher(i))) mudou = true;
-    if (mudou) { try { fs.writeFileSync(abPath(), JSON.stringify(d)); } catch (e) { appLog(`abates: não gravei (${e.message})`); } }
+    if (mudou) { try { gravarInteiro(abPath(), JSON.stringify(d)); } catch (e) { appLog(`abates: não gravei (${e.message})`); } }
   } finally { abLendo = false; }
   abEnviar();
 }
 function abrirAbates() {
   if (abWin && !abWin.isDestroyed()) { if (abWin.isMinimized()) abWin.restore(); return abWin.focus(); }
   abWin = new BrowserWindow({
-    width: 1100, height: 780, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1100, height: 780, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Abates',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -5058,7 +5493,7 @@ async function nvEnviar() {
 function abrirPrevisao() {
   if (nvWin && !nvWin.isDestroyed()) { if (nvWin.isMinimized()) nvWin.restore(); return nvWin.focus(); }
   nvWin = new BrowserWindow({
-    width: 760, height: 640, parent: win, autoHideMenuBar: true, backgroundColor: '#151515', title: 'Previsão de nível',
+    width: 760, height: 640, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019', title: 'Previsão de nível',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   nvWin.on('page-title-updated', e => e.preventDefault());
@@ -5361,7 +5796,7 @@ function tcSalvar(novo) {
 function abrirTopCatch() {
   if (tcWin && !tcWin.isDestroyed()) { if (tcWin.isMinimized()) tcWin.restore(); return tcWin.focus(); }
   tcWin = new BrowserWindow({
-    width: 760, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 760, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Caça do Top Catch',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -5526,7 +5961,7 @@ const temaEnviar = () => { if (temaWin && !temaWin.isDestroyed()) temaWin.webCon
 function abrirTemas() {
   if (temaWin && !temaWin.isDestroyed()) { if (temaWin.isMinimized()) temaWin.restore(); return temaWin.focus(); }
   temaWin = new BrowserWindow({
-    width: 620, height: 640, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 620, height: 640, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Temas do jogo',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -6005,7 +6440,7 @@ function caixaVisto() {
 function abrirCaixa() {
   if (caixaWin && !caixaWin.isDestroyed()) { if (caixaWin.isMinimized()) caixaWin.restore(); caixaWin.focus(); return caixaVisto(); }
   caixaWin = new BrowserWindow({
-    width: 1040, height: 920, parent: win, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 1040, height: 920, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Caixa do projeto',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -6019,7 +6454,8 @@ function abrirCaixa() {
 // Só no teste isolado (PKM_CAIXA_TESTE): o roteiro do teste chama a verificação e o painel quando quer
 if (CAIXA_TESTE) global.__pkmCaixa = { verificar: caixaVerificar, painel: caixaPainel, ocupado: () => caixaVerificando, dados: () => caixa };
 
-const twAuto = { ultima: null, abertas: [], noAr: 0, erro: '', pontos: {} };
+const twAutos = Array.from({ length: 4 }, () => ({ ultima: null, abertas: [], noAr: 0, erro: '', pontos: {} })); // por conta
+const twAuto = twAutos[TW_AUTO_CONTA]; // a da Conta 1, com o que é só dela (próxima conferência, ⚡ da Kick)
 const KICK_MAX = 2; // lives da Kick que a verificação mantém abertas (a Kick só pontua 2 por vez)
 // Live da Kick travada (21/11/2026, pedido do usuário): aberta pelo app, no ar, e sem ganhar ponto. No log de 13 a 21/11
 // a axt ficou 4 h 30 parada em 1130 e a tftoddy 1 h 30 em 730, ocupando uma das 2 vagas, enquanto a outra rendia os
@@ -6028,9 +6464,10 @@ const KICK_MAX = 2; // lives da Kick que a verificação mantém abertas (a Kick
 // voltar e travar de novo (a axt, em 16/11, travou a manhã toda), fica fora o dobro: 2 h, 4 h, até 6 h. Ganhou, zera.
 // (Isso também tira a live sem pontos ligados, que fica no 0 para sempre.) Saldo que cai é resgate: conta de novo.
 const KK_PARADA_MS = 20 * 60e3, KK_FORA_MS = 60 * 60e3, KK_FORA_MAX_MS = 6 * 3600e3;
-const kkVezes = {}; // slug -> quantas vezes seguidas saiu da vaga sem render
-const kkVigia = {}; // slug -> { n, desde, recarregou } enquanto aberta; { foraAte } quando tirada da vaga
-function kkConferirTravadas(abertas, pontos, agora = Date.now()) {
+const kkVezesConta = [{}, {}, {}, {}]; // por conta: slug -> quantas vezes seguidas saiu da vaga sem render
+const kkVigiaConta = [{}, {}, {}, {}]; // por conta: slug -> { n, desde, recarregou } enquanto aberta; { foraAte } quando tirada da vaga
+function kkConferirTravadas(i, abertas, pontos, agora = Date.now()) {
+  const kkVezes = kkVezesConta[i], kkVigia = kkVigiaConta[i];
   const recarregar = [], tirar = [];
   for (const s of abertas) {
     const n = pontos[s];
@@ -6057,8 +6494,9 @@ function kkConferirTravadas(abertas, pontos, agora = Date.now()) {
   const fora = new Set(Object.keys(kkVigia).filter(s => kkVigia[s].foraAte > agora));
   return { recarregar, tirar, fora };
 }
-// Lives da Twitch com vídeo ao mesmo tempo, somando as 4 contas: a Twitch só conta 2 por rede, e com mais, segundo
-// funcionários dela citados em 10/2025, não conta nenhuma
+// Lives da Twitch com vídeo ao mesmo tempo, POR CONTA. Até 19/12/2026 eram 2 somando as 4 contas (dizia-se que a Twitch conta 2
+// por rede). Nesse dia, com 3 abertas em duas contas (Conta 1 em rodil e faturetosl, Conta 2 em rodil), as três deram o baú a
+// cada 15 min, das 22:06 às 22:28: o limite é por login.
 const TW_MAX = 2;
 
 // Pontos do canal na Twitch: lidos na própria página da live aberta, no número que fica junto do chat. O que ela
@@ -6077,7 +6515,10 @@ const TW_ESTADO_JS = `(() => {
   const p = document.querySelector('[data-test-selector="balance-string"]') || document.querySelector('.community-points-summary button');
   const aviso = document.querySelector('[data-a-target="content-classification-gate-overlay-start-watching-button"], [data-a-target="player-overlay-mature-accept"]');
   const codec = /codecs="?([a-z0-9]+)/i.exec((window.__pkmCodecs || []).filter(t => /^video/i.test(t)).at(-1) || '')?.[1] || '';
-  return { tocando: !!v && !v.paused && v.readyState >= 2, altura: v?.videoHeight ?? 0, pontos: p?.textContent ?? null, aviso: !!aviso, codec };
+  const tocando = !!v && !v.paused && v.readyState >= 2;
+  // Parada: o que está na tela, para o registro dizer a causa
+  const tela = tocando ? '' : [location.pathname, v ? (v.paused ? 'vídeo em pausa' : 'vídeo sem imagem') : 'sem player', document.querySelector('[data-a-target="player-overlay-content-gate"], .content-overlay-gate__content, [data-test-selector="content-overlay-gate__text"]')?.textContent?.trim().slice(0, 90)].filter(Boolean).join(', ');
+  return { tocando, altura: v?.videoHeight ?? 0, pontos: p?.textContent ?? null, aviso: !!aviso, codec, tela };
 })()`;
 // O formato do vídeo (AV1 e HEVC recusados, `__pkmCodecs`): ver twitch-preload.js
 async function twLivesEstado(i) {
@@ -6090,10 +6531,12 @@ async function twLivesEstado(i) {
   }
   return out;
 }
-function twGuardarPontos(login, txt) {
+// Os saldos da Twitch são de cada login: os da Conta 1 ficam onde sempre ficaram, os das outras em `porConta`
+const twSaldos = i => (i === TW_AUTO_CONTA ? cfg.twitch : ((cfg.twitch.porConta ??= {})[i] ??= {}));
+function twGuardarPontos(i, login, txt) {
   const p = twPontosDoTexto(txt);
   if (!p) return false;
-  const tw = cfg.twitch;
+  const tw = twSaldos(i);
   (tw.pontos ??= {})[login] = p.n;
   (tw.pontosTxt ??= {})[login] = p.txt;
   (tw.pontosEm ??= {})[login] = Date.now();
@@ -6101,7 +6544,7 @@ function twGuardarPontos(login, txt) {
 }
 
 // ---- Os pontos na tela do próprio jogo (pedido do usuário em 04/11/2026: "minha pontuação de cada canal nessa tela")
-// Na Conta 1, um número ao lado de cada canal das telas Bônus Twitch e Bônus Kick. Só mexe na tela, nesta máquina: o jogo
+// Em cada conta (até 19/12/2026, só na Conta 1), um número ao lado de cada canal das telas Bônus Twitch e Bônus Kick. Só mexe na tela, nesta máquina: o jogo
 // não fica sabendo. O jogo remonta a lista a cada mudança no bloco (a contagem de espectadores anda sozinha), daí o vigia,
 // que repõe o número antes de a tela ser desenhada. E fechar só esconde o modal: #tw-corpo continua no documento até a
 // próxima abertura, por isso quem diz se a tela está à vista é o .hidden do #modal.
@@ -6145,12 +6588,12 @@ const TELA_PONTOS_SCRIPT = `(() => {
   window.__pkmTelaPontos = x => { d = x; pintar(); };
   setInterval(pintar, 1000);
 })();`;
-function twTelaEnviar() {
-  const wc = views[TW_AUTO_CONTA]?.webContents;
+function twTelaEnviar(i) {
+  const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed()) return;
   const kk = {};
-  for (const [id, n] of Object.entries(twAuto.pontos)) if (id.startsWith('kick:')) kk[id.slice(5)] = n.toLocaleString('pt-BR');
-  const dados = { tw: cfg.twitch.pontosTxt ?? {}, em: cfg.twitch.pontosEm ?? {}, kk };
+  for (const [id, n] of Object.entries(twAutos[i].pontos)) if (id.startsWith('kick:')) kk[id.slice(5)] = n.toLocaleString('pt-BR');
+  const dados = { tw: twSaldos(i).pontosTxt ?? {}, em: twSaldos(i).pontosEm ?? {}, kk };
   wc.executeJavaScript(`window.__pkmTelaPontos?.(${JSON.stringify(dados)}); 0`).catch(() => {});
 }
 const TW_SALDO_IDADE = 6 * 3600e3;
@@ -6178,16 +6621,21 @@ async function twSaldoLer(i, login) {
     return w.isDestroyed() ? undefined : visto;
   } finally { if (!w.isDestroyed()) w.destroy(); }
 }
-let twSaldosRodando = false;
-async function twSaldosAtualizar(i) {
-  if (twSaldosRodando) return;
-  twSaldosRodando = true;
+// Uma conta por vez (uma janela escondida só); a mesma conta não entra duas vezes na fila
+let twSaldosFila = Promise.resolve();
+const twSaldosNaFila = new Set();
+function twSaldosAtualizar(i) {
+  if (twSaldosNaFila.has(i)) return twSaldosFila;
+  twSaldosNaFila.add(i);
+  return twSaldosFila = twSaldosFila.then(() => twSaldosLer(i)).catch(() => {}).finally(() => twSaldosNaFila.delete(i));
+}
+async function twSaldosLer(i) {
   const lidos = [], semNumero = [];
   try {
     const wc = views[i]?.webContents;
     if (!wc || wc.isDestroyed() || !await twUsuario(i)) return;
     const tw = await sniperJs(wc, 'window.__pkmTwitch?.tw ?? null');
-    const tentou = (cfg.twitch.saldoTentou ??= {});
+    const tentou = (twSaldos(i).saldoTentou ??= {});
     for (const o of Array.isArray(tw?.oficiais) ? tw.oficiais : []) {
       const login = minusculo(o.login);
       if (!o.ativo || cfg.twitch.canais[i].some(c => c.plat === 'twitch' && c.login === login && c.video) || Date.now() - (tentou[login] ?? 0) < TW_SALDO_IDADE) continue;
@@ -6195,12 +6643,11 @@ async function twSaldosAtualizar(i) {
       const txt = await twSaldoLer(i, login);
       if (txt === undefined) break;
       tentou[login] = Date.now();
-      if (twGuardarPontos(login, txt)) lidos.push(`${login}=${cfg.twitch.pontosTxt[login]}`); else semNumero.push(login);
-      twTelaEnviar();
+      if (twGuardarPontos(i, login, txt)) lidos.push(`${login}=${twSaldos(i).pontosTxt[login]}`); else semNumero.push(login);
+      twTelaEnviar(i);
       await espera(VEND_TESTE ? 50 : 2000);
     }
   } finally {
-    twSaldosRodando = false;
     if (lidos.length || semNumero.length) {
       saveCfg();
       twAutoLog(`Conta ${i + 1}: saldos da Twitch lidos na página do chat: ${lidos.join(', ') || 'nenhum'}${semNumero.length ? `; sem número: ${semNumero.join(', ')}` : ''}`);
@@ -6209,24 +6656,23 @@ async function twSaldosAtualizar(i) {
 }
 // A tela do jogo abriu: o que dá para atualizar sem custo vai na hora. Na Kick é um pedido por canal, então no máximo uma
 // rodada por minuto, por mais que a pessoa abra e feche a tela.
-let kkTelaEm = 0;
-async function twTelaAberta(qual) {
-  const i = TW_AUTO_CONTA;
+const kkTelaEm = [0, 0, 0, 0];
+async function twTelaAberta(i, qual) {
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed()) return;
   if (qual === 'kk') {
-    if (Date.now() - kkTelaEm >= (VEND_TESTE ? 0 : 60000) && await kickLogado(i)) {
-      kkTelaEm = Date.now();
+    if (Date.now() - kkTelaEm[i] >= (VEND_TESTE ? 0 : 60000) && await kickLogado(i)) {
+      kkTelaEm[i] = Date.now();
       const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
       const p = await kickPontos(i, (kk?.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
-      for (const [s, n] of Object.entries(p)) twAuto.pontos[`kick:${s}`] = n;
+      for (const [s, n] of Object.entries(p)) twAutos[i].pontos[`kick:${s}`] = n;
       twGanhoAnotar();
     }
   } else {
-    for (const [l, e] of Object.entries(await twLivesEstado(i))) twGuardarPontos(l, e.pontos);
+    for (const [l, e] of Object.entries(await twLivesEstado(i))) twGuardarPontos(i, l, e.pontos);
     twSaldosAtualizar(i).catch(() => {});
   }
-  twTelaEnviar();
+  twTelaEnviar(i);
 }
 
 // ---- O baú dos pontos do canal na Twitch (pedido do usuário em 04/11/2026: "pode fazer, quero só resgatar os pontos")
@@ -6264,10 +6710,12 @@ function twGanhoAnotar() {
   let g = cfg.twitch.ganhoDia;
   if (!g || g.dia !== dia) g = cfg.twitch.ganhoDia = { dia, twitch: 0, kick: 0, ult: g?.ult || {} };
   let mudou = false;
-  for (const [id, v] of Object.entries(twAuto.pontos)) {
+  // Todas as contas: a Conta 1 com a chave de sempre, as outras com o número da conta na frente
+  const todos = twAutos.flatMap((a, i) => Object.entries(a.pontos).map(([canal, v]) => [i ? `${i}|${canal}` : canal, v, canal.startsWith('kick:')]));
+  for (const [id, v, kick] of todos) {
     const n = Number(v);
     if (!Number.isFinite(n)) continue;
-    const a = g.ult[id], kick = id.startsWith('kick:');
+    const a = g.ult[id];
     if (a == null) { g.ult[id] = n; mudou = true; continue; }
     if (n > a) { g[kick ? 'kick' : 'twitch'] += n - a; g.ult[id] = n; mudou = true; }
     else if (n < a && (kick || a - n > Math.max(100, a * 0.02))) { g.ult[id] = n; mudou = true; }
@@ -6309,6 +6757,57 @@ async function twBauConferir() {
       twAutoLog(`Baú da Twitch: nenhum em 20 min com vídeo aberto. Como está o resumo de pontos: ${await sniperJs(comVideo, TW_BAU_RESUMO_JS)}`);
     }
   } finally { twBauRodando = false; }
+}
+
+// ---- ❤ Seguir o streamer (19/12/2026, pedido do dono: "ao abrir uma live, se ela for da lista e não estiver sendo seguida, seguir
+// automaticamente"). Vale para os canais oficiais do jogo e os com 📌, com o login de cada conta. Usa o botão da própria página.
+// Uma vez confirmado, o canal fica em `seguidos` e não é mexido de novo: quem deixar de seguir à mão não é seguido outra vez.
+// Um por conta a cada rodada (1 min), só em página com vídeo aberta há 20 s: antes disso a Twitch pode mostrar "Seguir" num
+// canal já seguido. Deu errado: tenta de novo em 30 min, no máximo 3 vezes até reabrir o app.
+const twOficiais = new Set(); // ids (login ou kick:slug) da lista do jogo, no ar ou não
+const TW_SEG_MS = 60000, TW_SEG_IDADE = VEND_TESTE ? 0 : 20000;
+const twSegTent = new Map(); // `${conta}|${id}` -> { n, ate }
+const twSeguidos = i => ((cfg.twitch.seguidos ??= {})[i] ??= {});
+const TW_SEG_ESTADO_JS = `document.querySelector('[data-a-target="unfollow-button"]') ? 'segue' : document.querySelector('[data-a-target="follow-button"]') ? 'nao' : ''`;
+const TW_SEG_CLICAR_JS = `(() => { const b = document.querySelector('[data-a-target="follow-button"]'); if (!b || b.disabled) return false; b.click(); return true; })()`;
+const KK_SEG_CLICAR_JS = `(() => { const b = document.querySelector('button[data-testid="follow-button"]'); if (!b || b.disabled) return false; b.click(); return true; })()`;
+// Na Kick o botão não diz se já segue: quem diz é a conta (o mesmo pedido que o site faz). true, false, ou null sem resposta
+async function kkSegue(i, slug) {
+  const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
+  if (!tok) return null;
+  try {
+    const r = await ses.fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/me`, { headers: { accept: 'application/json', authorization: `Bearer ${tok}` } });
+    const j = await r.json(), v = j?.is_following ?? j?.data?.is_following;
+    return r.ok && typeof v === 'boolean' ? v : null;
+  } catch { return null; }
+}
+let twSegRodando = false;
+async function twSeguirConferir() {
+  if (cfg.twitch.seguir !== true || twSegRodando || cfg.twitch.pausado) return;
+  twSegRodando = true;
+  try {
+    for (let i = 0; i < TOTAL; i++) {
+      const log = { twitch: await twUsuario(i), kick: await kickLogado(i) };
+      for (const c of [...cfg.twitch.canais[i]]) {
+        const id = canalId(c), k = `${i}|${id}`, v = twViews[i].get(id), wc = v?.webContents, t = twSegTent.get(k) ?? { n: 0, ate: 0 };
+        if (!c.video || !log[c.plat] || twSeguidos(i)[id] || !(c.fixo || twOficiais.has(id)) || t.n >= 3 || Date.now() < t.ate) continue;
+        if (!wc || wc.isDestroyed() || wc.isLoading() || Date.now() - (v.pkmCarregouEm ?? Date.now()) < TW_SEG_IDADE) continue;
+        const la = canalDaUrl(wc.getURL());
+        if (!la || canalId(la) !== id) continue; // a pessoa foi para outro canal dentro da página
+        const kick = c.plat === 'kick', estado = async () => (kick ? await kkSegue(i, c.login) : ({ segue: true, nao: false })[await sniperJs(wc, TW_SEG_ESTADO_JS)] ?? null);
+        const antes = await estado();
+        if (antes) { twSeguidos(i)[id] = Date.now(); saveCfg(); pushTwitchState(); continue; }
+        twSegTent.set(k, { n: t.n + 1, ate: Date.now() + 30 * 60000 });
+        if (antes === null) { twAutoLog(`❤ Conta ${i + 1}: não consegui ver se já segue ${id}; não mexi`); continue; }
+        const clicou = await sniperJs(wc, kick ? KK_SEG_CLICAR_JS : TW_SEG_CLICAR_JS);
+        let ok = false;
+        for (let n = 0; clicou && n < 4 && !ok && !wc.isDestroyed(); n++) { await espera(VEND_TESTE ? 20 : 2500); ok = (await estado()) === true; }
+        if (ok) { twSeguidos(i)[id] = Date.now(); twSegTent.delete(k); saveCfg(); pushTwitchState(); }
+        twAutoLog(`❤ Conta ${i + 1}: ${ok ? `passou a seguir ${id}` : clicou ? `cliquei em seguir ${id} e a página não confirmou` : `não achei o botão de seguir em ${id}`}`);
+        break; // um por conta em cada rodada
+      }
+    }
+  } finally { twSegRodando = false; }
 }
 
 // ---- ⚡ Resgate automático das recompensas da Kick (10/12/2026, pedido do dono: "opção para resgatar recompensas da Kick
@@ -6410,7 +6909,7 @@ async function kkResgatarConferir() {
       appLog(`kick: resgatei o bônus de ${tipo} em ${slug} (${custo} pontos)`);
     }
     pushTwitchState();
-    twTelaEnviar();
+    twTelaEnviar(i);
   } catch (e) {
     twAutoLog(`Kick: o resgate automático deu erro (${e.message})`);
   } finally { kkResRodando = false; }
@@ -6474,16 +6973,33 @@ async function kkDiariaConferir() {
 }
 
 
-// A que ficou parada leva um empurrão; parada de novo na conferência seguinte, é recarregada
+// A que ficou parada leva um empurrão; parada de novo na conferência seguinte, é aberta do zero. Até 20/12/2026 era só recarregada:
+// nesse dia a rodil da Conta 3 ficou parada das 01:25 às 08:21, umas 15 recargas não adiantaram, e voltou ao reabrir o app.
 const twParadas = new Map();
+// A pessoa está com ela na frente e mexendo no PC: pode ter pausado ou estar navegando
+const twMexendo = (i, login) => twAVista(i, login) && (twMax || !!twCheia || (win.isFocused() && powerMonitor.getSystemIdleTime() < 120));
+function twReabrir(i, id) {
+  const c = cfg.twitch.canais[i].find(x => canalId(x) === id), v = twViews[i].get(id);
+  if (!c || !v) return;
+  win.contentView.removeChildView(v);
+  v.webContents.close();
+  twViews[i].delete(id);
+  twCreate(i, c);
+  layout();
+  applyTwitchVisibility();
+}
 function twDestravar(i, estados) {
   for (const [login, e] of Object.entries(estados)) {
     const wc = twViews[i].get(login)?.webContents;
-    if (!wc || e.tocando || e.aviso) { twParadas.delete(login); continue; }
-    const n = (twParadas.get(login) ?? 0) + 1;
-    twParadas.set(login, n);
-    if (n >= 2) { twParadas.delete(login); wc.reload(); }
-    else wc.executeJavaScript(`document.querySelector('video')?.play().catch(() => {}); 0`).catch(() => {});
+    if (!wc || e.tocando || e.aviso) { twParadas.delete(`${i}:${login}`); continue; }
+    const n = (twParadas.get(`${i}:${login}`) ?? 0) + 1;
+    twParadas.set(`${i}:${login}`, n);
+    if (n >= 2) {
+      if (twMexendo(i, login)) continue;
+      twParadas.delete(`${i}:${login}`);
+      twAutoLog(`Conta ${i + 1}: ${login} seguia parada (${e.tela || 'sem detalhe'}); abri de novo`);
+      twReabrir(i, login);
+    } else wc.executeJavaScript(`document.querySelector('video')?.play().catch(() => {}); 0`).catch(() => {});
   }
 }
 // O player só lê a qualidade guardada ao iniciar: a live que abre pela primeira vez sobe no automático (720p medido em
@@ -6495,8 +7011,8 @@ async function twBaixarQualidade(i, estados) {
   for (const [login, e] of Object.entries(estados)) {
     const wc = twViews[i].get(login)?.webContents;
     const fixa = twAVista(i, login) || (cfg.twitch.ouvir?.conta === i && cfg.twitch.ouvir?.id === login);
-    if (!wc || fixa || !e.tocando || e.altura <= TW_ALTURA_MAX || (twRecargas.get(login) ?? 0) >= 2) continue;
-    twRecargas.set(login, (twRecargas.get(login) ?? 0) + 1);
+    if (!wc || fixa || !e.tocando || e.altura <= TW_ALTURA_MAX || (twRecargas.get(`${i}:${login}`) ?? 0) >= 2) continue;
+    twRecargas.set(`${i}:${login}`, (twRecargas.get(`${i}:${login}`) ?? 0) + 1);
     twAutoLog(`Conta ${i + 1}: ${login} estava em ${e.altura}p; recarregando para ficar em 160p`);
     await wc.executeJavaScript(`localStorage.setItem('video-quality', '{"default":"160p30"}'); 0`).catch(() => {});
     wc.reload();
@@ -6567,19 +7083,37 @@ async function twListaVigiar() {
 }
 
 // Uma conferência por vez: a agendada, a do botão 🔄 e a da lista que mudou podem coincidir
-let twAutoRodando = false;
+let twAutoRodando = false, twAutoDeNovo = false;
 async function twAutoVerificar() {
-  if (twAutoRodando || cfg.twitch.pausado) return;
+  if (cfg.twitch.pausado) return;
+  if (twAutoRodando) { twAutoDeNovo = true; return; } // pedido no meio de uma (📌, login): confere de novo no fim
   twAutoRodando = true;
-  try { await twAutoConferir(); } finally { twAutoRodando = false; }
+  // Uma conta depois da outra. Cada login tem os próprios pontos e as próprias 2 vagas por plataforma; um erro numa conta
+  // não impede as outras.
+  try {
+    for (let i = 0; i < TOTAL; i++) {
+      try { await twAutoConferir(i); } catch (e) { twAutoLog(`Conta ${i + 1}: a conferência das lives deu erro (${e.message})`); }
+    }
+  } finally { twAutoRodando = false; }
+  if (twAutoDeNovo) { twAutoDeNovo = false; return twAutoVerificar(); }
 }
 
-async function twAutoConferir() {
-  const i = TW_AUTO_CONTA;
+// Memória que a live nova das contas 2 a 4 tem de deixar livre no PC: abaixo disso ela não abre (~350 MB por live)
+const TW_MEM_LIVRE = 1536, TW_MEM_LIVE = 350;
+async function twAutoConferir(i) {
+  const twAuto = twAutos[i];
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed()) return;
   let dado = null;
-  try { dado = await wc.executeJavaScript('({ tw: window.__pkmTwitch?.tw ?? null, kk: window.__pkmKick?.kk ?? null })'); } catch {}
+  const lerLista = w => w.executeJavaScript('({ tw: window.__pkmTwitch?.tw ?? null, kk: window.__pkmKick?.kk ?? null })').catch(() => null);
+  if (i !== TW_AUTO_CONTA) {
+    const [a, b] = await Promise.all([twUsuario(i), kickLogado(i)]);
+    if (!a && !b) { twAuto.ultima = Date.now(); twAuto.noAr = 0; twAuto.abertas = []; twAuto.lista = []; twAuto.erro = 'esta conta não está logada na Twitch nem na Kick'; return; }
+  }
+  dado = await lerLista(wc);
+  // A lista de lives é a mesma para todos: se a página desta conta ainda não a tem, vale a da Conta 1
+  const wc1 = views[TW_AUTO_CONTA]?.webContents;
+  if (!dado?.tw && !dado?.kk && i !== TW_AUTO_CONTA && wc1 && !wc1.isDestroyed()) dado = await lerLista(wc1);
   twAuto.ultima = Date.now();
   const { tw, kk } = dado ?? {};
   if (!tw && !kk) {
@@ -6588,8 +7122,7 @@ async function twAutoConferir() {
     pushTwitchState();
     return;
   }
-  twListaUlt = assinaturaLives(tw, kk);
-  twListaPend = '';
+  if (i === TW_AUTO_CONTA) { twListaUlt = assinaturaLives(tw, kk); twListaPend = ''; }
   const minus = minusculo;
   // Sem login na plataforma não adianta abrir: nenhuma das duas dá pontos. Então cada uma só entra
   // na conferência se a conta estiver logada nela.
@@ -6597,6 +7130,9 @@ async function twAutoConferir() {
   const lista = livesDoJogo(tw, kk);
   const noArTw = logTw ? lista.tw : [];
   const noArKk = logKk ? lista.kk : [];
+  for (const o of tw?.oficiais ?? []) twOficiais.add(minus(o.login));
+  for (const o of kk?.oficiais ?? []) twOficiais.add(`kick:${minus(o.slug)}`);
+  twAuto.lista = [...noArTw, ...noArKk.map(s => `kick:${s}`)];
   if (!logTw && !logKk) {
     twAuto.noAr = 0; twAuto.abertas = [];
     twAuto.erro = 'pulei: a conta não está logada na Twitch nem na Kick';
@@ -6610,35 +7146,37 @@ async function twAutoConferir() {
   // (os fora do ar só entram para a tela do jogo mostrar o saldo deles)
   const pontosKk = logKk ? await kickPontos(i, (kk?.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug))) : {};
   const abertasKk = cfg.twitch.canais[i].filter(c => c.plat === 'kick' && noArKk.includes(c.login)).map(c => c.login);
-  const trava = logKk ? kkConferirTravadas(abertasKk, pontosKk) : { recarregar: [], tirar: [], fora: new Set() };
+  const trava = logKk ? kkConferirTravadas(i, abertasKk, pontosKk) : { recarregar: [], tirar: [], fora: new Set() };
   for (const s of trava.recarregar) {
     const v = twViews[i].get(`kick:${s}`);
     if (v?.webContents && !v.webContents.isDestroyed()) v.webContents.reload();
   }
-  const kickAlvo = noArKk.filter(s => !trava.fora.has(s)).sort((a, b) => (pontosKk[b] ?? -1) - (pontosKk[a] ?? -1)).slice(0, KICK_MAX);
+  // As que ficam de qualquer jeito: a 📌 fixa, a do "ouvir" e a que está à vista no painel. Ocupam vaga, menos a que o jogo diz
+  // que está fora do ar.
+  const foraAr = { twitch: new Set((tw?.oficiais ?? []).filter(o => !o.aoVivo).map(o => minus(o.login))), kick: new Set((kk?.oficiais ?? []).filter(o => !o.aoVivo).map(o => minus(o.slug))) };
+  const segura = c => !!c.fixo || twAVista(i, canalId(c)) || (cfg.twitch.ouvir?.conta === i && cfg.twitch.ouvir?.id === canalId(c));
+  const fixasKk = cfg.twitch.canais[i].filter(c => c.plat === 'kick' && c.video !== false && segura(c) && !foraAr.kick.has(c.login)).map(c => c.login);
+  const kickAlvo = noArKk.filter(s => !trava.fora.has(s) && !fixasKk.includes(s)).sort((a, b) => (pontosKk[b] ?? -1) - (pontosKk[a] ?? -1)).slice(0, Math.max(0, KICK_MAX - fixasKk.length));
   // Só mexe nas lives da Kick abertas se o jogo mandou a lista dela (sem lista, não fecha nada)
   const fechadas = logKk && kk
-    ? cfg.twitch.canais[i].filter(c => c.plat === 'kick' && !kickAlvo.includes(c.login)).map(canalId)
-        // A live que a pessoa está ouvindo não é fechada
-        .filter(id => !(cfg.twitch.ouvir?.conta === i && cfg.twitch.ouvir?.id === id))
+    ? cfg.twitch.canais[i].filter(c => c.plat === 'kick' && !kickAlvo.includes(c.login) && !segura(c)).map(canalId)
     : [];
   for (const id of fechadas) twRemove(i, id);
   // Twitch, desde 04/11/2026: igual à Kick. Ficam as lives no ar com mais pontos (as mais perto de um resgate; empate,
   // a que já está com vídeo e depois a mais assistida), e o resto fecha. Fecha só canal oficial do jogo ou que já
   // esteve na lista (`vistas`, pedido do usuário em 26/10/2026): o que a pessoa abriu e nunca esteve nela fica, e o que
-  // está à vista no painel ou no "ouvir" também. Só que tudo o que fica com vídeo, nas 4 contas, ocupa uma das 2 vagas
-  // da Twitch. Sem a lista no bloco do jogo, não fecha nada.
+  // está à vista no painel, no "ouvir" ou com o 📌 também. Só que tudo o que fica com vídeo nesta conta ocupa uma das 2 vagas
+  // da Twitch dela. Sem a lista no bloco do jogo, não fecha nada.
   const vistas = new Set(cfg.twitch.vistas);
   const nVistas = vistas.size;
   noArTw.forEach(l => vistas.add(l));
   if (vistas.size !== nVistas) cfg.twitch.vistas = [...vistas];
   const oficiaisTw = new Set((tw?.oficiais ?? []).map(o => minus(o.login)));
   const estadosTw = logTw ? await twLivesEstado(i) : {};
-  for (const [l, e] of Object.entries(estadosTw)) twGuardarPontos(l, e.pontos);
-  const pontosTw = (cfg.twitch.pontos ??= {});
-  const fechavel = c => c.plat === 'twitch' && (oficiaisTw.has(c.login) || vistas.has(c.login)) && !twAVista(i, canalId(c)) &&
-    !(cfg.twitch.ouvir?.conta === i && cfg.twitch.ouvir?.id === canalId(c));
-  const fixas = cfg.twitch.canais.flatMap((l, j) => l.filter(c => c.plat === 'twitch' && c.video && !(j === i && fechavel(c))).map(c => c.login));
+  for (const [l, e] of Object.entries(estadosTw)) twGuardarPontos(i, l, e.pontos);
+  const pontosTw = (twSaldos(i).pontos ??= {});
+  const fechavel = c => c.plat === 'twitch' && (oficiaisTw.has(c.login) || vistas.has(c.login)) && !segura(c);
+  const fixas = cfg.twitch.canais[i].filter(c => c.plat === 'twitch' && c.video && !fechavel(c) && !foraAr.twitch.has(c.login)).map(c => c.login);
   const comVideo = new Set(cfg.twitch.canais[i].filter(c => c.plat === 'twitch' && c.video).map(c => c.login));
   const espect = new Map((tw?.oficiais ?? []).map(o => [minus(o.login), Number(o.espectadores) || 0]));
   const twAlvo = noArTw.filter(l => !fixas.includes(l))
@@ -6656,7 +7194,10 @@ async function twAutoConferir() {
   }
   const alvo = [...twAlvo.map(login => ({ login, plat: 'twitch' })), ...kickAlvo.map(login => ({ login, plat: 'kick' }))];
   const jaAbertas = new Set(cfg.twitch.canais[i].map(canalId));
-  const novas = alvo.filter(c => !jaAbertas.has(canalId(c)));
+  const querAbrir = alvo.filter(c => !jaAbertas.has(canalId(c)));
+  const livreMb = os.freemem() / 1048576;
+  const novas = i === TW_AUTO_CONTA ? querAbrir : querAbrir.filter((_c, k) => livreMb - (k + 1) * TW_MEM_LIVE >= TW_MEM_LIVRE);
+  const semMem = querAbrir.filter(c => !novas.includes(c)).map(canalId);
   for (const c of novas) twAdd(i, c, { show: false });
   saveCfg();
   applyTwitchVisibility();
@@ -6667,19 +7208,20 @@ async function twAutoConferir() {
   // Se o vídeo das que ficaram está mesmo rodando (é o que dá os pontos)
   const videoTxt = Object.entries(estadosTw).filter(([l]) => cfg.twitch.canais[i].some(c => c.plat === 'twitch' && c.login === l))
     .map(([l, e]) => `${l} ${e.aviso ? 'pede confirmação na página (clique nela no painel)' : e.tocando ? `tocando ${e.altura}p${e.codec ? ` ${e.codec}` : ''}` : 'parada'}`).join(', ');
-  twAuto.noAr = alvo.length;
+  twAuto.noAr = alvo.length + fixas.length + fixasKk.length - semMem.length;
   twAuto.abertas = novas.map(canalId);
   twAuto.pontos = { ...Object.fromEntries(Object.entries(pontosKk).map(([s, n]) => [`kick:${s}`, n])), ...pontosTw };
   twGanhoAnotar();
-  twAuto.erro = !logTw ? 'Twitch pulada (sem login)' : !logKk ? 'Kick pulada (sem login)' : '';
-  twAutoLog(`Conta ${i + 1}: Twitch ${logTw ? `${noArTw.length} no ar com pontos (${noArTw.map(l => `${l}=${pontosTw[l] ?? '?'}`).join(', ') || 'nenhuma'}), mantidas ${twAlvo.join(', ') || 'nenhuma'}` : 'pulada, sem login'}; ` +
-    `Kick ${logKk ? `${noArKk.length} no ar com pontos (${noArKk.map(s => `${s}=${pontosKk[s] ?? '?'}`).join(', ') || 'nenhuma'}), mantidas ${kickAlvo.join(', ') || 'nenhuma'}` : 'pulada, sem login'}; ` +
-    `abri ${novas.length ? novas.map(canalId).join(', ') : 'nenhuma nova'}${fechadas.length ? `; fechei ${fechadas.join(', ')}` : ''}` +
+  twAuto.erro = [!logTw ? 'Twitch pulada (sem login)' : !logKk ? 'Kick pulada (sem login)' : '', semMem.length ? `pouca memória livre no PC: não abri ${semMem.join(', ')}` : ''].filter(Boolean).join('; ');
+  twAutoLog(`Conta ${i + 1}: Twitch ${logTw ? `${noArTw.length} no ar com pontos (${noArTw.map(l => `${l}=${pontosTw[l] ?? '?'}`).join(', ') || 'nenhuma'}), mantidas ${[...fixas.map(l => `${l} (fica)`), ...twAlvo].join(', ') || 'nenhuma'}` : 'pulada, sem login'}; ` +
+    `Kick ${logKk ? `${noArKk.length} no ar com pontos (${noArKk.map(s => `${s}=${pontosKk[s] ?? '?'}`).join(', ') || 'nenhuma'}), mantidas ${[...fixasKk.map(l => `${l} (fica)`), ...kickAlvo].join(', ') || 'nenhuma'}` : 'pulada, sem login'}; ` +
+    `abri ${novas.length ? novas.map(canalId).join(', ') : 'nenhuma nova'}${fechadas.length ? `; fechei ${fechadas.join(', ')}` : ''}${semMem.length ? `; pouca memória livre (${Math.round(livreMb)} MB), não abri ${semMem.join(', ')}` : ''}` +
     `${trava.recarregar.length ? `; Kick parada há 20 min, recarreguei: ${trava.recarregar.join(', ')}` : ''}` +
-    `${trava.tirar.length ? `; Kick seguiu parada depois de recarregar, fora da vaga: ${trava.tirar.map(s => `${s} por ${Math.round((kkVigia[s].foraAte - Date.now()) / 3600e3)} h`).join(', ')}` : ''}` +
+    `${trava.tirar.length ? `; Kick seguiu parada depois de recarregar, fora da vaga: ${trava.tirar.map(s => `${s} por ${Math.round((kkVigiaConta[i][s].foraAte - Date.now()) / 3600e3)} h`).join(', ')}` : ''}` +
     `${foraDoAr.length ? `; fechei da Twitch: ${foraDoAr.join(', ')}` : ''}${videoTxt ? `; vídeo: ${videoTxt}` : ''}`);
+  layout();
   pushTwitchState();
-  twTelaEnviar();
+  twTelaEnviar(i);
   twSaldosAtualizar(i).catch(() => {});
 }
 
@@ -6926,6 +7468,7 @@ function applyTwitchVisibility() {
   twViews.forEach((m, i) => m.forEach((v, id) => {
     const visible = twAVista(i, id);
     v.setVisible(visible || tocaFora(i, id));
+    if (!visible && twAltas.has(`${i}|${id}`) && !(ouvir?.conta === i && ouvir?.id === id)) twQualidade(i, id, false);
     if (!id.startsWith('kick:')) twAplicarCssFora(v.webContents, !visible && tocaFora(i, id));
     // Com uma live no "ouvir", só ela tem som (esteja à vista ou não). Sem ela, o som é da live
     // à vista e com vídeo; as escondidas (que rodam com vídeo pelos pontos) ficam mudas.
@@ -6985,12 +7528,14 @@ async function pushTwitchState() {
   const conta = active;
   const [usuario, kick] = await Promise.all([twUsuario(conta), kickLogado(conta)]);
   if (twbar.webContents.isDestroyed()) return;
+  const vendo = twVendo(conta);
   twbar.webContents.send('twstate', {
     conta,
     nome: cfg.names[conta],
     usuario,
     kick,
-    canais: cfg.twitch.canais[conta].map(c => ({ ...c, id: canalId(c), pontos: conta === TW_AUTO_CONTA ? twAuto.pontos[canalId(c)] ?? null : null })),
+    canais: cfg.twitch.canais[conta].map(c => ({ ...c, id: canalId(c), pontos: twAutos[conta].pontos[canalId(c)] ?? null, segue: !!cfg.twitch.seguidos?.[conta]?.[canalId(c)] })),
+    vendo: vendo ? { ...vendo, id: canalId(vendo), fixo: !!cfg.twitch.canais[conta].find(c => canalId(c) === canalId(vendo))?.fixo } : null,
     ativo: cfg.twitch.ativo[conta],
     lista: cfg.twitch.lista,
     // A live no "ouvir" (pode ser de outra conta: aí a barra mostra para dar para desligar)
@@ -6999,7 +7544,8 @@ async function pushTwitchState() {
       nome: cfg.twitch.canais[cfg.twitch.ouvir.conta]?.find(c => canalId(c) === cfg.twitch.ouvir.id)?.login ?? '',
       contaNome: cfg.names[cfg.twitch.ouvir.conta]
     } : null,
-    auto: conta === TW_AUTO_CONTA ? { ...twAuto, proxima: twAuto.proxima } : null,
+    max: twMax, temVista: !!twVistaAtual(), noAr: twNoAr(conta), noArAberto: cfg.twitch.noAr !== false,
+    auto: { ...twAutos[conta], proxima: twAuto.proxima },
     bau: { ligado: !!cfg.twitch.bau, hoje: twBauHoje() },
     kickRes: { ligado: !!cfg.twitch.kickRes, hoje: kkResHoje(), aviso: twAuto.kickRes || '' },
     kickDia: { ligado: cfg.twitch.kickDia !== false, hoje: kkDiaHoje(), aviso: twAuto.kickDia || '' },
@@ -7025,12 +7571,16 @@ function twAbrirLogin(i, plat = 'twitch') {
   w.webContents.setAudioMuted(true);
   w.on('page-title-updated', e => e.preventDefault());
   w.webContents.setWindowOpenHandler(abrirPopupNaSessao(part));
+  w.webContents.on('did-create-window', x => twGuardarPopup(i, part, x));
+  for (const ev of ['did-navigate', 'did-navigate-in-page']) w.webContents.on(ev, twVendoMudou);
   const ses = session.fromPartition(part);
+  let entrouAgora = false;
   const aoMudarCookie = (_e, cookie, _cause, removed) => {
     const dom = cookie.domain.replace(/^\./, '');
     const entrou = kick ? cookie.name === 'session_token' && /kick\.com$/.test(dom) && cookie.value
       : cookie.name === 'login' && /twitch\.tv$/.test(dom);
     if (removed || !entrou) return;
+    entrouAgora = true;
     setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 2000);
   };
   ses.cookies.on('changed', aoMudarCookie);
@@ -7039,12 +7589,15 @@ function twAbrirLogin(i, plat = 'twitch') {
     for (const [id, v] of twViews[i]) {
       if ((id.startsWith('kick:') === kick) && !v.webContents.isDestroyed()) v.webContents.reload();
     }
-    pushTwitchState();
+    twVendoMudou();
+    // Entrou agora: as lives desta conta abrem já, sem esperar os 30 min
+    if (entrouAgora) twAutoVerificar();
   });
   w.loadURL(kick ? 'https://kick.com/' : 'https://www.twitch.tv/login');
 }
 
 function toggleTwitch() {
+  twMax = false;
   cfg.twitch.open = !cfg.twitch.open;
   saveCfg();
   layout();
@@ -7185,14 +7738,14 @@ function createGameView(i) {
     if (!licenca.contaLiberada(i)) return; // plano grátis: a conta 2, 3 ou 4 está sem o jogo
     wc.executeJavaScript(WS_ESCUTA + HUNT_ESCUTA + FICHA_PRECO_SCRIPT + RADAR_SCRIPT + SHINY_SCRIPT + `;window.__pkmRadar.ligar(${rdOpcoes().etiquetas})`).catch(() => {});
     wc.executeJavaScript((i === PRECO_CONTA ? PEDIR_SCRIPT : '') + SNIPER_SCRIPT).then(() => sniperEnviarConfig(i)).catch(() => {});
-    if (i === TW_AUTO_CONTA) wc.executeJavaScript(TELA_PONTOS_SCRIPT).then(twTelaEnviar).catch(() => {});
+    wc.executeJavaScript(TELA_PONTOS_SCRIPT).then(() => twTelaEnviar(i)).catch(() => {});
     temaAplicar(i); // 🎨 o tema da conta (a página espera o estilo do jogo carregar)
   });
   // O Sniper da conta que olha o Mercado avisa pelo console quando tem anúncio para repassar às outras (sniperRepassar),
   // e a Conta 1 avisa quando a tela de bônus da Twitch ou da Kick abre (twTelaAberta)
   wc.on('console-message', e => {
     if (e.message === '__pkmSnRepasse' && i === sniperOlheiro) sniperRepassar();
-    else if (i === TW_AUTO_CONTA && e.message.startsWith('__pkmTelaPontos:')) twTelaAberta(e.message.slice(16)).catch(() => {});
+    else if (e.message.startsWith('__pkmTelaPontos:')) twTelaAberta(i, e.message.slice(16)).catch(() => {});
     else if (e.message.startsWith('__pkmPrecoFicha:')) prFichaDoJogo(i, e.message.slice(16));
     else if (e.message.startsWith('__pkmPrecoDetalhe:')) prFichaDetalhe(i);
     else if (e.message === '__pkmRadarFila') rdColher(i);
@@ -7228,6 +7781,7 @@ function handleKeys(e, input, tab = true) {
     e.preventDefault();
     if (!input.isAutoRepeat) proximaConta(input.shift ? -1 : 1);
   }
+  else if (input.key === 'Escape' && twMax && !twCheia) { twMaximizar(false); e.preventDefault(); }
   else if (ctrl && input.key.toLowerCase() === 'g') { toggleGrid(); e.preventDefault(); }
   else if (ctrl && (input.key === '=' || input.key === '+')) { changeGridZoom(0.05); e.preventDefault(); }
   else if (ctrl && input.key === '-') { changeGridZoom(-0.05); e.preventDefault(); }
@@ -7394,6 +7948,8 @@ function createWindow() {
   setTimeout(memLog, 60000);
   setInterval(memLog, 5 * 60000);
 
+  gastosLigar(); // 🧾
+  setTimeout(() => GT.comecar(), 100000);
   // Monitor de Preços: primeira conferência 2,5 min depois de abrir (o jogo já logou), depois a cada 10 min
   setTimeout(precoColetar, 150000);
   setInterval(precoTalvezColetar, 60000);
@@ -7404,6 +7960,7 @@ function createWindow() {
   setTimeout(() => { abColetar().catch(() => {}); setInterval(() => abColetar().catch(e => appLog(`abates: ${e.message}`)), 10 * 60000); }, 90000); // 🗡
   // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
   setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);
+  setTimeout(() => { prTreinar(); setInterval(prTreinar, 10 * 60000, false); }, 10 * 60000); // 🧠 o modelo do 💲 Precificador
   // 📡 A varredura do Radar confere a cada 30 s se já passou o intervalo dela (e espera o Monitor de Pokémons)
   setTimeout(() => setInterval(() => rdVarrer().catch(e => appLog(`radar: varredura (${e.message})`)), 30000), 240000);
   // As fichas das vendas de antes do 💲 Precificador (uma vez só; ver pkmCompletarFichas)
@@ -7449,6 +8006,7 @@ function createWindow() {
     setInterval(twListaVigiar, 60000);
   }, 2 * 60 * 1000);
   setInterval(() => twBauConferir().catch(() => {}), TW_BAU_MS);
+  setInterval(() => twSeguirConferir().catch(e => twAutoLog(`❤ seguir: erro (${e.message})`)), TW_SEG_MS);
   setInterval(() => kkResgatarConferir().catch(() => {}), KK_RES_MS);
   setTimeout(() => kkDiariaConferir().catch(() => {}), 3 * 60000);
   setInterval(() => kkDiariaConferir().catch(() => {}), KK_DIA_MS);
@@ -7716,7 +8274,7 @@ ipcMain.on('pr:abrir', () => abrirPrecificador());
 ipcMain.handle('pr:precificar', (_e, alvo) => prPrecificar(alvo));
 ipcMain.handle('pr:lote', (_e, alvos) => prPrecificarLote(alvos));
 ipcMain.handle('pr:contas', () => prContas());
-ipcMain.on('pr:calibrar', () => prCalibrar(true));
+ipcMain.on('pr:calibrar', () => prTreinar(true));
 // O preço por unidade de um fragmento (Z-Move, AoE, Mega), escolhido na janela; vazio volta à cotação do dia
 ipcMain.on('pr:unidades', (_e, id, valor) => {
   const u = prOpcoes().unidades, v = Number(valor);
@@ -7785,7 +8343,7 @@ function shinyLer() {
   return shinyDados;
 }
 const shinyFila = new Set();
-let shinyRodando = false, shinyEspera = null;
+let shinyRodando = false, shinyEspera = null, shinyFalhas = 0;
 async function shinyLooksDoJogo() {
   for (const v of views) {
     const wc = v?.webContents;
@@ -7826,9 +8384,11 @@ async function shinyRodar() {
     if (novos) appLog(`retratos de shiny: ${novos} novos (${Object.values(d.img).filter(Boolean).length} guardados)`);
     shinyEnviar();
     proxima = 5000;
+    shinyFalhas = 0;
   } catch (e) {
-    appLog(`retratos de shiny: erro (${e.message})`);
-    proxima = 120000;
+    // O site do jogo fora do ar: espera cada vez mais (2, 4, 8… até 64 min) e anota só a 1ª (em 18/12/2026 foram 160 tentativas)
+    if (!shinyFalhas++) appLog(`retratos de shiny: erro (${e.message}); tentando de novo mais tarde`);
+    proxima = 120000 * 2 ** Math.min(5, shinyFalhas - 1);
   } finally {
     try { w?.destroy(); } catch {}
     shinyRodando = false;
@@ -7921,6 +8481,12 @@ ipcMain.on('tw:kickRes', () => {
     } },
     { label: `Caixas do dia resgatadas hoje: ${kkDiaHoje()}${twAuto.kickDia ? ' · ' + twAuto.kickDia : ''}`, enabled: false },
     { type: 'separator' },
+    { label: '❤ Seguir sozinho os streamers da lista ao abrir a live', type: 'checkbox', checked: cfg.twitch.seguir === true, click: () => {
+      cfg.twitch.seguir = cfg.twitch.seguir !== true;
+      twAutoLog(`Seguir sozinho ${cfg.twitch.seguir ? 'ligado' : 'desligado'}`);
+      saveCfg(); twSeguirConferir().catch(() => {});
+    } },
+    { type: 'separator' },
     { label: `🚫 Lives bloqueadas (${(cfg.twitch.bloqueadas || []).length})`, enabled: !!(cfg.twitch.bloqueadas || []).length, submenu: (cfg.twitch.bloqueadas || []).length
       ? cfg.twitch.bloqueadas.map(id => ({ label: `Desbloquear ${id.startsWith('kick:') ? id.slice(5) + ' (Kick)' : id + ' (Twitch)'}`, click: () => {
         cfg.twitch.bloqueadas = cfg.twitch.bloqueadas.filter(x => x !== id);
@@ -7934,6 +8500,25 @@ ipcMain.on('tw:kickRes', () => {
 });
 ipcMain.on('tw:lista', () => { cfg.twitch.lista = !cfg.twitch.lista; saveCfg(); layout(); pushTwitchState(); });
 ipcMain.on('tw:add', (_e, s) => twAdd(active, s));
+// 📌 Adiciona (ou solta) o streamer que está na tela. Com mais de uma conta logada na plataforma, pergunta em quais
+ipcMain.on('tw:fixar', async (_e, id) => {
+  const i = active;
+  if (typeof id !== 'string') return;
+  if (cfg.twitch.canais[i].find(c => canalId(c) === id)?.fixo) return twSoltar(i, id);
+  const c = lerCanal(id);
+  if (!c) return;
+  const outras = [];
+  for (let j = 0; j < TOTAL; j++) if (j !== i && (c.plat === 'kick' ? await kickLogado(j) : await twUsuario(j))) outras.push(j);
+  if (!outras.length) return twFixar(i, c);
+  const todas = [i, ...outras];
+  Menu.buildFromTemplate([
+    { label: `Adicionar ${c.login} e manter aberta:`, enabled: false },
+    { label: `Nas contas logadas na ${c.plat === 'kick' ? 'Kick' : 'Twitch'} (${todas.map(j => cfg.names[j]).join(', ')})`, click: () => twFixar(i, c, todas) },
+    { label: `Só na ${cfg.names[i]}`, click: () => twFixar(i, c) }
+  ]).popup({ window: win });
+});
+ipcMain.on('tw:max', () => twMaximizar());
+ipcMain.on('tw:noAr', () => { cfg.twitch.noAr = cfg.twitch.noAr === false; saveCfg(); layout(); pushTwitchState(); });
 ipcMain.on('tw:select', (_e, login) => {
   if (!twViews[active].has(login)) return;
   cfg.twitch.ativo[active] = login; saveCfg(); applyTwitchVisibility(); pushTwitchState();
@@ -8068,5 +8653,6 @@ if (!app.requestSingleInstanceLock()) {
     if (await licenca.iniciar({ log: appLog })) createWindow();
   });
   app.on('before-quit', flushAll);
+  app.on('before-quit', () => { if (pkmCache) pkmArquivo().gravarJa(pkmCache); }); // as vendas que ainda não foram para o disco
   app.on('window-all-closed', () => app.quit());
 }

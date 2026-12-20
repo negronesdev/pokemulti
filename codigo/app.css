@@ -1,0 +1,29 @@
+/* O visual comum das janelas do app (20/12/2026, pedido do dono: melhorar o design). Vem depois do estilo de cada tela: as cores
+   de fundo, os botões, os campos e as barras de rolagem ficam iguais em todas, no tom do Início. O que é de uma tela só
+   continua no <style> dela. */
+:root { color-scheme:dark; }
+/* A barra, o Início, o menu dos jogos e o das lives têm as próprias cores (class="proprio") */
+html:root:not(.proprio) { --bg:#0f1019; --box:#171a29; --linha:#282c44; --fg:#eceefa; --mut:#9a9eba; --roxo:#6d45e0; }
+
+/* Ícones (icones.js) */
+.ic-app { width:1.35em; height:1.35em; flex:none; vertical-align:-.3em; fill:none; stroke:var(--ic, currentColor); stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+i[data-ic] { display:inline-flex; font-style:normal; vertical-align:middle; }
+
+/* Barras de rolagem: finas e escuras (antes apareciam brancas) */
+::-webkit-scrollbar { width:11px; height:11px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:#333853; border-radius:8px; border:3px solid transparent; background-clip:content-box; }
+::-webkit-scrollbar-thumb:hover { background-color:#4b5178; }
+::-webkit-scrollbar-corner { background:transparent; }
+
+body > header { background:linear-gradient(90deg, #1a1c2f, #12141f 70%); border-bottom:1px solid var(--linha) !important; }
+body > header > b:first-child, body > header > b.tit { display:inline-flex; align-items:center; gap:8px; font-size:15px; letter-spacing:-.1px; white-space:nowrap; }
+body > header > b .ic-app { width:20px; height:20px; }
+
+button, select, input { transition:background .12s, border-color .12s; }
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline:2px solid #8fb4ff; outline-offset:1px; }
+/* Campos: preto puro destoava do fundo azulado */
+html:root:not(.proprio) :is(select, textarea, input:not(.ruim, [type=checkbox], [type=radio], [type=range], [type=color])) { background-color:#0b0d16; border-color:#363c5c; }
+html:root:not(.proprio) #tip { background:#05060c; }
+input[type=checkbox], input[type=radio] { accent-color:#7c55ee; }
+::selection { background:#4b36a0; color:#fff; }

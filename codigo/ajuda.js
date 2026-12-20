@@ -21,7 +21,7 @@ function abrir(aba = 'novidades') {
     return;
   }
   janela = new BrowserWindow({
-    width: 780, height: 860, parent: principal && !principal.isDestroyed() ? principal : undefined, autoHideMenuBar: true, backgroundColor: '#151515',
+    width: 780, height: 860, parent: principal && !principal.isDestroyed() ? principal : undefined, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: `Ajuda do ${NOME}`,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
