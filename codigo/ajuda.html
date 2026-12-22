@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>Ajuda do PokeMulti</title>
+<!-- A Ajuda detalhada (22/12/2026, pedido do dono: "melhorar essa ajuda, com mais detalhes de cada ferramenta"): uma página por
+     ferramenta (para que serve, como usar, o que tem na janela, bom saber e se não funcionar), com índice, busca e botão Abrir.
+     Cada página é um <article class="ferr">: data-g é o grupo do índice, data-f o nome que o "Abrir" manda ao app e data-k são
+     palavras a mais para a busca. O índice sai daqui sozinho. -->
 <style>
   :root { --bg:#0f1019; --box:#171a29; --linha:#282c44; --fg:#eee; --mut:#a3a3ad; --roxo:#7f57ea; --ok:#3fb950; --ambar:#e3b341; --erro:#f0544f; }
   * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, "Segoe UI", sans-serif; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.55 system-ui, "Segoe UI", sans-serif; }
   body { display:flex; flex-direction:column; }
   header { padding:14px 16px 0; border-bottom:1px solid var(--linha); }
   h1 { font-size:20px; margin:0 0 10px; }
@@ -19,30 +23,65 @@
   button:hover { border-color:var(--roxo); }
   button.prim { background:var(--roxo); border-color:var(--roxo); }
   button:disabled { opacity:.5; cursor:default; }
-  nav { display:flex; gap:4px; }
-  nav button { border:0; border-bottom:3px solid transparent; border-radius:0; background:transparent; height:38px; color:var(--mut); font-weight:600; }
-  nav button.on { color:#fff; border-bottom-color:var(--roxo); }
-  main { flex:1; overflow-y:auto; padding:14px 16px 24px; }
-  .aba { display:none; } .aba.on { display:block; }
+  header nav { display:flex; gap:4px; }
+  header nav button { border:0; border-bottom:3px solid transparent; border-radius:0; background:transparent; height:38px; color:var(--mut); font-weight:600; }
+  header nav button.on { color:#fff; border-bottom-color:var(--roxo); }
+  main { flex:1; min-height:0; }
+  .aba { display:none; height:100%; }
+  #aba-novidades.on { display:block; overflow-y:auto; padding:14px 16px 24px; }
+  #aba-ferramentas.on { display:grid; grid-template-columns:252px minmax(0, 1fr); }
   .versao { background:var(--box); border:1px solid var(--linha); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
   .versao.atual { border-color:var(--roxo); }
   .versao h2 { font-size:15px; margin:0 0 6px; display:flex; gap:8px; align-items:baseline; }
   .versao h2 small { color:var(--mut); font-weight:400; font-size:12px; }
   .selo { font-size:11px; background:var(--roxo); color:#fff; padding:1px 7px; border-radius:9px; font-weight:600; }
   .item { margin:6px 0 0; } .item b { color:#d9cbff; }
-  .grupo { font-size:13px; color:#cdb6ff; text-transform:uppercase; letter-spacing:.04em; margin:18px 0 8px; }
-  .grupo:first-child { margin-top:0; }
-  .ferr { display:grid; grid-template-columns:38px 1fr; gap:4px 10px; background:var(--box); border:1px solid var(--linha); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
-  .ferr .ico { font-size:22px; line-height:1.2; text-align:center; }
-  .ferr .ico .ic-app { width:26px; height:26px; }
-  .ferr h3 { margin:0; font-size:15px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .tag { font-size:11px; padding:0 7px; border-radius:9px; font-weight:600; }
+
+  /* O índice */
+  #indice { border-right:1px solid var(--linha); display:flex; flex-direction:column; min-height:0; background:#12141f; }
+  #buscaCx { padding:12px 12px 8px; }
+  #busca { width:100%; height:34px; padding:0 10px; border:1px solid #363c5c; border-radius:8px; background:#0b0d16; color:var(--fg); font:inherit; }
+  #lista { flex:1; min-height:0; overflow-y:auto; padding:0 8px 14px; }
+  .grupo { font-size:12px; color:#cdb6ff; font-weight:600; margin:14px 8px 4px; }
+  .grupo:first-child { margin-top:4px; }
+  .ir { display:flex; align-items:center; gap:10px; width:100%; height:auto; min-height:32px; padding:5px 9px; border:0; border-radius:7px; background:transparent; color:#d5d7e6; text-align:left; line-height:1.3; transition:none; }
+  .ir:hover { background:#1c2033; } .ir.on { background:#2b2450; color:#fff; }
+  .ir .ic-app { width:18px; height:18px; }
+  #semNada { color:var(--mut); padding:10px 9px; }
+
+  /* A página da ferramenta */
+  #pagina { overflow-y:auto; min-height:0; padding:18px 24px 26px; }
+  .ferr { display:none; position:relative; grid-template-columns:44px minmax(0, 1fr); gap:0 12px; max-width:780px; }
+  .ferr.on { display:grid; }
+  .ferr .ico { padding-top:2px; } .ferr .ico .ic-app { width:34px; height:34px; }
+  .ferr h3 { margin:0; font-size:21px; line-height:1.3; display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding-right:150px; min-height:36px; text-wrap:balance; }
+  .ferr .abrir { position:absolute; right:0; top:2px; }
+  .ferr h4 { margin:22px 0 6px; font-size:15px; color:#cdb6ff; }
+  .ferr p { margin:6px 0 0; color:#dcdde6; }
+  .ferr ol, .ferr ul { margin:4px 0 0; padding-left:20px; color:#dcdde6; }
+  .ferr li { margin:5px 0; padding-left:3px; }
+  .ferr li::marker { color:#9a8bd8; }
+  .ferr dl { margin:4px 0 0; border-top:1px solid var(--linha); }
+  .ferr dl > div { display:grid; grid-template-columns:minmax(120px, 190px) minmax(0, 1fr); gap:4px 16px; padding:8px 0; border-bottom:1px solid var(--linha); }
+  .ferr dt { font-weight:600; color:#fff; } .ferr dd { margin:0; color:#cfd1de; }
+  .ferr .cuidado { margin-top:14px; padding:9px 12px; border-radius:8px; background:#2a2312; color:#f3dda4; }
+  .tag { font-size:11px; padding:0 7px; border-radius:9px; font-weight:600; line-height:18px; }
   .tag.p { background:#3a2f12; color:var(--ambar); } .tag.g { background:#13301c; color:var(--ok); }
-  .ferr p { margin:2px 0 0; color:#d4d4da; }
-  .ferr ol { margin:4px 0 0; padding-left:18px; color:#d4d4da; }
   .dica { color:var(--mut); font-size:13px; }
+  .link { height:auto; padding:0; border:0; background:none; color:#b9a4ff; text-decoration:underline; text-underline-offset:3px; text-align:left; font-weight:600; }
+  .link:hover { color:#dccfff; }
+  #passo { display:flex; justify-content:space-between; gap:10px; max-width:780px; margin-top:28px; padding-top:14px; border-top:1px solid var(--linha); }
+  #passo button:only-child { margin-left:auto; }
+  ::highlight(achado) { background:#e3b341; color:#111; }
+  @media (max-width:760px) {
+    #aba-ferramentas.on { grid-template-columns:190px minmax(0, 1fr); }
+    #pagina { padding:16px 16px 22px; }
+    .ferr { grid-template-columns:minmax(0, 1fr); } .ferr .ico { display:none; }
+    .ferr h3 { padding-right:0; } .ferr .abrir { position:static; justify-self:start; order:2; margin-top:12px; } .ferr > div:last-child { order:1; }
+    .ferr dl > div { grid-template-columns:minmax(0, 1fr); }
+  }
   /* App pessoal: sem atualização, novidades, Premium e etiquetas de plano */
-  body.pessoal .so-venda, body.pessoal .tag, body:not(.pessoal) .so-pessoal { display:none; }
+  body.pessoal .so-venda, body.pessoal .tag, body:not(.pessoal) .so-pessoal { display:none !important; }
   kbd { background:#282c44; border:1px solid #3c4264; border-radius:4px; padding:0 5px; font:12px ui-monospace, Consolas, monospace; }
 </style>
 <link rel="stylesheet" href="app.css">
@@ -67,93 +106,789 @@
   <section class="aba" id="aba-novidades"></section>
 
   <section class="aba" id="aba-ferramentas">
-    <p class="dica so-pessoal">Os botões ficam na barra de cima. Passe o mouse em cima de qualquer botão para ver o que ele faz.</p>
-    <p class="dica so-venda">Os botões ficam na barra de cima do PokeMulti. Passe o mouse em cima de qualquer botão para ver o que ele faz. No plano grátis, todas as ferramentas funcionam na Conta 1. O <span class="tag p">Premium</span> libera as 4 contas ao mesmo tempo, com as ferramentas em cada uma.</p>
+    <div id="indice">
+      <div id="buscaCx"><input type="search" id="busca" placeholder="Buscar na ajuda…" aria-label="Buscar na ajuda" autocomplete="off" spellcheck="false"></div>
+      <div id="lista"></div>
+    </div>
+    <div id="pagina">
 
-    <div class="grupo">Primeiros passos</div>
-    <div class="ferr"><div class="ico"><i data-ic="contas"></i></div><div><h3>As 4 contas <span class="tag p">Premium</span></h3>
+    <!-- ================= Primeiros passos ================= -->
+    <article class="ferr" id="f-geral" data-g="Primeiros passos" data-k="começar atalhos teclado tab"><div class="ico"><i data-ic="tutor"></i></div><div><h3>Por onde começar</h3>
+      <p class="so-pessoal">Escolha uma ferramenta na lista ao lado ou escreva na busca o que você quer fazer. O desenho de cada uma é o mesmo do botão dela na barra de cima.</p>
+      <p class="so-venda">Os botões ficam na barra de cima do PokeMulti. Passe o mouse em cima de qualquer botão para ver o que ele faz. No plano grátis, todas as ferramentas funcionam na Conta 1. O <span class="tag p">Premium</span> libera as 4 contas ao mesmo tempo, com as ferramentas em cada uma.</p>
+      <h4>Quero…</h4>
+      <dl>
+        <div><dt>Saber onde caçar</dt><dd><button class="link" data-ir="hu">Melhor hunt</button></dd></div>
+        <div><dt>Completar o Top Catch da semana</dt><dd><button class="link" data-ir="tc">Caça do Top Catch</button></dd></div>
+        <div><dt>Ganhar os bônus das lives</dt><dd><button class="link" data-ir="tw">Lives da Twitch e da Kick</button></dd></div>
+        <div><dt>Comprar um item ou pokémon pelo meu preço</dt><dd><button class="link" data-ir="sn">Sniper do Mercado</button></dd></div>
+        <div><dt>Mandar ou receber uma lista do Sniper</dt><dd><button class="link" data-ir="sn">Sniper do Mercado</button></dd></div>
+        <div><dt>Achar pokémon abaixo do preço</dt><dd><button class="link" data-ir="rd">Radar do Mercado</button></dd></div>
+        <div><dt>Saber quanto pedir num pokémon</dt><dd><button class="link" data-ir="pr">Precificador</button></dd></div>
+        <div><dt>Não ficar sem bolas e poções</dt><dd><button class="link" data-ir="rep">Reposição automática</button></dd></div>
+        <div><dt>Receber avisos no celular</dt><dd><button class="link" data-ir="dc">Avisos no Discord</button></dd></div>
+        <div><dt>Deixar o PC mais leve</dt><dd><button class="link" data-ir="ultra">Ultra leve</button></dd></div>
+      </dl>
+      <h4>Atalhos do teclado</h4>
+      <dl>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>1</kbd> a <kbd>4</kbd></dt><dd>Vai direto para a conta 1, 2, 3 ou 4</dd></div>
+        <div><dt><kbd>Tab</kbd></dt><dd>Próxima conta. Com Shift, a anterior</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>G</kbd></dt><dd>Liga e desliga o Ver as 4</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>+</kbd> e <kbd>-</kbd></dt><dd>Aumenta e diminui o jogo nos quadros. Ctrl + 0 volta ao tamanho padrão</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>T</kbd></dt><dd>Abre e fecha o painel de lives</dd></div>
+        <div><dt><kbd>F5</kbd></dt><dd>Recarrega a conta que está na tela</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Tira a live do modo maximizado</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Se a tela for estreita, os botões que não couberem na barra vão para o menu de três pontos, no fim dela.</li>
+        <li>As ferramentas que mexem em alguma coisa sozinhas, como o Sniper, a Reposição e a Caça do Top Catch, começam desligadas.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="contas" data-g="Primeiros passos" data-k="login entrar aba renomear sair"><div class="ico"><i data-ic="contas"></i></div><div><h3>As 4 contas <span class="tag p">Premium</span></h3>
       <p>No plano grátis, o PokeMulti abre a Conta 1, com todas as ferramentas; o Premium abre as 4 ao mesmo tempo. Cada aba no alto é uma conta, com o login separado. Clique numa aba e entre no jogo como no navegador. O login fica guardado no seu PC.</p>
-      <p>Clique com o botão direito numa aba para renomear a conta.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="imp"></i></div><div><h3>Importar login <span class="tag g">Grátis</span></h3>
-      <p>Se o login com o Google não abrir dentro do app: entre pelo Chrome e traga o login para a conta selecionada.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="grid"></i></div><div><h3>Ver as 4 <span class="tag g">Grátis</span></h3>
-      <p>Mostra as 4 contas ao mesmo tempo (<kbd>Ctrl</kbd>+<kbd>G</kbd>). Clique num quadro para selecionar aquela conta. <b>−</b> e <b>+</b> diminuem e aumentam o jogo nos quadros (<kbd>Ctrl</kbd>+<kbd>-</kbd> e <kbd>Ctrl</kbd>+<kbd>+</kbd>).</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="rel"></i></div><div><h3>Recarregar <span class="tag g">Grátis</span></h3>
-      <p>A seta em círculo recarrega a conta selecionada (<kbd>F5</kbd>); a com o número 4 no meio, as 4.</p></div></div>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Clique na aba da conta que você quer usar.</li>
+        <li>Entre no jogo com o login dela. Se for login com o Google e ele não abrir, use Importar login.</li>
+        <li>Repita nas outras abas. Da próxima vez, cada uma já abre dentro do jogo.</li>
+      </ol>
+      <h4>Botão direito na aba</h4>
+      <dl>
+        <div><dt>Renomear</dt><dd>Troca o nome da aba, com até 24 letras. Enter grava e Esc desiste. É só o nome no app: o nick do jogo não muda.</dd></div>
+        <div><dt>Recarregar esta conta</dt><dd>Recarrega só ela, mesmo sem estar na tela.</dd></div>
+        <div><dt>Importar login do navegador</dt><dd>Traz para ela um login feito no Chrome.</dd></div>
+        <div><dt>Sair da conta</dt><dd>Apaga o login salvo só dessa aba. O app pede confirmação antes.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Trocar de aba não para nada: as contas que você não está vendo continuam caçando.</li>
+        <li>A bolinha da aba fica amarela enquanto a conta carrega e verde quando terminou.</li>
+        <li>O número com % na aba é quanto do processador aquela conta está usando.</li>
+        <li>O selo amarelo 🗳 mostra que o voto do IdleHub daquela conta está liberado.</li>
+      </ul></div></article>
 
-    <div class="grupo">Deixar o PC leve</div>
-    <div class="ferr"><div class="ico"><i data-ic="fps"></i></div><div><h3>Quadros por segundo <span class="tag g">Grátis</span></h3>
-      <p>Quantos quadros por segundo as contas que você não está vendo desenham. Menos quadros, menos processador. A caçada não muda, só a animação.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="mute"></i></div><div><h3>Mudo <span class="tag g">Grátis</span></h3><p>Silencia as contas que não estão na tela.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="thr"></i></div><div><h3>Economia extra <span class="tag g">Grátis</span></h3>
-      <p>O que ninguém vê para de desenhar: as contas escondidas, os chats escondidos e tudo com o app minimizado. O jogo continua caçando; só a tela para.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="ultra"></i></div><div><h3>Ultra leve <span class="tag g">Grátis</span></h3>
-      <p>O mínimo de processador e memória: tudo da Economia extra, mais o "movimento reduzido" do próprio jogo (sem chuva, brilhos e animações) e a recarga da página escondida que inchar de memória.</p></div></div>
+    <article class="ferr" data-id="imp" data-g="Primeiros passos" data-k="google chrome senha f12 console comando"><div class="ico"><i data-ic="imp"></i></div><div><h3>Importar login <span class="tag g">Grátis</span></h3>
+      <p>O Google costuma recusar o login dentro de aplicativos. Aqui você entra pelo Chrome e traz o login para a conta selecionada, sem digitar a senha no app.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Clique na aba da conta que vai receber o login e depois no botão da chave, na barra.</li>
+        <li>Clique em "Abrir no navegador" e entre no jogo com o Google, pelo Chrome.</li>
+        <li>Volte ao app e clique em "Copiar o comando".</li>
+        <li>No Chrome, com o jogo aberto, aperte F12, clique em Console, cole o comando e aperte Enter. Ele copia o login.</li>
+        <li>Feche a aba do jogo no Chrome sem clicar em sair da conta.</li>
+        <li>No app, clique em "Colar login". A conta recarrega já dentro do jogo.</li>
+      </ol>
+      <h4>Se não funcionar</h4>
+      <dl>
+        <div><dt>"Não encontrei o login copiado"</dt><dd>Rode o comando de novo no Console e venha direto para "Colar login". Clicar em "Copiar o comando" depois de rodar troca o login copiado pelo comando.</dd></div>
+        <div><dt>O Chrome não deixa colar no Console</dt><dd>Ele mostra um aviso e pede para você digitar uma frase liberando a colagem. Digite o que ele pedir e cole de novo.</dd></div>
+        <div><dt>A conta caiu depois</dt><dd>Clicar em "sair" no Chrome encerra o mesmo login. Entre de novo por lá e só feche a aba.</dd></div>
+      </dl>
+      <p class="cuidado">O que o comando copia dá acesso à conta. Cole só no app e não mande para ninguém. O app limpa a área de transferência logo depois de usar.</p></div></article>
 
-    <div class="grupo">Ferramentas</div>
-    <div class="ferr"><div class="ico"><i data-ic="sn"></i></div><div><h3>Sniper do Mercado <span class="tag g">Grátis</span></h3>
-      <p>Cada conta compra sozinha os itens e pokémon da lista dela no Mercado (RMT), até o preço máximo que você definir.</p>
-      <ol><li>Abra um item no Mercado do jogo e clique em "+ Adicionar" na janela do Sniper (ou adicione um pokémon com os filtros).</li>
-        <li>Defina o preço máximo por unidade e quantos comprar.</li>
-        <li>Se quiser, ponha um teto de gasto por dia, em coins e em gemas.</li>
-        <li>Ele começa em <b>simulação</b>: só anota o que compraria. Quando conferir, clique em "Ligar compra de verdade".</li></ol>
-      <p class="dica">Compra feita não volta. Anúncio novo fica retido pelo jogo e vai a sorteio: o Sniper entra no sorteio como qualquer jogador.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="pc"></i></div><div><h3>Monitor de Preços <span class="tag g">Grátis</span></h3>
-      <p>Guarda os preços do Mercado a cada 6 horas e mostra num gráfico o que sobe e o que desce. Avisa as oportunidades: o menor anúncio bem abaixo da média de venda.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="pk"></i></div><div><h3>Monitor de Pokémons <span class="tag g">Grátis</span></h3>
-      <p>As vendas reais de pokémon no Mercado, o preço por nota e as pechinchas, lidas pela Conta 1.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="rd"></i></div><div><h3>Radar do Mercado <span class="tag g">Grátis</span></h3>
-      <p>Cada anúncio de pokémon avaliado pelas vendas reais: veredito (de CARO a EXCEPCIONAL), quanto está abaixo do mercado, o lucro já sem a taxa, a força e a oportunidade de 0 a 100. Põe uma etiqueta em cada card do Mercado do jogo, logo abaixo das marcas do pokémon, com o veredito e o valor de mercado (passe o mouse para ver o resto), e avisa quando aparece uma oportunidade.</p>
-      <p>⭐ <b>Favoritar</b>: o anúncio ÓTIMO ou EXCEPCIONAL vai sozinho para os favoritos do Mercado da conta que você escolher (o jogo guarda até 60), e você decide depois na aba Favoritos. 🛡 <b>Passivas do PvP</b>: cada anúncio mostra a passiva da espécie, o filtro "Só com passiva de PvP" deixa só elas, e o botão "Preços das passivas" mostra a mediana de cada uma antes e depois do anúncio. "Sem Outland" esconde os pokémon de Outland.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="sy"></i></div><div><h3>Monitor de Shiny <span class="tag g">Grátis</span></h3>
-      <p>Todo shiny capturado no jogo (e os chocados de ovo), anunciado no chat: quem pegou, qual e quando, com os que mais saem e quem mais captura. Clique num para ver a ficha dele (nível, Nota, potência, qualidade e IVs) ou abrir a ficha no jogo. Pode avisar no Windows quando sair o shiny que você escolher. Três abas: Últimos (cada captura), Jogadores (quem capturou e quais pokémon) e Pokémon (cada espécie e quem já pegou). Registra enquanto pelo menos uma conta estiver aberta no app.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="ab"></i></div><div><h3>Abates <span class="tag g">Grátis</span></h3>
-      <p>Quantos pokémon cada conta derrotou hoje, ontem, nos últimos 7 dias, no mês e no mês passado, com um gráfico dos últimos 30 dias e as espécies que mais derrotou no mês. O número vem da Pokédex do jogo, que o app anota a cada 10 minutos; conta também o que foi derrotado com o app fechado. Só começa a contar a partir do dia em que o app passa a anotar.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="pr"></i></div><div><h3>Precificador <span class="tag g">Grátis</span></h3>
-      <p>Quanto pedir, em gemas, por um pokémon das suas contas ou por uma ficha do jogo, com três preços: Vender rápido, Preço justo e Esperar. Aprende a cada 12 horas com as vendas guardadas pelo Monitor de Pokémons, olhando nível, Nota, potência, qualidade, os 6 IVs e a força em combate (dano, resistência e PvP), e mostra quanto cada status pesa no preço.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="ec"></i></div><div><h3>Economia do RMT <span class="tag g">Grátis</span></h3>
-      <p>A cotação gema ⇄ coin, as melhores rotas de conversão, os ciclos e os flips, com os dados que o app já coleta.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="gt"></i></div><div><h3>Gastos dos jogadores <span class="tag g">Grátis</span></h3>
-      <p>Quanto cada jogador gasta no Mercado, em gemas e em coins: a lista de quem mais gasta no dia, na semana ou no mês, e, clicando num nome, cada compra dele (o que, de quem, quando e por quanto), o gasto dia a dia e o que ele mais compra. A ⭐ guarda os jogadores que você quer acompanhar.</p>
-      <p class="dica">Os dados são os da Tabela de preços do jogo, que mostra comprador e vendedor. Compra na loja do jogo, depósito e troca direta não aparecem em lugar nenhum, então não entram.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="dc"></i></div><div><h3>Avisos no Discord <span class="tag g">Grátis</span></h3>
-      <p>Os avisos do app num canal do seu Discord, e no celular pelo app do Discord: shiny pego pelas suas contas, mensagem privada recebida, compra do Sniper, voto liberado e conta que caiu, e, se você quiser, as oportunidades do Mercado, os shinies do servidor e os alarmes da Caixa. No Discord, crie um webhook no canal (Editar canal, Integrações, Webhooks), cole o link na janela 🔔 e mande um teste.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="rep"></i></div><div><h3>Reposição automática <span class="tag g">Grátis</span></h3>
-      <p>Compra bolas, poções e revives na loja do jogo (em coins) quando o estoque de uma conta cai abaixo do número que você escolher, até o total que você definir. Tem teto de gasto por dia e começa desligada. Na mesma janela, a caixa 🎟 de cada conta resgata sozinha o dia do Passe de Batalha logo depois da meia-noite (só o resgate: não compra o Premium do passe).</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="hu"></i></div><div><h3>Melhor hunt <span class="tag g">Grátis</span></h3>
-      <p>As hunts que mais rendem para o pokémon em campo de cada conta (XP, ouro e risco), simulando a luta com as regras do jogo. O botão "Ir" de cada linha leva a conta escolhida para aquela hunt (clique duas vezes para confirmar); se ela estiver em batalha, espera a luta acabar.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="nv"></i></div><div><h3>Previsão de nível <span class="tag g">Grátis</span></h3>
-      <p>Em que nível o treinador e o pokémon em campo vão estar daqui a algumas horas, no ritmo da hunt de agora.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="tc"></i></div><div><h3>Caça do Top Catch <span class="tag g">Grátis</span></h3>
-      <p>Numa conta, vai de hunt em hunt atrás das espécies que ainda faltam no Top Catch da semana, primeiro as hunts com mais espécies faltando. Mostra também o máximo de espécies da semana que o nível da conta alcança e, se você marcar, leva a conta para a Melhor hunt quando acabar.</p>
-      <ol><li>Escolha a conta e o tempo máximo em cada hunt.</li>
-        <li>Ligue o "Lançar sem parar" do VIP no jogo: quem captura é o próprio jogo.</li>
-        <li>Marque "Ligada" e acompanhe a fila e o registro na janela.</li></ol>
-      <p class="dica">Ela só troca de hunt com a trava do combate livre (a do "Ir para o Centro Pokemon"). Se o pokémon cair numa hunt, ela pula essa hunt e avisa. Enquanto estiver ligada, não troque de hunt na mão nessa conta.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="eq"></i></div><div><h3>Equipes de torneio <span class="tag g">Grátis</span></h3>
-      <p>Escolha a conta e o torneio: o app lê as regras, separa os pokémon que cabem e recomenda a equipe, a posição no tabuleiro e os anúncios do Radar que a melhoram. A luta é simulada, então use para comparar equipes. Ele não inscreve, não muda a equipe e não compra. Em "Torneios que já acabaram" você guarda os times e as lutas de torneios da comunidade e também dos campeonatos oficiais (Amador e Mundial), enquanto o jogo deixar os replays abertos.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="to"></i></div><div><h3>Painel da Torre Eterna <span class="tag g">Grátis</span></h3>
-      <p>Mostra os chefes de hoje e de amanhã, até que andar a equipe de cada conta deve aguentar (conta simulada, com uma margem), o ganho médio em gemas e quem ainda não entrou. Perto das 18:00 avisa as contas que faltam. A entrada é sempre sua.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="tema"></i></div><div><h3>Temas <span class="tag g">Grátis</span></h3>
-      <p>Muda as cores do jogo em cada conta: Grafite, Azul noite, Verde floresta, Roxo, Cobre ou Personalizado (você escolhe fundo, painéis e destaque). "Uma cor por conta" põe uma cor diferente em cada uma. Só muda a sua tela; pokémon, mapas e ícones ficam como são.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="pd"></i></div><div><h3>Pokédex do Mini Games <span class="tag g">Grátis</span></h3>
-      <p>As sombras de todas as espécies do jogo, filtradas pelas pistas que você marcar, para acertar o "quem é esse pokémon". Não conversa com o jogo.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="tw"></i></div><div><h3>Lives da Twitch e da Kick <span class="tag g">Grátis</span></h3>
-      <p>O painel de lives da conta selecionada (<kbd>Ctrl</kbd>+<kbd>T</kbd>): entre na Twitch e na Kick uma vez e deixe as lives do jogo tocando para ganhar os bônus. O vídeo continua rodando mesmo nos modos leves, porque é ele que dá os pontos. Uma live da Kick que fica 20 minutos sem dar ponto é recarregada; se continuar parada, o app troca por outra.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="cx"></i></div><div><h3>Caixa do projeto <span class="tag g">Grátis</span></h3>
-      <p>A carteira do jogo na rede Solana, de onde saem os saques. Lê as transações a cada 10 minutos (dados públicos) e avisa quando sai dinheiro que não é saque, quando o caixa cai rápido ou quando os saques param.</p></div></div>
+    <article class="ferr" data-id="inicio" data-f="inicio" data-g="Primeiros passos" data-k="resumo painel lista memória processador monitor melhores capturas vistos hoje"><div class="ico"><i data-ic="inicio"></i></div><button class="prim abrir">Abrir</button><div><h3>Início <span class="tag g">Grátis</span></h3>
+      <p>O resumo de tudo numa tela só: as contas, as capturas do dia, as lives e o PC. Abre na casinha, no canto esquerdo.</p>
+      <h4>O que tem na tela</h4>
+      <dl>
+        <div><dt>Números do alto</dt><dd>Contas conectadas, shinies nas contas, shinies vistos hoje, Pokédex, abates de hoje e shinies que saíram no servidor hoje.</dd></div>
+        <div><dt>Cartão de cada conta</dt><dd>Hunt, pokémon em campo, saldos, abates, vistos e capturas de hoje. Clique no cartão para ir para a conta.</dd></div>
+        <div><dt>Capturas de hoje</dt><dd>Os melhores pokémon que aquela conta pegou no dia.</dd></div>
+        <div><dt>Melhores capturas de hoje</dt><dd>Os melhores do dia juntando todas as contas: primeiro os shinies, depois pela Nota.</dd></div>
+        <div><dt>Lives</dt><dd>As que estão tocando em cada conta, com os pontos do canal.</dd></div>
+        <div><dt>Monitor</dt><dd>Memória e processador que o app usa, medidos a cada 5 segundos.</dd></div>
+        <div><dt>Painel e Lista</dt><dd>Dois jeitos de mostrar as contas. O app lembra o que você escolheu.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Clique em qualquer pokémon para ver a ficha dele, com nível, Nota, potência, qualidade e IVs.</li>
+        <li>"Vistos hoje" pode mostrar um traço nos primeiros 10 minutos: é o tempo da primeira leitura do dia.</li>
+        <li>As contas continuam caçando com o Início aberto.</li>
+      </ul></div></article>
 
-    <div class="grupo">Rodando sozinho</div>
-    <div class="ferr"><div class="ico"><i data-ic="vigia"></i></div><div><h3>Vigias das contas <span class="tag g">Grátis</span></h3>
-      <p>Recarregam sozinhas a conta que perdeu a conexão por 3 minutos, a que ficou presa na abertura do jogo e a que está numa hunt mas parou de receber o combate há 5 minutos (sessão zumbi). Não mexem na conta que entrou em outro lugar. Avisam no Windows quando a recarga não resolve.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="voto"></i></div><div><h3>Voto do IdleHub <span class="tag g">Grátis</span></h3>
-      <p>Quando o voto de uma conta libera, aparece um selo amarelo na aba dela. Uns 30 segundos depois, a janela do voto aparece sozinha na frente, já carregada, com o login daquela conta (Google ou Discord); o selo e o aviso do Windows também abrem. Você clica em votar; quando o voto entra, a janela fecha sozinha e abre a da próxima conta.</p></div></div>
-    <div class="ferr"><div class="ico"><i data-ic="bandeja"></i></div><div><h3>Bandeja e abrir com o Windows <span class="tag g">Grátis</span></h3>
-      <p>Minimizar e o X deixam o PokeMulti rodando perto do relógio, com as contas abertas. Clique no ícone para voltar. Com o botão direito no ícone: "Sair do PokeMulti", "Abrir junto com o Windows" e "Verificar atualizações".</p></div></div>
-    <div class="ferr so-venda"><div class="ico"><i data-ic="atu"></i></div><div><h3>Atualizações <span class="tag g">Grátis</span></h3>
-      <p>O app confere sozinho se saiu versão nova e mostra o botão "⬆ Nova versão" na barra. Você também pode conferir na hora em "Verificar atualizações", no alto desta janela. A atualização baixa, confere a assinatura, instala e abre o app de novo, com os logins guardados.</p></div></div>
-    <div class="ferr so-venda"><div class="ico"><i data-ic="prem"></i></div><div><h3>Premium <span class="tag g">Grátis</span></h3>
-      <p>Os 7 primeiros dias são de Premium grátis, com as 4 contas. Depois, o app continua grátis com 1 conta e todas as ferramentas. Clique no botão ⭐ da barra para ver como assinar e colar a key.</p></div></div>
+    <article class="ferr" data-id="grid" data-g="Primeiros passos" data-k="grade quadros zoom juntas mesma tela"><div class="ico"><i data-ic="grid"></i></div><div><h3>Ver as 4 <span class="tag g">Grátis</span></h3>
+      <p>Divide a janela em quatro e mostra todas as contas ao mesmo tempo.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Clique no botão dos quatro quadrados, na barra, ou aperte Ctrl + G.</li>
+        <li>Clique num quadro para selecionar aquela conta. O F5 e o painel de lives passam a valer para ela.</li>
+        <li>Aperte Ctrl + G de novo para voltar a uma conta só.</li>
+      </ol>
+      <h4>Os botões que aparecem na barra</h4>
+      <dl>
+        <div><dt>− e +</dt><dd>Diminuem e aumentam o jogo dentro dos quadros, de 30% a 100%. Dois cliques na porcentagem voltam ao padrão.</dd></div>
+        <div><dt>fps</dt><dd>Quantos quadros por segundo as contas não selecionadas desenham. Veja Quadros por segundo.</dd></div>
+      </dl></div></article>
+
+    <article class="ferr" data-id="rel" data-g="Primeiros passos" data-k="f5 travou atualizar página"><div class="ico"><i data-ic="rel"></i></div><div><h3>Recarregar <span class="tag g">Grátis</span></h3>
+      <p>Abre o jogo de novo sem sair da conta. Serve quando a tela trava ou fica estranha.</p>
+      <h4>O que tem na barra</h4>
+      <dl>
+        <div><dt>Seta em círculo</dt><dd>Recarrega a conta selecionada. É o mesmo que F5.</dd></div>
+        <div><dt>Seta com o número 4</dt><dd>Recarrega as 4 contas de uma vez.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>A conta volta em alguns segundos, já com o login, e o jogo segura a caçada nesse meio tempo.</li>
+        <li>Se a conta cair sozinha, não precisa ficar de olho: as Vigias das contas recarregam por você.</li>
+      </ul></div></article>
+
+    <!-- ================= Caçar e lutar ================= -->
+    <article class="ferr" data-id="hu" data-f="hunts" data-g="Caçar e lutar" data-k="onde caçar xp ouro mapa risco shiny para vender parada cidade boss prey sazonal"><div class="ico"><i data-ic="hu"></i></div><button class="prim abrir">Abrir</button><div><h3>Melhor hunt <span class="tag g">Grátis</span></h3>
+      <p>Simula a luta do pokémon em campo contra cada hunt do jogo e mostra onde ele rende mais XP, mais ouro ou mais abates por hora, e onde ele corre risco de cair.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha a conta no alto da janela. O app lê o pokémon que está em campo e o nível dela.</li>
+        <li>Veja os cartões: a hunt de agora, a melhor para XP do pokémon e a melhor para ouro.</li>
+        <li>Clique em "Ir" na hunt que quiser. O primeiro clique pede a confirmação e o segundo leva a conta.</li>
+        <li>Trocou de pokémon ou subiu de nível? Clique em "Recalcular".</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Ordenar</dt><dd>Por XP do pokémon, XP do treinador, ouro ou abates.</dd></div>
+        <div><dt>✨ Shiny mais caro</dt><dd>Os pokémon que valem mais gemas na versão shiny, pelas vendas reais, e a hunt para caçar cada um.</dd></div>
+        <div><dt>✨ Shiny que mais rende</dt><dd>Junta o preço com o ritmo da hunt e a chance de captura: onde cada hora rende mais gemas em shiny, na média.</dd></div>
+        <div><dt>Risco</dt><dd>Quanto do HP ele perde por abate e o tamanho do maior golpe que pode levar.</dd></div>
+        <div><dt>Esconder onde ele morre / as arriscadas</dt><dd>Tiram da lista as hunts em que ele cai ou gasta poção sem parar.</dd></div>
+        <div><dt>Ajustar pelo ritmo medido</dt><dd>Usa o ritmo que as suas contas mediram de verdade. Precisa de 3 minutos e 20 abates na mesma hunt.</dd></div>
+        <div><dt>Contar o dia sazonal</dt><dd>O tipo do dia causa o dobro de dano e leva um quarto. Muda às 18:00.</dd></div>
+        <div><dt>Contar a Prey</dt><dd>Soma o efeito das suas cartelas de hoje nas hunts em que o pokémon delas aparece.</dd></div>
+        <div><dt>TM AoE</dt><dd>Aparece se ele tiver o golpe em área: diga quantos selvagens cada golpe costuma acertar.</dd></div>
+        <div><dt>🔁 Parada 10 min na cidade, vai sozinha</dt><dd>Se a conta ficar 10 minutos parada no Centro Pokémon, o app leva ela para a melhor hunt de XP. Cada conta tem a sua marcação.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Se a conta estiver em batalha, o "Ir" espera a luta acabar.</li>
+        <li>O sinal ≈ mostra uma hunt cujo mapa ainda não foi medido. O número é uma estimativa.</li>
+        <li>A volta automática da cidade não mexe em quem está no boss, na Torre, no safari, em casa ou na Caça do Top Catch.</li>
+        <li>Os preços de shiny vêm do Monitor de Pokémons, então ficam melhores com alguns dias de app aberto.</li>
+      </ul>
+      <h4>Se não funcionar</h4>
+      <dl>
+        <div><dt>A lista não aparece</dt><dd>A conta precisa estar dentro do jogo e com um pokémon em campo. Espere carregar e clique em "Recalcular".</dd></div>
+        <div><dt>Hunt trancada</dt><dd>O nível dela é maior que o do seu treinador. Marque "só as liberadas pelo seu nível".</dd></div>
+        <div><dt>Ele rende menos do que o previsto</dt><dd>Deixe caçar uns minutos com "ajustar pelo ritmo medido" ligado: a conta passa a usar o seu número real.</dd></div>
+      </dl></div></article>
+
+    <article class="ferr" data-id="nv" data-f="previsao" data-g="Caçar e lutar" data-k="upar level quanto tempo falta"><div class="ico"><i data-ic="nv"></i></div><button class="prim abrir">Abrir</button><div><h3>Previsão de nível <span class="tag g">Grátis</span></h3>
+      <p>Diz em que nível o treinador e o pokémon em campo vão estar daqui a algumas horas, no ritmo da hunt de agora.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha a conta.</li>
+        <li>Veja a tabela com 1, 5, 10 e 24 horas. Em "Em … horas" você põe o tempo que quiser.</li>
+        <li>Em "Chegar ao nível", escreva o nível que você quer alcançar para saber quanto tempo falta.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>A conta precisa estar caçando há uns 3 minutos para o app medir o ritmo. Na Torre e no Centro Pokémon ele não mede.</li>
+        <li>Se você trocar de hunt ou de pokémon, a previsão muda junto.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="tc" data-f="topcatch" data-g="Caçar e lutar" data-k="catch captura semana espécies faltando boss token troféu"><div class="ico"><i data-ic="tc"></i></div><button class="prim abrir">Abrir</button><div><h3>Caça do Top Catch <span class="tag g">Grátis</span></h3>
+      <p>Leva uma conta de hunt em hunt atrás das espécies que ainda faltam no Top Catch da semana, começando pelas hunts com mais espécies faltando.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>No jogo, ligue o "Lançar sem parar" do VIP. Quem captura é o próprio jogo; o app só troca de hunt.</li>
+        <li>Na janela, escolha a conta e o tempo máximo em cada hunt.</li>
+        <li>Clique em "Ligar a caça". O botão fica vermelho e passa a dizer "Desligar a caça".</li>
+        <li>Acompanhe a fila e o registro. O troféu da barra fica aceso enquanto ela estiver ligada.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>O máximo com o seu nível</dt><dd>Quantas espécies dá para pegar na semana com as hunts liberadas para a conta, quantas você já tem e quantas faltam.</dd></div>
+        <div><dt>Fila</dt><dd>As próximas hunts, com o nível e as espécies que faltam em cada uma.</dd></div>
+        <div><dt>Quando a fila acabar</dt><dd>Marque para a conta ir sozinha para a melhor hunt de XP no fim. Essa caixa não liga nem desliga a caça.</dd></div>
+        <div><dt>Registro</dt><dd>Cada troca, captura e pausa, com a hora.</dd></div>
+      </dl>
+      <h4>Bosses com a caça ligada</h4>
+      <ul>
+        <li>Vá à cidade e faça os seus bosses normalmente: a caça pausa sozinha e o troféu da barra muda para o sinal de pausa.</li>
+        <li>Ela volta quando os Boss Tokens acabam ou depois de 1 minuto com a conta parada na cidade.</li>
+      </ul>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Se o pokémon cair numa hunt, ela é pulada e o registro avisa.</li>
+        <li>Se o tempo máximo acabar sem capturar, ela passa para a próxima e a espécie continua faltando.</li>
+        <li>A troca respeita a trava do combate, a mesma do botão "Ir para o Centro Pokemon", então pode demorar alguns segundos.</li>
+        <li>Enquanto estiver ligada, não troque de hunt na mão nessa conta: ela leva de volta.</li>
+        <li>A lista da semana recomeça quando o jogo vira o Top Catch.</li>
+      </ul>
+      <h4>Se não funcionar</h4>
+      <dl>
+        <div><dt>A conta volta para a hunt sozinha</dt><dd>É esta caça ligada. Olhe o troféu da barra e desligue pelo botão grande da janela.</dd></div>
+        <div><dt>Ela passa pelas hunts e não captura</dt><dd>Confira se o "Lançar sem parar" está ligado, se há bolas e se o tempo por hunt não está curto demais.</dd></div>
+        <div><dt>A fila está vazia</dt><dd>Você já pegou tudo o que o seu nível alcança, ou a conta ainda está carregando.</dd></div>
+      </dl></div></article>
+
+    <article class="ferr" data-id="to" data-f="torre" data-g="Caçar e lutar" data-k="torre eterna chefes andar beast ball tokens 18:00"><div class="ico"><i data-ic="to"></i></div><button class="prim abrir">Abrir</button><div><h3>Painel da Torre Eterna <span class="tag g">Grátis</span></h3>
+      <p>Mostra os chefes de hoje e de amanhã, até que andar cada conta deve aguentar e se a entrada vale a pena. Quem entra na Torre é sempre você.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Abra o painel com as contas dentro do jogo. Cada cartão diz até que andar ir.</li>
+        <li>Troque entre "Hoje" e "Amanhã" para se preparar para os próximos chefes.</li>
+        <li>Olhe a tabela "Vale a pena?": o custo dos tokens, o ganho médio e o que sobra, em gemas.</li>
+        <li>Entre na Torre pelo jogo.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Avisar 1 h antes de renovar</dt><dd>Aviso do Windows para as contas que ainda não entraram. A Torre renova às 18:00.</dd></div>
+        <div><dt>🔴 Beast Ball na Torre</dt><dd>Nas contas marcadas, o app deixa só a Beast Ball ligada no andar que tem pokémon de fora das suas hunts, e volta as bolas de antes ao sair do andar.</dd></div>
+        <div><dt>Só os que faltam no Top Catch</dt><dd>Limita a Beast Ball às espécies que ainda faltam na semana. Quando elas acabam, ou quando acabam as Beast Balls, voltam as outras bolas.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>O andar é uma luta simulada, com uma margem. Use como referência.</li>
+        <li>O ganho é uma média: em muitos dias não cai nada.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="eq" data-f="equipes" data-g="Caçar e lutar" data-k="torneio pvp ranqueado time posição tabuleiro replay"><div class="ico"><i data-ic="eq"></i></div><button class="prim abrir">Abrir</button><div><h3>Equipes de torneio <span class="tag g">Grátis</span></h3>
+      <p>Lê as regras do torneio, separa os seus pokémon que cabem e recomenda a melhor equipe, a posição de cada um no tabuleiro e o que comprar para melhorar.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha a conta e o torneio. As regras entram sozinhas.</li>
+        <li>Clique em "Com os meus" para ver a melhor equipe com o que você tem.</li>
+        <li>Veja a posição no tabuleiro e a chance contra equipes comuns e contra equipes fortes.</li>
+        <li>Monte a equipe no jogo e faça a inscrição por lá.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Com os meus</dt><dd>A melhor equipe com os pokémon da conta escolhida.</dd></div>
+        <div><dt>A melhor possível</dt><dd>O time ideal para aquelas regras, mesmo com pokémon que você não tem.</dd></div>
+        <div><dt>🛒 Só à venda</dt><dd>Monta a equipe só com o que está à venda agora no Mercado, até o preço que você puser.</dd></div>
+        <div><dt>🏟 PvP ranqueado</dt><dd>O resumo da conta no ranqueado: pontos, vitórias, dano de cada pokémon e quem mais vence você. As lutas simuladas usam times reais do ranqueado.</dd></div>
+        <div><dt>Mudar as regras à mão</dt><dd>Para torneios da comunidade ou para testar: tipos, potência, Nota, nível, BST, shiny, lendário, Mega e outros.</dd></div>
+        <div><dt>📚 Torneios que já acabaram</dt><dd>Guarda no PC os times e as lutas de verdade para você estudar.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>A luta é simulada. Use para comparar uma equipe com outra, e não como garantia de resultado.</li>
+        <li>Os replays do jogo ficam abertos por um dia depois do fim. Um torneio grande leva uns 20 minutos para guardar.</li>
+        <li>O app não inscreve, não muda a sua equipe e não compra nada aqui.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="ab" data-f="abates" data-g="Caçar e lutar" data-k="derrotados quantos matou gráfico mês"><div class="ico"><i data-ic="ab"></i></div><button class="prim abrir">Abrir</button><div><h3>Abates <span class="tag g">Grátis</span></h3>
+      <p>Quantos pokémon cada conta derrotou hoje, ontem, nos últimos 7 dias, neste mês e no mês passado, com o total da vida toda.</p>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Cartão da conta</dt><dd>Os números de cada período, lado a lado.</dd></div>
+        <div><dt>Gráfico</dt><dd>Os abates por dia nos últimos 30 dias.</dd></div>
+        <div><dt>O que mais derrotou</dt><dd>As espécies com mais abates no mês.</dd></div>
+        <div><dt>Atualizar</dt><dd>Lê agora o total de cada conta, sem esperar os 10 minutos.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>O número vem da Pokédex do jogo, então conta também o que foi derrotado com o app fechado.</li>
+        <li>O app só sabe os dias a partir de quando começou a anotar. Um período mais antigo aparece com "desde" e a data.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="sy" data-f="shiny" data-g="Caçar e lutar" data-k="shiny brilhante quem pegou aviso ovo lendário mítico"><div class="ico"><i data-ic="sy"></i></div><button class="prim abrir">Abrir</button><div><h3>Monitor de Shiny <span class="tag g">Grátis</span></h3>
+      <p>Guarda todo shiny que o jogo anuncia no chat, capturado ou chocado de ovo: quem pegou, qual foi e quando.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha o período e, se quiser, filtre por jogador, por espécie, só de ovo ou só lendários e míticos.</li>
+        <li>Clique num shiny para ver a ficha dele: nível, Nota, potência, qualidade e IVs.</li>
+        <li>Para classificar, use "Ordenar" ou clique no título de uma coluna. Clicar de novo inverte a ordem.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>📜 Últimos shinies</dt><dd>Um por linha, do mais novo ao mais velho.</dd></div>
+        <div><dt>👥 Jogadores</dt><dd>Quem mais pegou no período, com os pokémon de cada um.</dd></div>
+        <div><dt>🐾 Pokémon</dt><dd>Cada espécie, quantas vezes saiu e quem pegou.</dd></div>
+        <div><dt>Avisar no Windows</dt><dd>"Só destes" avisa quando sair um dos nomes que você escrever. "Todo shiny" avisa sempre.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Ele registra enquanto pelo menos uma conta estiver aberta. O que saiu com o app fechado não aparece.</li>
+        <li>A ficha é a de agora: o pokémon pode ter subido de nível, sido vendido ou solto.</li>
+        <li>Quem não tem ficha guardada fica no fim da lista quando você classifica por Nota, potência ou IV.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="pd" data-f="pokedex" data-g="Caçar e lutar" data-k="mini games sombra quem é esse pokémon pistas"><div class="ico"><i data-ic="pd"></i></div><button class="prim abrir">Abrir</button><div><h3>Pokédex do Mini Games <span class="tag g">Grátis</span></h3>
+      <p>As sombras de todas as espécies do jogo, para você encontrar o "quem é esse pokémon" pelas pistas da rodada.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Marque as pistas que já apareceram: tipo, região, 1ª letra, quantas letras, formato da sombra, evolução e selos.</li>
+        <li>Ficam na tela só as espécies que batem com todas.</li>
+        <li>Clique na certa para copiar o nome, ou aperte Enter quando sobrar uma só.</li>
+        <li>No jogo, clique no campo e cole com Ctrl + V.</li>
+        <li>Aperte Esc para limpar tudo e começar a próxima rodada.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Um tipo marcado mostra só quem tem um tipo. Se a pista mostrar dois, marque os dois.</li>
+        <li>"Cores" troca as sombras pelos desenhos, para o Zoom Misterioso.</li>
+        <li>A janela usa os dados que o app já guardou. Ela não conversa com o jogo nem lê a rodada.</li>
+      </ul>
+      <p class="cuidado">Dar a mesma resposta em duas contas é combinar resultado, proibido pelos Termos do jogo. Em cada rodada, jogue com uma conta só.</p></div></article>
+
+    <!-- ================= Mercado ================= -->
+    <article class="ferr" data-id="sn" data-f="sniper" data-g="Mercado" data-k="comprar sozinho alvo preço máximo simulação sorteio retido teto perfil exportar importar compartilhar lista amigo todos os itens"><div class="ico"><i data-ic="sn"></i></div><button class="prim abrir">Abrir</button><div><h3>Sniper do Mercado <span class="tag g">Grátis</span></h3>
+      <p>Cada conta compra sozinha, no Mercado, os itens e pokémon da lista dela, sempre até o preço máximo que você definir.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha a conta no alto da janela. Cada uma tem a sua lista.</li>
+        <li>Clique num item da lista da esquerda. Aparecem o mais barato agora, a média de venda dos 7 dias e o histórico, em gemas e em coins.</li>
+        <li>Ponha o preço máximo por unidade, ou use uma das sugestões, e quantos comprar. Clique em "+ Adicionar".</li>
+        <li>O alvo entra desligado. Confira o preço e ligue ele na aba Alvos.</li>
+        <li>O Sniper começa em SIMULAÇÃO: só anota no Registro o que compraria. Quando estiver do seu jeito, clique em "Ligar compra de verdade".</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Os três marcadores</dt><dd>Em cada item, uma régua mostra o mais barato, a média e o seu preço máximo.</dd></div>
+        <div><dt>+ Pokémon</dt><dd>Alvo de pokémon, com espécie, Nota, nível, IV, qualidade, potência e shiny. Sem espécie, vale para qualquer pokémon abaixo do preço.</dd></div>
+        <div><dt>Todos os itens</dt><dd>A lista inteira do Mercado, com um preço sugerido em cada item. É só ajustar o preço e ligar.</dd></div>
+        <div><dt>Perfis</dt><dd>Guarda a lista da conta com um nome, para trocar de uma para outra quando quiser. Vão os alvos e o teto de gasto do dia. O modo não muda.</dd></div>
+        <div><dt>Importar e exportar</dt><dd>Manda a sua lista para alguém, por mensagem ou em arquivo, e recebe a de outra pessoa. Também copia os alvos de outra conta sua.</dd></div>
+        <div><dt>Desfazer</dt><dd>Aparece por 30 minutos depois de trocar de perfil, importar, copiar ou pôr todos os itens. Volta a lista de antes.</dd></div>
+        <div><dt>Aguardando</dt><dd>Anúncios que o jogo ainda está segurando e que o Sniper vai pedir assim que liberarem.</dd></div>
+        <div><dt>Registro</dt><dd>Tudo o que a conta pediu, comprou ou só simulou.</dd></div>
+        <div><dt>Teto de gasto por dia</dt><dd>Em Ajustes, um limite em coins e outro em gemas para cada conta. Zero é sem teto.</dd></div>
+        <div><dt>Esconder o sorteio</dt><dd>Em Ajustes, a janela do sorteio não abre para os pedidos do Sniper. Você só recebe um aviso quando ele ganha.</dd></div>
+        <div><dt>Zerar comprados</dt><dd>Recomeça a contagem, para o "Comprar até" valer do zero.</dd></div>
+      </dl>
+      <h4>Usar a lista de outra pessoa</h4>
+      <ol>
+        <li>Peça para a pessoa abrir "Importar e exportar" e clicar em "Copiar para mandar".</li>
+        <li>Copie a mensagem que ela mandou, inteira, e cole em Importar.</li>
+        <li>Confira os preços: o app mostra quanto cada um está acima ou abaixo da média de venda. Desmarque o que você não quer.</li>
+        <li>Clique em "Juntar à lista" para somar com a sua, em "Trocar a lista" para ficar só com a nova, ou em "Guardar como perfil" para usar depois.</li>
+        <li>Tudo entra desligado. Ligue na aba Alvos o que você quiser comprar.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Nos preços você pode escrever 70K, 70M ou 2B.</li>
+        <li>Quanto mais itens ligados, mais devagar cada um é conferido. Ligue só os que você quer mesmo comprar.</li>
+        <li>A lista que você exporta não leva o nome da conta, as compras nem os gastos.</li>
+        <li>Anúncio novo fica retido pelo jogo e depois vai a sorteio entre quem pediu nos primeiros segundos. O Sniper entra no sorteio como qualquer jogador, com a mesma chance.</li>
+        <li>Só uma conta consulta o Mercado e ela passa o que achou para as outras, para não pesar no jogo. Cada conta compra com o próprio saldo.</li>
+        <li>Abrir um item no Mercado do jogo também leva ele para a janela do Sniper.</li>
+      </ul>
+      <h4>Se não funcionar</h4>
+      <dl>
+        <div><dt>Ele não compra nada</dt><dd>Veja se o modo é "COMPRANDO DE VERDADE", se o alvo está ligado, se o preço máximo não está abaixo do mais barato e se o teto do dia não acabou.</dd></div>
+        <div><dt>Pediu e não levou</dt><dd>Outra pessoa ganhou o sorteio. O Registro mostra, e ele continua tentando nos próximos anúncios.</dd></div>
+        <div><dt>Alvos de pokémon parados</dt><dd>Eles esperam enquanto o Mercado estiver aberto na conta que consulta. Feche o Mercado nela.</dd></div>
+        <div><dt>A lista de itens está vazia</dt><dd>Clique em "↻ Atualizar". Ela chega com a primeira leitura de preços, alguns minutos depois de abrir o app.</dd></div>
+      </dl>
+      <p class="cuidado">Compra feita não volta. Comece com a simulação e com um teto de gasto por dia.</p></div></article>
+
+    <article class="ferr" data-id="pc" data-f="precos" data-g="Mercado" data-k="itens gráfico histórico subiu desceu oportunidade vendidos pedras"><div class="ico"><i data-ic="pc"></i></div><button class="prim abrir">Abrir</button><div><h3>Monitor de Preços <span class="tag g">Grátis</span></h3>
+      <p>Acompanha o preço de cada item do Mercado, mostra num gráfico o que sobe e o que desce e avisa quando um anúncio aparece bem abaixo da média.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha a moeda e o valor: o menor anúncio de agora ou a média de venda dos 7 dias.</li>
+        <li>Ordene por mais baratos, maior alta ou maior queda.</li>
+        <li>Clique num item para abrir o gráfico, as vendas por dia e o menor e o maior preço do período.</li>
+        <li>Em "⚙ Configurar", diga com quantos % abaixo da média ele deve avisar.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Variação vs</dt><dd>Compara o preço de agora com o ponto anterior, com 24 horas ou com 7 dias atrás.</dd></div>
+        <div><dt>Gráfico diário ou por hora</dt><dd>No diário, cada vela mostra abertura, fechamento, mínima e máxima do dia.</dd></div>
+        <div><dt>Buscar no jogo</dt><dd>Lê a Tabela de preços do jogo e mostra a maior, a do meio e a menor venda daquele item.</dd></div>
+        <div><dt>🔔 Oportunidades avisadas</dt><dd>O histórico dos avisos que ele já deu.</dd></div>
+        <div><dt>Contar os vendidos</dt><dd>Em Configurar: conta quantas unidades foram vendidas em cada dia.</dd></div>
+        <div><dt>Não monitorar pedras</dt><dd>Em Configurar: tira as pedras de evolução da lista e dos avisos.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Ele lê pela Conta 1, a cada poucos minutos. O intervalo e a frequência do gráfico ficam em "⚙ Configurar".</li>
+        <li>O gráfico só cresce com o app aberto. A primeira leitura sai alguns minutos depois de abrir.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="pk" data-f="pokemons" data-g="Mercado" data-k="vendas pechincha observar estrela atacantes p5 nota compensa"><div class="ico"><i data-ic="pk"></i></div><button class="prim abrir">Abrir</button><div><h3>Monitor de Pokémons <span class="tag g">Grátis</span></h3>
+      <p>As vendas reais de pokémon no Mercado: quanto estão pagando em cada espécie, qual o mais barato à venda e se ele vende rápido.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha a moeda e o período: 24 horas, 7 dias, 30 dias ou um dia específico.</li>
+        <li>Clique num pokémon da lista da esquerda. O alto da tela responde quanto pagam, qual o mais barato e quantos vendem.</li>
+        <li>Abra a aba "À venda agora" e olhe a coluna "Compensa?". Verde está mais barato que o valor; vermelho, mais caro.</li>
+        <li>Marque com ★ os que você quer observar, até 8. O app avisa as pechinchas deles no 🔔.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Preço do meio</dt><dd>Metade das vendas saiu por menos, metade por mais. Uma venda absurda não muda esse número.</dd></div>
+        <div><dt>Vale cerca de</dt><dd>O preço do meio das vendas parecidas com aquele anúncio, com Nota e nível próximos, nos últimos 30 dias.</dd></div>
+        <div><dt>Preço por nota</dt><dd>Um gráfico com cada venda: quanto a Nota aumenta o preço daquela espécie.</dd></div>
+        <div><dt>Vendas feitas e Dia a dia</dt><dd>Cada venda do período e o resumo por dia, dos últimos 30 dias.</dd></div>
+        <div><dt>Golpes e ataque</dt><dd>Quanto cada golpe da espécie pesa no dano e qual IV de ataque importa mais nela.</dd></div>
+        <div><dt>✨ Shiny e P5</dt><dd>Os botões em cima da lista que separam os raros.</dd></div>
+        <div><dt>⚔ Atacantes</dt><dd>Busca os anúncios com os maiores IVs de ataque e mostra quem bate mais forte pelos golpes da espécie.</dd></div>
+        <div><dt>❓ Como ler</dt><dd>Explica, na própria janela, cada número da tela.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Ele lê pela Conta 1 e guarda as vendas no seu PC. O Precificador, o Radar e a Melhor hunt usam esses dados.</li>
+        <li>Quanto mais tempo o app fica aberto, mais vendas ele tem. Com o app fechado por muito tempo, faltam vendas daquele período.</li>
+        <li>O mais barato quase sempre é um pokémon de Nota ou nível baixo. Confira antes de comprar.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="rd" data-f="radar" data-g="Mercado" data-k="excepcional ótimo bom justo caro etiqueta favoritar lucro taxa potência"><div class="ico"><i data-ic="rd"></i></div><button class="prim abrir">Abrir</button><div><h3>Radar do Mercado <span class="tag g">Grátis</span></h3>
+      <p>Avalia cada anúncio de pokémon pelas vendas reais e diz se está caro ou barato. Também põe uma etiqueta com o veredito em cada card do Mercado, dentro do jogo.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Ligue "Procurar anúncios novos" ou navegue pelo Mercado do jogo: tudo o que passa pela tela é avaliado.</li>
+        <li>Filtre por moeda, veredito, preço, potência, shiny ou passiva de PvP.</li>
+        <li>Clique num anúncio para ver o valor de mercado, as vendas parecidas e o que sobra revendendo, já sem a taxa.</li>
+        <li>Ligue "Avisar" e escolha a partir de qual veredito você quer ser avisado.</li>
+      </ol>
+      <h4>Os vereditos</h4>
+      <dl>
+        <div><dt>EXCEPCIONAL</dt><dd>40% ou mais abaixo do valor, com pelo menos 8 vendas parecidas e oportunidade 75 ou mais.</dd></div>
+        <div><dt>ÓTIMO</dt><dd>25% ou mais abaixo, com oportunidade 55 ou mais.</dd></div>
+        <div><dt>BOM</dt><dd>10% ou mais abaixo.</dd></div>
+        <div><dt>JUSTO</dt><dd>Até 10% para cima ou para baixo.</dd></div>
+        <div><dt>CARO</dt><dd>Mais de 10% acima.</dd></div>
+        <div><dt>POUCAS REFERÊNCIAS</dt><dd>Faltam vendas parecidas para dar um valor.</dd></div>
+      </dl>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Oportunidade</dt><dd>De 0 a 100: junta o desconto, quantas vendas confirmam o valor, se a espécie vende rápido e a força do pokémon.</dd></div>
+        <div><dt>Etiquetas no jogo</dt><dd>Mostram o veredito nos cards do Mercado, nas 4 contas. Passe o mouse nelas para ver o resto.</dd></div>
+        <div><dt>⭐ Favoritar</dt><dd>Põe sozinho os ÓTIMOS ou EXCEPCIONAIS nos favoritos do Mercado da conta que você escolher. O jogo guarda até 60.</dd></div>
+        <div><dt>Potência</dt><dd>Mostra só as potências marcadas, de P1 a P5. Vale também para os avisos.</dd></div>
+        <div><dt>Sem Outland</dt><dd>Esconde os pokémon de Outland.</dd></div>
+        <div><dt>Vendas mín.</dt><dd>Quantas vendas parecidas são precisas para o valor não ser "aproximado".</dd></div>
+        <div><dt>🛡 Preços das passivas</dt><dd>Abre a janela com os preços das espécies que têm passiva de PvP.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>O veredito cai um degrau quando há motivo para cautela: outro igual quase pelo mesmo preço, espécie em queda, anúncio parado há dias ou pokémon muito barato.</li>
+        <li>Se quase tudo aparece como POUCAS REFERÊNCIAS, deixe o app aberto por alguns dias para juntar vendas.</li>
+        <li>É uma estimativa, sem garantia de ganho. O Radar não compra: quem decide é você.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="pv" data-f="passivas" data-g="Mercado" data-k="pvp ranqueado bst passiva"><div class="ico"><i data-ic="pv"></i></div><button class="prim abrir">Abrir</button><div><h3>Preços das passivas do PvP <span class="tag g">Grátis</span></h3>
+      <p>Mostra o preço do meio das espécies que têm passiva de PvP, antes e depois do anúncio das passivas, por passiva e por espécie. Também abre pelo Radar.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha sem shiny ou só shiny.</li>
+        <li>Clique numa passiva para ver só as espécies dela.</li>
+        <li>Compare as colunas antes e depois e veja o mais barato à venda agora.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>O preço mistura níveis e Notas, então serve para ver a tendência. Para um pokémon específico, use o Precificador.</li>
+        <li>Uma espécie que ainda evolui conta pela passiva da evolução final.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="pr" data-f="precificar" data-g="Mercado" data-k="quanto vale vender rápido preço justo esperar ficha colar z-move aoe"><div class="ico"><i data-ic="pr"></i></div><button class="prim abrir">Abrir</button><div><h3>Precificador <span class="tag g">Grátis</span></h3>
+      <p>Diz quanto pedir, em gemas, por um pokémon. Aprende com as vendas reais e mostra três preços e o que mais pesa em cada um.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Em "Minhas contas", escolha a conta e clique no pokémon.</li>
+        <li>Veja os três preços e a confiança da estimativa.</li>
+        <li>Para o pokémon de outra pessoa, use "Colar ficha": no jogo, abra a ficha, clique em "Copiar p/ ChatGPT" e cole o texto.</li>
+        <li>Também dá para fazer isso sem sair do jogo: abra a ficha de um pokémon e clique em "💲 Precificar".</li>
+      </ol>
+      <h4>Os três preços</h4>
+      <dl>
+        <div><dt>Vender rápido</dt><dd>Uma em cada quatro vendas parecidas sai abaixo dele. Para quem tem pressa.</dd></div>
+        <div><dt>Preço justo</dt><dd>O do meio.</dd></div>
+        <div><dt>Esperar</dt><dd>Uma em cada quatro sai acima dele. Para quem pode deixar anunciado.</dd></div>
+      </dl>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>O que mais pesa no preço</dt><dd>Quanto o preço muda por causa do nível, da Nota, da potência, da qualidade e dos IVs dele, comparado a um exemplar comum.</dd></div>
+        <div><dt>Em combate</dt><dd>Quantos dos vendidos da mesma família ele supera em dano, resistência e força no PvP.</dd></div>
+        <div><dt>Adicionais</dt><dd>O valor do Z-Move, do AoE e da pedra Mega entra à parte. Você pode trocar o preço da unidade.</dd></div>
+        <div><dt>Vendas e nível</dt><dd>As vendas parecidas que entraram na conta e quanto a mesma ficha valeria em outros níveis.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Ele estuda as vendas de novo a cada 12 horas, com o que o Monitor de Pokémons guardou.</li>
+        <li>O Mercado só aceita pokémon com nível 50 e Nota 3,5 para cima.</li>
+        <li>Refino não entra no preço.</li>
+        <li>No texto colado, marque o Z-Move e o AoE à mão: eles não vêm na cópia.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="ec" data-f="economia" data-g="Mercado" data-k="cotação gema coin conversão ciclos flips taxa"><div class="ico"><i data-ic="ec"></i></div><button class="prim abrir">Abrir</button><div><h3>Economia do RMT <span class="tag g">Grátis</span></h3>
+      <p>Compara o mesmo produto vendido em gemas e em coins para mostrar a cotação e os melhores caminhos para trocar uma moeda pela outra, já com a taxa do jogo.</p>
+      <h4>As abas</h4>
+      <dl>
+        <div><dt>Cotação</dt><dd>Quantos coins vale 1 gema, pelas vendas dos últimos 7 dias.</dd></div>
+        <div><dt>Gemas → Coins</dt><dd>O que comprar com gemas e vender em coins para receber mais coins por gema.</dd></div>
+        <div><dt>Coins → Gemas</dt><dd>O caminho contrário: quais produtos rendem mais gemas por milhão de coins.</dd></div>
+        <div><dt>Ciclos</dt><dd>Junta a melhor ida com a melhor volta. O multiplicador diz quantos coins voltam para cada coin que saiu.</dd></div>
+        <div><dt>Flips</dt><dd>Comprar no menor anúncio e revender pela média, na mesma moeda. Só aparece o que passa da taxa.</dd></div>
+        <div><dt>Dicas</dt><dd>As melhores opções de agora, em texto.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Olhe sempre a liquidez, que é quanto o produto vendeu em 7 dias. Preço bom sem venda não adianta.</li>
+        <li>Comece com poucas unidades e veja se vende pelo preço mostrado antes de aumentar.</li>
+        <li>O sinal ⚠ marca um preço suspeito de isca.</li>
+        <li>Tudo sai do que o app já coletou. Esta janela não faz nenhuma consulta a mais ao jogo.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="gt" data-f="gastos" data-g="Mercado" data-k="quem gasta comprador ranking compras transferência"><div class="ico"><i data-ic="gt"></i></div><button class="prim abrir">Abrir</button><div><h3>Gastos dos jogadores <span class="tag g">Grátis</span></h3>
+      <p>Quanto cada jogador gasta no Mercado, em gemas e em coins, com a lista de tudo o que comprou.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha o período e se quer pokémon, itens ou os dois.</li>
+        <li>Clique num nome para ver cada compra: o que foi, de quem, quando e por quanto.</li>
+        <li>Marque com ★ os jogadores que você quer acompanhar. "Só os marcados" mostra só eles.</li>
+      </ol>
+      <h4>As abas</h4>
+      <dl>
+        <div><dt>Jogadores</dt><dd>Quem mais gastou, em ordem de gemas, de coins ou de número de compras.</dd></div>
+        <div><dt>Maiores compras</dt><dd>As compras mais caras do período.</dd></div>
+        <div><dt>Últimas compras</dt><dd>As mais recentes, de todo mundo.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Os dados são os da Tabela de preços do jogo, que mostra comprador e vendedor.</li>
+        <li>Compra na loja do jogo, depósito e troca direta não aparecem em lugar nenhum, então não entram.</li>
+        <li>Venda entre contas da mesma pessoa fica fora dos totais. Marque "Contar transferências" para somar.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="cx" data-f="caixa" data-g="Mercado" data-k="carteira solana saque depósito alarme usdt"><div class="ico"><i data-ic="cx"></i></div><button class="prim abrir">Abrir</button><div><h3>Caixa do projeto <span class="tag g">Grátis</span></h3>
+      <p>Acompanha a carteira do jogo na rede Solana, de onde saem os saques dos jogadores, e avisa quando algo foge do normal.</p>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Alarmes</dt><dd>Saída de dinheiro que não é saque, troca grande, queda rápida do caixa, corrida de saques e saques parados.</dd></div>
+        <div><dt>Caixa no fim de cada dia</dt><dd>Um gráfico em dólares.</dd></div>
+        <div><dt>Entradas e saídas</dt><dd>Depósitos recolhidos, saques e outras saídas dos últimos 30 dias.</dd></div>
+        <div><dt>Painel de Gemas do jogo</dt><dd>Os números que o próprio jogo mostra, para comparar com a rede.</dd></div>
+        <div><dt>Monitor ligado</dt><dd>Desmarque para o app parar de ler a rede.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Ele lê as transações novas a cada 10 minutos. São dados públicos, só leitura.</li>
+        <li>Quando tem aviso, o botão da barra muda de cor.</li>
+        <li>É um retrato do que já aconteceu. Não é conselho financeiro: a decisão de sacar é sua.</li>
+      </ul></div></article>
+
+    <!-- ================= Contas e lives ================= -->
+    <article class="ferr" data-id="tw" data-f="lives" data-g="Contas e lives" data-k="twitch kick pontos bônus xp captura shiny baú raio resgatar seguir bloquear maximizar daily reward streamer"><div class="ico"><i data-ic="tw"></i></div><button class="prim abrir">Abrir</button><div><h3>Lives da Twitch e da Kick <span class="tag g">Grátis</span></h3>
+      <p>Deixa as lives do jogo tocando ao lado de cada conta para juntar pontos do canal. Os pontos viram bônus de XP, captura e shiny no jogo.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Selecione a conta e abra o painel com Ctrl + T. Cada conta tem o próprio painel.</li>
+        <li>Clique em "Entrar na Twitch" e em "Kick" e faça o login. Use a Twitch e a Kick vinculadas a esta conta do jogo.</li>
+        <li>Se ainda não vinculou, abra no jogo a tela Bônus Twitch ou Bônus Kick e faça o vínculo por lá.</li>
+        <li>Pronto: o app abre sozinho as 2 lives com mais pontos em cada plataforma e troca quando uma sai do ar.</li>
+        <li>Clique no ⚡ para escolher se ele resgata os bônus sozinho, e quais.</li>
+      </ol>
+      <h4>Os botões do alto</h4>
+      <dl>
+        <div><dt>🎁 Baú</dt><dd>Clica sozinho no baú da Twitch, que dá 50 pontos a cada 15 minutos. Nunca gasta pontos. O número é quantos pegou hoje.</dd></div>
+        <div><dt>⚡ Bônus</dt><dd>Abre o menu do resgate automático. O número é quantos bônus a conta resgatou hoje.</dd></div>
+        <div><dt>⏸ Pausar</dt><dd>Fecha todas as lives e guarda a lista. Continua pausado até você clicar em ▶, mesmo fechando o app.</dd></div>
+        <div><dt>🔄 Conferir</dt><dd>Confere agora quais lives têm mais pontos. Sozinho, ele faz isso a cada 30 minutos.</dd></div>
+        <div><dt>▲ e ▼</dt><dd>Escondem e mostram a lista de lives.</dd></div>
+        <div><dt>+</dt><dd>Abre uma live pelo nome do canal ou pelo link. Para a Kick, escreva kick: antes do nome.</dd></div>
+        <div><dt>⛶ Maximizar</dt><dd>Mostra a live grande, por cima do jogo, com a caçada continuando. Esc volta.</dd></div>
+        <div><dt>📌 Adicionar</dt><dd>Põe na lista o streamer que está na tela e mantém a live sempre aberta.</dd></div>
+      </dl>
+      <h4>Os botões de cada live</h4>
+      <dl>
+        <div><dt>📌</dt><dd>Mantém sempre aberta. Clique de novo para soltar.</dd></div>
+        <div><dt>🔊</dt><dd>Liga o som dessa live, mesmo com ela escondida. Só uma por vez.</dd></div>
+        <div><dt>💬 ou ▶</dt><dd>Troca entre só o chat e o vídeo. Só o vídeo ganha pontos.</dd></div>
+        <div><dt>⟳</dt><dd>Recarrega a live.</dd></div>
+        <div><dt>🚫</dt><dd>Bloqueia em todas as contas: o app não abre mais nem gasta pontos nela. Bom para canal sem as recompensas do jogo.</dd></div>
+        <div><dt>✕</dt><dd>Fecha a live.</dd></div>
+      </dl>
+      <h4>O menu do ⚡</h4>
+      <dl>
+        <div><dt>Bônus da Kick e da Twitch</dt><dd>Cada plataforma tem a própria chave e as próprias marcações de Shiny Boost, Capture Boost e XP, com o preço ao lado.</dd></div>
+        <div><dt>Quando ele resgata</dt><dd>Quando o bônus está desligado ou com menos de 10 minutos, no canal com mais pontos. Primeiro shiny, depois captura, depois XP.</dd></div>
+        <div><dt>O de 10 h</dt><dd>Se nenhum canal da Twitch tiver o bônus de 1 hora, ele pode pegar o de 10 horas, que custa 10 vezes mais e dura 10 vezes mais.</dd></div>
+        <div><dt>📦 Daily Reward</dt><dd>Resgata a caixa do dia da Kick quando ela fica pronta. Não gasta pontos.</dd></div>
+        <div><dt>❤ Seguir sozinho</dt><dd>Segue os streamers da lista do jogo ao abrir a live. Se você deixar de seguir depois, ele respeita.</dd></div>
+        <div><dt>🚫 Lives bloqueadas</dt><dd>A lista do que você bloqueou, para desbloquear.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>As marcações do ⚡ valem só para a conta que está na tela. O menu mostra o nome dela no alto.</li>
+        <li>Cada login ganha pontos em 2 lives por vez em cada plataforma, e só assistindo ao vídeo.</li>
+        <li>As lives que estão só pelos pontos tocam em 160p para gastar pouco. A maximizada volta à qualidade normal.</li>
+        <li>Uma live da Kick que fica 20 minutos sem dar ponto é recarregada. Se continuar parada, o app troca por outra.</li>
+        <li>O vídeo continua rodando na Economia extra e no Ultra leve, porque é ele que dá os pontos.</li>
+      </ul>
+      <h4>Se não funcionar</h4>
+      <dl>
+        <div><dt>Os pontos não sobem</dt><dd>Confira se o painel mostra o seu login, se a live está com vídeo e se não há mais de 2 abertas na mesma plataforma.</dd></div>
+        <div><dt>Resgatou e o bônus não veio</dt><dd>A Twitch ou a Kick precisa estar vinculada à conta certa dentro do jogo. Veja também o aviso ⚠ no fim do menu do ⚡.</dd></div>
+        <div><dt>O ⚡ não resgata</dt><dd>Veja se a chave daquela plataforma e pelo menos um bônus estão marcados nesta conta, e se algum canal tem pontos para o preço.</dd></div>
+        <div><dt>A live ficou preta</dt><dd>Clique em ⟳ na linha dela.</dd></div>
+      </dl>
+      <p class="cuidado">Os termos da Twitch e da Kick restringem meios automáticos. O baú e o resgate dos bônus começam desligados: ligar é decisão sua.</p></div></article>
+
+    <article class="ferr" data-id="rep" data-f="reposicao" data-g="Contas e lives" data-k="bolas poções revive loja estoque passe de batalha"><div class="ico"><i data-ic="rep"></i></div><button class="prim abrir">Abrir</button><div><h3>Reposição automática <span class="tag g">Grátis</span></h3>
+      <p>Compra bolas, poções e revives na loja do jogo, em coins, quando o estoque de uma conta fica baixo. Também resgata o Passe de Batalha do dia.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Na conta, clique em "+ Adicionar item" e escolha a bola, a poção ou o revive.</li>
+        <li>Em "quando tiver menos de", ponha o estoque mínimo. Em "compra até ficar com", o total que você quer ter.</li>
+        <li>Defina o máximo de coins por dia, que soma a lista toda. Zero é sem teto.</li>
+        <li>Marque a caixa com o nome da conta para ligar, e acompanhe o Registro.</li>
+      </ol>
+      <h4>O que tem na janela</h4>
+      <dl>
+        <div><dt>Repor agora</dt><dd>Enche todos os itens marcados até o total, sem esperar o estoque cair abaixo do mínimo.</dd></div>
+        <div><dt>🎟 Passe de Batalha</dt><dd>Resgata o dia do passe sozinho, logo depois da meia-noite. Não compra o Premium do passe.</dd></div>
+        <div><dt>Registro</dt><dd>Cada compra, com a quantidade e o valor.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Cada compra tem no máximo 9.999 unidades, o limite do jogo. Para mais, ele faz várias, uma de cada vez.</li>
+        <li>Os itens são comprados na ordem da lista. Ponha o mais importante primeiro.</li>
+        <li>Deixe uns 100 ou mais entre o mínimo e o total: compra muito pequena não sai.</li>
+        <li>Se uma compra não aparecer no estoque duas vezes seguidas, o item é desmarcado e o Registro avisa.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="tema" data-f="temas" data-g="Contas e lives" data-k="cores visual grafite azul verde roxo cobre personalizado"><div class="ico"><i data-ic="tema"></i></div><button class="prim abrir">Abrir</button><div><h3>Temas <span class="tag g">Grátis</span></h3>
+      <p>Muda as cores do jogo em cada conta: o fundo, os painéis e o destaque. Só muda a sua tela, nada vai para o jogo.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Escolha o tema de cada conta: Grafite, Azul noite, Verde floresta, Roxo, Cobre ou Personalizado.</li>
+        <li>No Personalizado, escolha as três cores.</li>
+        <li>"Original" volta o visual do jogo.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>"Uma cor por conta" ajuda a saber de relance em qual conta você está.</li>
+        <li>Fundo e painéis muito claros ficam um pouco mais escuros, para dar para ler os textos do jogo.</li>
+        <li>Pokémon, mapas e ícones ficam como são.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="dc" data-f="avisos" data-g="Contas e lives" data-k="discord webhook celular notificação mensagem privada"><div class="ico"><i data-ic="dc"></i></div><button class="prim abrir">Abrir</button><div><h3>Avisos no Discord <span class="tag g">Grátis</span></h3>
+      <p>Manda os avisos do app para um canal do seu Discord. Com o Discord no celular, eles chegam lá também.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>No Discord, num servidor seu, abra "Editar canal", depois Integrações e Webhooks.</li>
+        <li>Crie um webhook e clique em "Copiar URL do webhook".</li>
+        <li>Cole o link na janela e clique em Salvar.</li>
+        <li>Clique em "Mandar um teste" e veja se chegou.</li>
+        <li>Marque os avisos que você quer receber.</li>
+      </ol>
+      <h4>Os avisos</h4>
+      <dl>
+        <div><dt>Já vêm marcados</dt><dd>Shiny pego pelas suas contas, mensagem privada recebida, compra do Sniper, voto liberado, conta que caiu e os lembretes da Torre, da Prey e do Top Catch.</dd></div>
+        <div><dt>Você escolhe se quer</dt><dd>Oportunidades do Mercado, shinies do servidor e alarmes da Caixa.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Alguns avisos seguem a opção da própria ferramenta: se ela não avisa no Windows, também não manda para o Discord.</li>
+        <li>Para parar tudo, apague o link e salve.</li>
+      </ul>
+      <p class="cuidado">Quem tem o link do webhook consegue escrever no canal. Não mostre ele em live nem em print.</p></div></article>
+
+
+    <!-- ================= Deixar o PC leve ================= -->
+    <article class="ferr" data-id="fps" data-g="Deixar o PC leve" data-k="processador cpu lento quadros"><div class="ico"><i data-ic="fps"></i></div><div><h3>Quadros por segundo <span class="tag g">Grátis</span></h3>
+      <p>No Ver as 4, define quantos quadros por segundo desenham as contas que não estão selecionadas. Menos quadros, menos processador.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Ligue o Ver as 4. O botão de fps só aparece com ele ligado.</li>
+        <li>Clique no botão para passar por 5, 10, 15, 30 e sem limite.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>A caçada não muda, só a animação.</li>
+        <li>A conta selecionada desenha a 30 quadros por segundo. Para tirar esse limite, clique com o botão direito no Ultra leve.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="mute" data-g="Deixar o PC leve" data-k="som áudio barulho silêncio"><div class="ico"><i data-ic="mute"></i></div><div><h3>Mudo <span class="tag g">Grátis</span></h3>
+      <p>Silencia as contas que não estão na tela. Você continua ouvindo a conta que está vendo.</p>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>O som das lives é separado: ligue pelo 🔊 de cada uma, no painel de lives.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="thr" data-g="Deixar o PC leve" data-k="desempenho minimizado escondida cpu"><div class="ico"><i data-ic="thr"></i></div><div><h3>Economia extra <span class="tag g">Grátis</span></h3>
+      <p>O que ninguém está vendo para de desenhar: as contas escondidas, os chats escondidos e tudo quando o app está minimizado.</p>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>O jogo continua caçando e a conexão não cai. Só a tela para.</li>
+        <li>O vídeo das lives continua rodando, porque é ele que dá os pontos.</li>
+        <li>Com o Ultra leve ligado, ela já está incluída e o botão não muda nada.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="ultra" data-g="Deixar o PC leve" data-k="memória ram fraco travando desempenho animação"><div class="ico"><i data-ic="ultra"></i></div><div><h3>Ultra leve <span class="tag g">Grátis</span></h3>
+      <p>O mínimo de processador e memória, para PC mais fraco ou para deixar as contas ligadas o dia todo.</p>
+      <h4>O que ele faz</h4>
+      <ul>
+        <li>Tudo o que a Economia extra faz.</li>
+        <li>Liga o "movimento reduzido" do próprio jogo, sem chuva, brilhos e animações contínuas.</li>
+        <li>Recarrega a página escondida que estiver usando memória demais, no máximo uma vez por hora cada.</li>
+      </ul>
+      <h4>Botão direito no ícone</h4>
+      <p>Troca o limite de quadros da conta que está na tela, entre 30 por segundo e sem limite.</p>
+      <h4>Se o PC continuar pesado</h4>
+      <ul>
+        <li>Pause as lives que você não usa. O vídeo é o que mais gasta.</li>
+        <li>Fique numa conta só em vez do Ver as 4, ou baixe os quadros por segundo.</li>
+        <li>Olhe o Monitor, no Início, para ver quem está gastando mais.</li>
+      </ul></div></article>
+
+    <!-- ================= Rodando sozinho ================= -->
+    <article class="ferr" data-id="vigia" data-g="Rodando sozinho" data-k="caiu desconectou travou reconectar prey torre lembrete aviso"><div class="ico"><i data-ic="vigia"></i></div><div><h3>Vigias das contas <span class="tag g">Grátis</span></h3>
+      <p>Cuidam das contas enquanto você não está olhando. Não têm janela nem botão: já vêm ligadas.</p>
+      <h4>O que elas recarregam</h4>
+      <dl>
+        <div><dt>Conta sem conexão</dt><dd>Depois de 3 minutos fora do jogo. Se não voltar, tenta de novo em 3, 10 e 30 minutos, e depois de hora em hora.</dd></div>
+        <div><dt>Jogo preso na abertura</dt><dd>Depois de 1 minuto parado na tela de carregar. Da segunda vez em diante, limpa também o cache, sem perder o login.</dd></div>
+        <div><dt>Caçada parada</dt><dd>A conta está numa hunt, mas faz 5 minutos que o jogo não manda nenhum combate.</dd></div>
+      </dl>
+      <h4>No que elas não mexem</h4>
+      <ul>
+        <li>Conta que entrou em outro lugar: recarregar derrubaria quem entrou.</li>
+        <li>Conta na tela de login.</li>
+        <li>Nenhuma conta, quando o PC está sem internet.</li>
+      </ul>
+      <h4>Lembretes no Windows</h4>
+      <dl>
+        <div><dt>Conta que não volta</dt><dd>Avisa quando a primeira recarga não resolve e quando a conta volta.</dd></div>
+        <div><dt>Prey</dt><dd>Avisa quando alguma conta ainda não usou a roletada grátis do dia ou não escolheu o pokémon, e de novo perto das 18:00. Clique no aviso para ir até a conta.</dd></div>
+        <div><dt>Torre</dt><dd>Avisa 1 hora antes de renovar. Dá para desligar no Painel da Torre Eterna.</dd></div>
+      </dl></div></article>
+
+    <article class="ferr" data-id="voto" data-g="Rodando sozinho" data-k="idlehub votar diamante selo"><div class="ico"><i data-ic="voto"></i></div><div><h3>Voto do IdleHub <span class="tag g">Grátis</span></h3>
+      <p>Avisa quando o voto de cada conta libera e deixa a página pronta. Quem clica em votar é você.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Quando o voto libera, aparece o selo amarelo 🗳 na aba da conta. Uns 30 segundos depois, a janela do voto abre sozinha.</li>
+        <li>Na primeira vez, entre com o Google ou com o Discord, um login diferente para cada conta. A janela guarda.</li>
+        <li>Clique em votar.</li>
+        <li>Quando o voto entra, a janela fecha e abre a da próxima conta.</li>
+      </ol>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>É um voto por dia em cada conta, e o prêmio cai sozinho no jogo.</li>
+        <li>Fechou a janela sem querer? Clique no selo 🗳 da aba para abrir de novo.</li>
+      </ul></div></article>
+
+    <article class="ferr" data-id="bandeja" data-g="Rodando sozinho" data-k="minimizar fechar relógio iniciar com windows sair"><div class="ico"><i data-ic="bandeja"></i></div><div><h3>Bandeja e abrir com o Windows <span class="tag g">Grátis</span></h3>
+      <p>Minimizar e o X deixam o PokeMulti rodando perto do relógio, com as contas abertas e caçando. Clique no ícone para voltar.</p>
+      <h4>Botão direito no ícone</h4>
+      <dl>
+        <div><dt>Minimizar manda para a bandeja</dt><dd>Desmarque para o app ficar na barra de tarefas ao minimizar.</dd></div>
+        <div><dt>O X manda para a bandeja</dt><dd>Desmarque para o X fechar o app de verdade.</dd></div>
+        <div><dt>Abrir junto com o Windows</dt><dd>Marque para o app abrir sozinho quando você ligar o PC.</dd></div>
+        <div><dt>Sair do PokeMulti</dt><dd>Fecha o app e todas as contas.</dd></div>
+      </dl>
+      <h4>Bom saber</h4>
+      <ul>
+        <li>Se não achar o ícone, clique na setinha perto do relógio: o Windows costuma esconder os ícones novos ali.</li>
+      </ul></div></article>
+
+    <article class="ferr so-venda" data-id="atu" data-g="Rodando sozinho" data-k="versão nova atualizar baixar"><div class="ico"><i data-ic="atu"></i></div><div><h3>Atualizações <span class="tag g">Grátis</span></h3>
+      <p>O app confere sozinho se saiu versão nova e mostra o botão "⬆ Nova versão" na barra. Você também pode conferir na hora em "Verificar atualizações", no alto desta janela.</p>
+      <h4>Como usar</h4>
+      <ol>
+        <li>Clique em "⬆ Nova versão" ou em "Atualizar agora".</li>
+        <li>Espere o app baixar, conferir a assinatura e instalar.</li>
+        <li>Ele abre de novo sozinho, com os logins e as configurações guardados.</li>
+      </ol></div></article>
+
+    <article class="ferr so-venda" data-id="prem" data-g="Rodando sozinho" data-k="assinar key plano pagar"><div class="ico"><i data-ic="prem"></i></div><div><h3>Premium <span class="tag g">Grátis</span></h3>
+      <p>Os 7 primeiros dias são de Premium grátis, com as 4 contas. Depois, o app continua grátis com 1 conta e todas as ferramentas. Clique no botão ⭐ da barra para ver como assinar e colar a key.</p></div></article>
+
+    <div id="passo"></div>
+    </div>
   </section>
 </main>
 <script>
@@ -161,11 +896,106 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function mostrar(aba) {
     if (!$('aba-' + aba)) aba = 'novidades';
-    for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.aba === aba);
+    for (const b of document.querySelectorAll('header nav button')) b.classList.toggle('on', b.dataset.aba === aba);
     for (const s of document.querySelectorAll('.aba')) s.classList.toggle('on', s.id === 'aba-' + aba);
-    document.querySelector('main').scrollTop = 0;
+    $('aba-novidades').scrollTop = 0;
   }
-  for (const b of document.querySelectorAll('nav button')) b.onclick = () => mostrar(b.dataset.aba);
+  for (const b of document.querySelectorAll('header nav button')) b.onclick = () => mostrar(b.dataset.aba);
+
+  // ---- O tutorial: o índice sai dos <article>, e só a página escolhida aparece
+  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let FER = [], atual = 'geral', visiveis = [];
+  const idDe = a => a.dataset.id || 'geral';
+  const tituloDe = a => { const h = a.querySelector('h3').cloneNode(true); h.querySelectorAll('.tag').forEach(t => t.remove()); return h.textContent.trim(); };
+  const palavras = () => norm($('busca').value).split(/\s+/).filter(Boolean);
+  function montarIndice() {
+    FER = [...document.querySelectorAll('.ferr')].filter(a => !(document.body.classList.contains('pessoal') ? a.classList.contains('so-venda') : a.classList.contains('so-pessoal')));
+    filtrar();
+  }
+  // Quantas palavras da busca estão no nome vale mais do que no texto; sem todas as palavras, a página não aparece
+  function peso(a, ps) {
+    const t = norm(tituloDe(a)), k = norm(a.dataset.k || ''), x = norm(a.textContent);
+    let p = 0;
+    for (const w of ps) { if (t.includes(w)) p += 100; else if (k.includes(w)) p += 20; else if (x.includes(w)) p += 1; else return 0; }
+    return p + Math.min(15, x.split(ps[0]).length - 1);
+  }
+  function filtrar() {
+    const ps = palavras();
+    const com = FER.map(a => [a, ps.length ? peso(a, ps) : 1]).filter(x => x[1] > 0);
+    visiveis = (ps.length ? com.sort((a, b) => b[1] - a[1]) : com).map(x => x[0]);
+    const L = $('lista');
+    L.textContent = '';
+    let g = '';
+    for (const a of visiveis) {
+      if (!ps.length && a.dataset.g !== g) { g = a.dataset.g; const d = document.createElement('div'); d.className = 'grupo'; d.textContent = g; L.append(d); }
+      const b = document.createElement('button');
+      b.className = 'ir'; b.dataset.ir = idDe(a);
+      const n = document.createElement('span');
+      n.textContent = tituloDe(a);
+      b.innerHTML = icone(a.querySelector('.ico [data-ic]').dataset.ic); // desenho do icones.js, sem texto de fora
+      b.append(n);
+      L.append(b);
+    }
+    if (!visiveis.length) { const d = document.createElement('div'); d.id = 'semNada'; d.textContent = 'Nada encontrado. Tente outra palavra.'; L.append(d); }
+    if (ps.length && visiveis.length) abrirPagina(idDe(visiveis[0]), false); else marcar();
+  }
+  function abrirPagina(id, limpar = true) {
+    const a = FER.find(x => idDe(x) === id);
+    if (!a) return;
+    if (limpar && palavras().length && !visiveis.includes(a)) { $('busca').value = ''; filtrar(); }
+    atual = id;
+    for (const x of document.querySelectorAll('.ferr')) x.classList.toggle('on', x === a);
+    $('pagina').scrollTop = 0;
+    const i = FER.indexOf(a), P = $('passo');
+    P.textContent = '';
+    for (const [x, seta] of [[FER[i - 1], '←'], [FER[i + 1], '→']]) if (x) {
+      const b = document.createElement('button');
+      b.dataset.ir = idDe(x);
+      const n = document.createElement('span'), s = document.createElement('span');
+      n.textContent = tituloDe(x); s.textContent = seta;
+      if (seta === '←') b.append(s, ' ', n); else { b.append(n, ' ', s); b.style.marginLeft = 'auto'; }
+      P.append(b);
+    }
+    marcar();
+  }
+  // A página aberta no índice e, com a busca, as palavras achadas pintadas no texto
+  function marcar() {
+    for (const b of $('lista').querySelectorAll('.ir')) { const on = b.dataset.ir === atual; b.classList.toggle('on', on); if (on) { if (b === $('lista').querySelector('.ir')) $('lista').scrollTop = 0; else b.scrollIntoView({ block: 'nearest' }); } }
+    if (!window.Highlight || !CSS.highlights) return;
+    CSS.highlights.delete('achado');
+    const ps = palavras().filter(w => w.length > 1), a = document.querySelector('.ferr.on');
+    if (!ps.length || !a) return;
+    const R = [], w = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) {
+      const t = [...n.nodeValue].map(c => norm(c) || ' ').join('');
+      if (t.length !== n.nodeValue.length) continue; // emoji muda o tamanho: essa frase fica sem a tinta
+      for (const p of ps) for (let k = t.indexOf(p); k >= 0; k = t.indexOf(p, k + p.length)) { const r = new Range(); r.setStart(n, k); r.setEnd(n, k + p.length); R.push(r); }
+    }
+    if (R.length) CSS.highlights.set('achado', new Highlight(...R));
+  }
+  document.addEventListener('click', e => {
+    const ir = e.target.closest('[data-ir]');
+    if (ir) return abrirPagina(ir.dataset.ir);
+    const ab = e.target.closest('.abrir');
+    if (!ab) return;
+    const f = ab.closest('.ferr').dataset.f;
+    if (f === 'inicio') api.inicioAbrir(); else if (f === 'passivas') api.pvAbrir(); else api.inicioFerramenta(f);
+  });
+  $('busca').addEventListener('input', filtrar);
+  document.addEventListener('keydown', e => {
+    if (!$('aba-ferramentas').classList.contains('on')) return;
+    if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('busca').focus(); $('busca').select(); }
+    else if (e.key === 'Escape' && $('busca').value) { $('busca').value = ''; filtrar(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!e.target.closest('#indice')) return; // na página, as setas rolam o texto
+      e.preventDefault();
+      const k = visiveis.findIndex(a => idDe(a) === atual), v = visiveis[k + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (v) abrirPagina(idDe(v), false);
+    }
+  });
+  montarIndice();
+  abrirPagina('geral');
+
   api.onAjudaAba(aba => mostrar(aba));
   mostrar(new URLSearchParams(location.search).get('aba') || 'novidades');
 
@@ -177,6 +1007,8 @@
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n; (n = w.nextNode());) if (n.nodeValue.includes('PokeMulti')) n.nodeValue = n.nodeValue.split('PokeMulti').join(d.nome);
       document.title = document.title.split('PokeMulti').join(d.nome);
+      montarIndice();
+      abrirPagina(atual);
       mostrar('ferramentas');
       return;
     }

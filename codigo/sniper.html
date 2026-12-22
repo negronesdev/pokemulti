@@ -2,160 +2,479 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <title>Sniper do Mercado</title>
 <style>
-  :root { --bg:#0f1019; --box:#171a29; --linha:#282c44; --fg:#eee; --mut:#9a9a9a; --ok:#3fb950; --av:#f5c518; --rx:#c792ff; --rv:#e2483d; }
+  /* O Sniper novo (21/12/2026, pedido do dono: "um novo layout, com a lista de todos os itens já prontos, com marcadores do preço
+     médio atual e o mais barato no momento, com opção de selecionar o item na lista"). À esquerda, o catálogo do Mercado; à direita,
+     o item escolhido (gemas e coins lado a lado, cada um com o alvo da conta) e, embaixo, as abas: alvos, pokémon, copiar, aguardando
+     e registro. As cores dos marcadores são as mesmas em todo lugar: âmbar = o mais barato, cinza = a média de venda de 7 dias,
+     roxo = o seu preço máximo (validadas para daltonismo no fundo escuro). */
+  :root { --bg:#0f1019; --box:#171a29; --box2:#131624; --linha:#282c44; --fg:#eceefa; --mut:#9a9eba; --ok:#3fb950; --av:#f5c518; --rx:#c792ff; --rv:#e2483d;
+          --menor:#d28e05; --media:#8a8fae; --max:#9887ef; --bom:#5fd477; --ruim:#f6a27c; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:13px system-ui, "Segoe UI", sans-serif; }
-  main { padding:12px; display:flex; flex-direction:column; gap:10px; }
-  h2 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
-  .box { background:var(--box); border:1px solid var(--linha); border-radius:8px; padding:10px; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px system-ui, "Segoe UI", sans-serif; display:flex; flex-direction:column; overflow:hidden; }
+  [hidden] { display:none !important; }
+  h2 { margin:0; font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--mut); font-weight:700; }
   .linha { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .sp { flex:1; }
-  button { height:28px; padding:0 10px; border-radius:6px; border:1px solid #363c5c; background:#20243a; color:var(--fg); cursor:pointer; font:inherit; }
+  .mut { color:var(--mut); font-size:12px; }
+  button { height:28px; padding:0 10px; border-radius:7px; border:1px solid #363c5c; background:#20243a; color:var(--fg); cursor:pointer; font:inherit; }
   button:hover { background:#2b3050; }
-  button.prim { background:#6b3fd6; border-color:#6b3fd6; }
+  button.prim { background:#6b3fd6; border-color:#6b3fd6; font-weight:600; }
+  button.prim:hover { background:#7c55ee; }
+  button.ghost { background:transparent; border-color:#30354f; color:#c9cce0; }
+  button.ghost:hover { background:#1f2336; }
+  button.perigo:hover { border-color:#8a3a3a; color:#ff9b93; }
   button:disabled { opacity:.5; cursor:default; }
-  input[type=number], input[type=text], select { height:26px; background:#000; color:#fff; border:1px solid #3c4264; border-radius:5px; padding:0 6px; font:inherit; }
-  input[type=number], input.din { width:86px; }
-  input.din { height:26px; background:#000; color:#fff; border:1px solid #3c4264; border-radius:5px; padding:0 6px; font:inherit; font-variant-numeric:tabular-nums; }
-  input.din.ruim { border-color:#e5484d; }
-  .modo { font-weight:700; padding:4px 10px; border-radius:6px; }
-  .modo.sim { background:#3a3320; color:var(--av); }
-  .modo.real { background:#3a1f1f; color:#ff8a80; }
+  input[type=number], input[type=text], select { height:28px; background:#0b0d16; color:#fff; border:1px solid #363c5c; border-radius:6px; padding:0 8px; font:inherit; }
+  input[type=number] { width:86px; }
+  input.din { width:96px; font-variant-numeric:tabular-nums; }
+  input.din.ruim { border-color:#e5484d !important; }
   .dot { width:8px; height:8px; border-radius:50%; background:var(--rv); display:inline-block; flex:none; }
   .dot.ok { background:var(--ok); }
-  /* As abas das contas: cada uma com a conexão, o modo e quantos alvos estão ligados */
-  .abas { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
-  .aba { height:auto; padding:6px 8px; display:flex; flex-direction:column; align-items:flex-start; gap:3px; text-align:left; }
-  .aba.on { border-color:#6b3fd6; background:#2a2240; }
+  .modo { font-weight:700; padding:4px 10px; border-radius:6px; font-size:12px; letter-spacing:.02em; }
+  .modo.sim { background:#3a3320; color:var(--av); }
+  .modo.real { background:#3a1f1f; color:#ff8a80; }
+  .chip { font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; letter-spacing:.02em; }
+  .chip.sim { background:#3a3320; color:var(--av); } .chip.real { background:#3a1f1f; color:#ff8a80; }
+  .aviso { color:#ffb86b; font-size:12px; }
+  /* A gema e a moeda com o desenho do jogo (gema.png e ouro.png, os mesmos da Economia; a venda tem desenho próprio) */
+  .ic-gema { width:1.45em; height:1.45em; vertical-align:-0.38em; margin:0 -0.12em; image-rendering:pixelated; flex:none; }
+  .ic-ouro { width:1.05em; height:1.05em; vertical-align:-0.16em; margin:0 .1em; image-rendering:pixelated; flex:none; }
+  .st b .ic-gema { width:1.25em; height:1.25em; vertical-align:-0.28em; margin-right:.02em; }
+  .st b .ic-ouro { width:.85em; height:.85em; vertical-align:-0.08em; margin-right:.18em; }
+  .seg button .ic-gema, .seg button .ic-ouro, .tag .ic-gema, .tag .ic-ouro { margin-right:2px; }
+  .tag .ic-gema { width:1.5em; height:1.5em; vertical-align:-0.45em; margin:-3px 0 -3px -3px; }
+
+  header.cab { display:flex; align-items:center; gap:10px; padding:10px 16px; flex:none; }
+
+  /* As abas das contas */
+  .contas { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; padding:10px 16px 0; flex:none; }
+  .aba { height:auto; padding:7px 10px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; border-radius:10px; background:var(--box); border-color:var(--linha); }
+  .aba:hover { background:#1d2033; }
+  .aba.on { border-color:#6d45e0; background:#221c3a; box-shadow:0 0 0 1px #6d45e055 inset; }
   .aba .topo { display:flex; align-items:center; gap:6px; width:100%; }
   .aba b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .chip { font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; }
-  .chip.sim { background:#3a3320; color:var(--av); } .chip.real { background:#3a1f1f; color:#ff8a80; }
+
+  /* A faixa da conta escolhida: conexão, gasto de hoje, o modo e os ajustes */
+  .faixa { margin:8px 16px 0; padding:8px 12px; background:var(--box); border:1px solid var(--linha); border-radius:10px; flex:none; }
+  .faixa .sep { color:#41466a; }
+  .ajustes { margin-top:8px; padding-top:8px; border-top:1px solid var(--linha); display:flex; flex-direction:column; gap:8px; }
+
+  /* O corpo: o catálogo à esquerda, o item e as abas à direita */
+  .corpo { flex:1; min-height:0; display:grid; grid-template-columns:minmax(330px, 390px) 1fr; gap:12px; padding:10px 16px 14px; }
+  .painel { background:var(--box); border:1px solid var(--linha); border-radius:12px; }
+  .cat { display:flex; flex-direction:column; min-height:0; padding:12px 10px 8px 12px; }
+  .cat-topo { display:flex; align-items:center; gap:8px; padding-right:2px; }
+  .busca { position:relative; margin-top:10px; }
+  .busca input { width:100%; padding-left:30px; height:32px; border-radius:8px; }
+  .busca svg { position:absolute; left:9px; top:8px; width:16px; height:16px; stroke:var(--mut); fill:none; stroke-width:2; }
+  .seg { display:inline-flex; background:#0b0d16; border:1px solid #30354f; border-radius:8px; padding:2px; gap:2px; }
+  .seg button { height:24px; border:0; background:transparent; padding:0 10px; border-radius:6px; color:var(--mut); font-size:12px; }
+  .seg button.on { background:#2a2f4a; color:var(--fg); font-weight:600; }
+  .filtros { display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .chips { display:flex; gap:5px; flex-wrap:wrap; margin-top:8px; }
+  .chips button { height:24px; padding:0 9px; border-radius:20px; font-size:12px; background:#1b1e30; border-color:#2c3150; color:#c3c6dc; }
+  .chips button.on { background:#2d2550; border-color:#6d45e0; color:#fff; }
+  .chips button .n { color:var(--mut); margin-left:4px; font-variant-numeric:tabular-nums; }
+  .chips button.on .n { color:#c9bdf5; }
+  .cat-lista { flex:1; min-height:0; overflow-y:auto; margin-top:8px; padding-right:4px; display:flex; flex-direction:column; gap:2px; }
+  .it { display:grid; grid-template-columns:34px 1fr auto; gap:10px; align-items:center; width:100%; height:auto; padding:8px 8px; border:1px solid transparent; border-radius:10px; background:transparent; text-align:left; }
+  .it:hover { background:#1d2033; }
+  .it.on { background:#241d3d; border-color:#6d45e0; }
+  .ico { width:32px; height:32px; image-rendering:pixelated; object-fit:contain; flex:none; }
+  .ico-vazio { width:32px; height:32px; border-radius:8px; background:#22263b; display:inline-flex; align-items:center; justify-content:center; color:var(--mut); font-weight:700; font-size:13px; flex:none; }
+  .it-txt { min-width:0; display:flex; flex-direction:column; gap:3px; }
+  .it-l1 { display:flex; align-items:center; gap:6px; min-width:0; }
+  .it-l1 b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .it-l2 { font-size:11.5px; color:var(--mut); display:flex; align-items:center; gap:4px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .it-l2 b { color:#dfe1f0; font-weight:600; }
+  .it-l2 .sep { color:#41466a; margin:0 2px; }
+  .pl { font-size:10px; font-weight:700; padding:1px 6px; border-radius:10px; background:#2a2545; color:#b9aef5; white-space:nowrap; flex:none; }
+  .pl.lig { background:#3b2f7a; color:#fff; }
+  .pl.outra { background:#1f2236; color:var(--mut); font-weight:600; }
+  .pl.outra.lig { color:#c9bdf5; }
+  .it-dir { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+  .vazio { color:var(--mut); padding:14px 6px; line-height:1.5; }
+
+  /* Os marcadores: ● o mais barato, | a média, ◆ o seu máximo (e a faixa roxa até ele: onde o Sniper compra) */
+  .mk { display:inline-block; flex:none; }
+  .mk.menor { width:8px; height:8px; border-radius:50%; background:var(--menor); }
+  .mk.media { width:3px; height:10px; border-radius:1px; background:var(--media); }
+  .mk.max { width:7px; height:7px; background:var(--max); transform:rotate(45deg); }
+  .mini, .medidor { position:relative; border-radius:4px; background:#23273d; }
+  .mini { height:5px; margin:3px 4px 1px; }
+  .medidor { height:12px; border-radius:6px; margin:4px 6px; }
+  .mini .z, .medidor .z { position:absolute; left:0; top:0; bottom:0; border-radius:inherit; background:rgba(152,135,239,.32); }
+  .mini .md, .medidor .md { position:absolute; top:-3px; bottom:-3px; width:2px; margin-left:-1px; background:var(--media); border-radius:1px; }
+  .medidor .md { top:-5px; bottom:-5px; width:3px; margin-left:-1.5px; }
+  .mini .mx, .medidor .mx { position:absolute; top:50%; width:7px; height:7px; background:var(--max); transform:translate(-50%,-50%) rotate(45deg); box-shadow:0 0 0 2px var(--box); }
+  .medidor .mx { width:11px; height:11px; box-shadow:0 0 0 2px var(--box2); }
+  .mini .mn, .medidor .mn { position:absolute; top:50%; width:9px; height:9px; border-radius:50%; background:var(--menor); transform:translate(-50%,-50%); box-shadow:0 0 0 2px var(--box); }
+  .medidor .mn { width:14px; height:14px; box-shadow:0 0 0 2px var(--box2); }
+  .delta { font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .delta.bom { background:rgba(63,185,80,.14); color:var(--bom); }
+  .delta.ruim { background:rgba(241,138,89,.13); color:var(--ruim); }
+  .delta.neutro { background:#23273d; color:var(--mut); }
+
+  /* A coluna da direita */
+  .dir { min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding-right:2px; }
+  .det { padding:14px; flex:none; }
+  .det-topo { display:flex; align-items:center; gap:12px; }
+  .det-topo .ico, .det-topo .ico-vazio { width:48px; height:48px; border-radius:10px; background:#0f1120; padding:5px; font-size:18px; }
+  .det-nome { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+  .det-topo > button, .det-topo .pill-mercado { white-space:nowrap; flex:none; }
+  .det-nome b { font-size:17px; letter-spacing:-.2px; }
+  .det-nome small { color:var(--mut); font-size:12px; }
+  .pill-mercado { font-size:11px; font-weight:600; padding:3px 8px; border-radius:20px; background:#3a3320; color:var(--av); }
+  .moedas { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .mc { border:1px solid var(--linha); border-radius:10px; padding:10px 12px; background:var(--box2); display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .mc.alvo { border-color:#3f3478; }
+  .mc.alvo.lig { border-color:#7c55ee; box-shadow:0 0 0 1px #7c55ee33 inset; }
+  .mc-cab { display:flex; align-items:center; gap:8px; }
+  .mc-tit { font-weight:700; font-size:13px; }
+  .stats { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+  .st { min-width:0; }
+  .st .lbl { font-size:11px; color:var(--mut); display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  .st b { display:block; font-size:19px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; letter-spacing:-.3px; }
+  .st small { display:block; font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .st small.bom { color:var(--bom); } .st small.ruim { color:var(--ruim); }
+  .spark-box { position:relative; }
+  svg.spark { display:block; width:100%; height:50px; }
+  .spark .sp-menor { fill:none; stroke:var(--menor); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .spark .sp-med { fill:none; stroke:var(--media); stroke-width:1.5; stroke-dasharray:4 3; }
+  .spark .sp-max { stroke:var(--max); stroke-width:1.5; stroke-dasharray:1.5 3; stroke-linecap:round; }
+  .spark .sp-pt { fill:var(--menor); stroke:var(--box2); stroke-width:2; }
+  .spark .sp-cruz { stroke:#5b6185; stroke-width:1; }
+  .spark .sp-vazio { fill:var(--mut); font-size:12px; }
+  .leg { display:flex; align-items:center; gap:12px; font-size:11px; color:var(--mut); margin-top:2px; flex-wrap:wrap; }
+  .leg span { display:inline-flex; align-items:center; gap:5px; }
+  .ln { display:inline-block; width:14px; height:0; border-top:2px solid var(--menor); }
+  .ln.media { border-top:1.5px dashed var(--media); }
+  .ln.max { border-top:2px dotted var(--max); }
+  .fa { display:flex; flex-direction:column; gap:7px; border-top:1px solid var(--linha); padding-top:8px; }
+  .campo { display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--mut); }
+  .rap { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+  .rap .mut { font-size:11px; }
+  .rap button { height:24px; padding:0 6px; font-size:11.5px; border-radius:6px; background:#1b1e30; border-color:#2c3150; color:#c3c6dc; }
+  .rap button b { color:#fff; font-variant-numeric:tabular-nums; margin-left:3px; }
+  .rap button:hover { border-color:#6d45e0; }
+  /* Liga e desliga (checkbox de verdade por baixo) */
+  .sw { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#c9cce0; user-select:none; }
+  .sw input { appearance:none; -webkit-appearance:none; width:34px; height:20px; border-radius:20px; background:#2a2f4a; border:1px solid #3c4264; position:relative; cursor:pointer; margin:0; transition:background .15s; }
+  .sw input::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#9a9eba; transition:left .15s, background .15s; }
+  .sw input:checked { background:#6b3fd6; border-color:#7c55ee; }
+  .sw input:checked::after { left:16px; background:#fff; }
+  .det-vazio { padding:26px 18px; text-align:center; color:var(--mut); line-height:1.6; }
+  .det-vazio .grande { font-size:15px; color:var(--fg); font-weight:600; margin-bottom:4px; }
+  .sugs { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:8px; margin-top:14px; text-align:left; }
+  .sugs .it { border-color:var(--linha); background:var(--box2); }
+
+  /* As abas de baixo */
+  .baixo { padding:0; display:flex; flex-direction:column; min-height:280px; flex:1 0 auto; }
+  .tabs { display:flex; gap:2px; padding:6px 8px 0; border-bottom:1px solid var(--linha); flex-wrap:wrap; }
+  .tabs button { height:34px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--mut); padding:0 10px; font-weight:600; white-space:nowrap; }
+  .tabs button:hover { color:var(--fg); background:transparent; }
+  .tabs button.on { color:var(--fg); border-bottom-color:#7c55ee; }
+  .tabs .cnt { font-size:10.5px; background:#262a42; color:#c3c6dc; padding:1px 6px; border-radius:10px; margin-left:5px; font-variant-numeric:tabular-nums; }
+  .pag { padding:10px 12px 12px; }
   table { width:100%; border-collapse:collapse; }
-  th { text-align:left; font-size:11px; color:var(--mut); font-weight:600; padding:4px; }
-  td { padding:4px; border-top:1px solid var(--linha); vertical-align:middle; }
+  th { text-align:left; font-size:11px; color:var(--mut); font-weight:600; padding:4px 6px; white-space:nowrap; }
+  td { padding:5px 6px; border-top:1px solid var(--linha); vertical-align:middle; font-variant-numeric:tabular-nums; }
+  tr.lig td { background:rgba(109,69,224,.06); }
   td.nome { font-weight:600; }
+  td.nome .nm { display:flex; align-items:center; gap:8px; min-width:0; }
+  td.nome .nm .ico, td.nome .nm .ico-vazio { width:24px; height:24px; font-size:11px; border-radius:6px; }
+  td.nome .nm a { color:var(--fg); text-decoration:none; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  td.nome .nm a:hover { color:#c9bdf5; text-decoration:underline; }
   td.nome small { display:block; font-weight:400; color:var(--mut); font-size:11px; }
-  .tag { font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; margin-right:4px; }
+  td .bom { color:var(--bom); font-weight:600; }
+  td .t-hora { color:var(--mut); font-size:11px; }
+  td.n { white-space:nowrap; }
+  .tag { font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; flex:none; }
   .tag.it { background:#2a3a20; color:#9be36b; } .tag.pk { background:#3a2240; color:var(--rx); }
-  .mut { color:var(--mut); font-size:12px; }
-  .vazio { color:var(--mut); padding:8px 0; }
-  #log { max-height:210px; overflow-y:auto; font:12px Consolas, monospace; white-space:pre-wrap; }
-  #log .comprou { color:var(--ok); font-weight:700; }
-  #log .sim { color:var(--av); }
+  .tag.orb { background:#1f2a40; color:#8fc2ff; } .tag.gold { background:#3a3320; color:#ffd666; }
+  .barra { height:4px; border-radius:2px; background:#23273d; margin-top:3px; overflow:hidden; width:70px; }
+  .barra i { display:block; height:100%; background:#6b3fd6; }
   .x { cursor:pointer; color:var(--mut); padding:0 4px; }
   .x:hover { color:var(--rv); }
-  .form { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px 10px; margin-top:6px; }
+  .form { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px 10px; }
   .form label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--mut); }
   .form input, .form select { width:100%; }
-  .aviso { color:#ffb86b; font-size:12px; }
-  .cab { display:flex; align-items:center; gap:10px; padding:10px 14px; }
+  #log { max-height:360px; overflow-y:auto; font:12px Consolas, monospace; white-space:pre-wrap; }
+  #log .comprou { color:var(--ok); font-weight:700; }
+  #log .sim { color:var(--av); }
+  /* Todos os itens, perfis e a troca de listas (22/12/2026) */
+  table.todos input.sug { color:#8f94b3; font-style:italic; }
+  table.todos td.nome .nm a { max-width:230px; }
+  .barra-t { display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; margin-bottom:8px; }
+  .barra-t label { display:inline-flex; align-items:center; gap:6px; color:var(--mut); font-size:12px; }
+  #desfazer { display:flex; align-items:center; gap:10px; margin:10px 12px 0; padding:8px 12px; border-radius:8px; background:#221c3a; color:#d9d2f7; }
+  .perfil { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; padding:10px 0; border-top:1px solid var(--linha); }
+  .perfil .q { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .perfil .q b { font-size:14px; overflow-wrap:anywhere; }
+  .perfil .acoes { display:flex; gap:6px; flex-wrap:wrap; }
+  .bloco + .bloco { margin-top:18px; padding-top:16px; border-top:1px solid var(--linha); }
+  .bloco h3 { margin:0 0 4px; font-size:14px; }
+  .bloco p { margin:0 0 9px; }
+  textarea { width:100%; height:74px; resize:vertical; background:#0b0d16; color:#fff; border:1px solid #363c5c; border-radius:8px; padding:8px; font:12px Consolas, monospace; }
+  .msg { font-size:12.5px; } .msg.bom { color:var(--bom); } .msg.ruim { color:var(--ruim); }
+  #tip { position:fixed; z-index:50; pointer-events:none; background:#05060c; border:1px solid #363c5c; border-radius:8px; padding:7px 9px; font-size:12px; line-height:1.5; box-shadow:0 6px 20px #0008; display:none; white-space:nowrap; }
+  #tip .r { display:flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; }
+
+  @media (max-width: 1080px) {
+    body { overflow:auto; }
+    .corpo { grid-template-columns:1fr; overflow:visible; flex:none; }
+    .cat { min-height:auto; }
+    .cat-lista { flex:none; height:340px; }
+    .dir { overflow:visible; }
+  }
+  @media (max-width: 760px) { .moedas { grid-template-columns:1fr; } .contas { grid-template-columns:repeat(2, 1fr); } }
 </style>
 <link rel="stylesheet" href="app.css">
 <script src="icones.js"></script>
 </head>
 <body>
-<header class="cab"><b class="tit"><i data-ic="sn"></i> Sniper do Mercado</b><span class="mut">cada conta compra sozinha os alvos da lista dela, até o preço máximo</span></header>
-<main>
-  <div class="abas" id="abas"></div>
+<header class="cab"><b class="tit"><i data-ic="sn"></i> Sniper do Mercado</b><span class="mut">escolha o item na lista, veja o mais barato e a média, e ponha o seu preço máximo: cada conta compra sozinha os alvos dela</span></header>
 
-  <div class="box">
+<div class="contas" id="abas"></div>
+
+<div class="faixa">
+  <div class="linha">
+    <span class="dot" id="con"></span><span id="conTxt" class="mut"></span>
+    <span class="sep">·</span><span id="gastoHoje" class="mut"></span>
+    <span class="sp"></span>
+    <span class="modo" id="modo"></span>
+    <button id="trocarModo"></button>
+    <button id="btnAjustes" class="ghost" title="Intervalo das consultas, sorteio e teto de gasto por dia">Ajustes ▾</button>
+  </div>
+  <div id="pausa" class="aviso" style="margin-top:6px;display:none"></div>
+  <div class="ajustes" id="ajustes" hidden>
     <div class="linha">
-      <span class="dot" id="con"></span><span id="conTxt" class="mut"></span>
-      <span class="sp"></span>
-      <span class="modo" id="modo"></span>
-      <button id="trocarModo"></button>
-    </div>
-    <div class="linha" style="margin-top:8px">
       <span class="mut">Consultar cada alvo a cada</span>
       <input type="number" id="intervalo" min="20" max="600"> <span class="mut">segundos (mínimo 20; vale para as 4 contas)</span>
     </div>
-    <div class="linha" style="margin-top:8px"><label title="A janela do sorteio não abre para os anúncios que o Sniper pediu. Os pedidos não mudam, e um aviso aparece quando ele ganha."><input type="checkbox" id="esconderSorteio"> Esconder o sorteio dos pedidos do Sniper <span class="mut">(vale para as 4 contas)</span></label></div>
-    <div class="linha" style="margin-top:8px">
+    <div class="linha"><label title="A janela do sorteio não abre para os anúncios que o Sniper pediu. Os pedidos não mudam, e um aviso aparece quando ele ganha."><input type="checkbox" id="esconderSorteio"> Esconder o sorteio dos pedidos do Sniper <span class="mut">(vale para as 4 contas)</span></label></div>
+    <div class="linha">
       <span class="mut" id="tetoTit">Teto de gasto por dia desta conta</span>
       <input type="text" class="din" id="tetoGold" title="0 = sem teto. Aceita 70M, 2B, 70K"> <span class="mut">coins</span>
       <input type="text" class="din" id="tetoOrb" title="0 = sem teto. Aceita 70M, 2B, 70K"> <span class="mut">gemas</span>
       <span class="mut">(0 = sem teto)</span>
     </div>
-    <div id="gastoHoje" class="mut" style="margin-top:4px"></div>
-    <div id="ritmo" class="mut" style="margin-top:4px"></div>
-    <div id="pausa" class="aviso" style="margin-top:6px;display:none"></div>
+    <div id="ritmo" class="mut"></div>
   </div>
+</div>
 
-  <div class="box">
-    <h2 id="titAlvos">Alvos</h2>
-    <table>
-      <thead><tr><th>Alvo</th><th>Preço máx/un</th><th>Comprar até</th><th>Comprados</th><th>Menor visto</th><th>Ligado</th><th></th></tr></thead>
-      <tbody id="alvos"></tbody>
-    </table>
-    <div class="linha" style="margin-top:6px"><span class="sp"></span><button id="zerar" title="Zera a contagem de comprados desta conta (o limite volta a valer do zero)">Zerar comprados</button></div>
-  </div>
-
-  <div class="box">
-    <h2>Adicionar item</h2>
-    <div class="linha">
-      <span class="mut" id="ultimo">Abra um item no Mercado (RMT) de qualquer conta para poder adicionar.</span>
+<div class="corpo">
+  <!-- O catálogo: todos os itens do Mercado, com o mais barato agora e a média de venda de 7 dias -->
+  <section class="painel cat">
+    <div class="cat-topo">
+      <h2>Itens do Mercado</h2>
       <span class="sp"></span>
-      <button id="adicionar" class="prim" disabled>+ Adicionar este item</button>
+      <span class="seg" id="segMoeda"><button data-m="orb"><img class="ic-gema" src="gema.png" alt="">Gemas</button><button data-m="gold"><img class="ic-ouro" src="ouro.png" alt="">Coins</button></span>
     </div>
-  </div>
-
-  <div class="box">
-    <h2>Copiar a lista de outra conta</h2>
-    <div class="linha">
-      <span class="mut">Trazer para esta conta os alvos da</span>
-      <select id="copiarDe"></select>
-      <button id="copiar">Copiar</button>
-    </div>
-    <div class="mut" style="margin-top:4px">Só entram os alvos que esta conta ainda não tem, com o mesmo preço, quantidade e ligado ou desligado. O que cada conta comprou continua separado.</div>
-  </div>
-
-  <div class="box">
-    <h2>Adicionar pokémon</h2>
-    <div class="form">
-      <label>Espécie<input type="text" id="pk-especie" list="lista-especies" placeholder="Qualquer pokémon"></label>
-      <label>Moeda<select id="pk-moeda"><option value="orb">Gemas</option><option value="gold">Coins</option></select></label>
-      <label>Preço máximo<input type="text" class="din" id="pk-preco" placeholder="ex.: 70M" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"></label>
-      <label>Comprar até (0 = sem limite)<input type="number" id="pk-qtd" min="0" value="1"></label>
-      <label>Nota mínima<input type="number" id="pk-notaMin" step="0.01" placeholder="qualquer"></label>
-      <label>Nível mínimo<input type="number" id="pk-nivelMin" placeholder="qualquer"></label>
-      <label>IV mínimo<input type="number" id="pk-ivMin" placeholder="qualquer"></label>
-      <label>Qualidade mínima<input type="number" id="pk-qualidadeMin" step="0.01" placeholder="qualquer"></label>
-      <label>Potência mínima<input type="number" id="pk-potenciaMin" min="1" max="5" placeholder="qualquer"></label>
-      <label>Shiny<select id="pk-shiny"><option value="todos">tanto faz</option><option value="so">só shiny</option><option value="nao">sem shiny</option></select></label>
-    </div>
-    <datalist id="lista-especies"></datalist>
-    <div class="linha" style="margin-top:8px">
-      <span class="mut" id="pk-dica">Deixe a espécie vazia para comprar <b>qualquer pokémon</b> abaixo do preço (com os filtros que você puser).</span>
+    <div class="linha" style="margin-top:6px">
+      <span class="mut" id="catInfo"></span>
       <span class="sp"></span>
-      <button id="pk-add" class="prim">+ Adicionar pokémon</button>
+      <button id="atualizar" class="ghost" style="height:24px;font-size:12px" title="Lê de novo os preços do Mercado (a mesma consulta do Monitor de Preços, no máximo uma por minuto)">↻ Atualizar</button>
     </div>
-  </div>
+    <div class="busca">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input type="text" id="busca" placeholder="Buscar item…" autocomplete="off">
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="filtros">
+      <span class="mut">Ordem</span>
+      <select id="ordem">
+        <option value="vendidos">Mais vendidos</option>
+        <option value="desconto">Maior desconto</option>
+        <option value="anuncios">Mais anúncios</option>
+        <option value="nome">Nome</option>
+      </select>
+      <span class="sp"></span>
+      <span class="mut" title="Os marcadores de cada item"><i class="mk menor"></i> mais barato &nbsp;<i class="mk media"></i> média &nbsp;<i class="mk max"></i> seu máximo</span>
+    </div>
+    <div class="cat-lista" id="catLista"></div>
+  </section>
 
-  <div class="box">
-    <h2>Aguardando liberar</h2>
-    <div id="agendados" class="mut">Nenhum.</div>
-  </div>
+  <div class="dir">
+    <!-- O item escolhido -->
+    <section class="painel det" id="detalhe">
+      <div id="detVazio" class="det-vazio">
+        <div class="grande">Escolha um item na lista</div>
+        Você vê o mais barato agora, a média de venda dos 7 dias e o histórico, em gemas e em coins, e monta o alvo da conta ali mesmo.<br>
+        <span class="mut">Abrir um item no Mercado do jogo também traz ele para cá.</span>
+        <div class="sugs" id="sugs"></div>
+      </div>
+      <div id="detCheio" hidden>
+        <div class="det-topo">
+          <span id="dIco"></span>
+          <div class="det-nome"><b id="dNome"></b><small id="dSub"></small></div>
+          <span id="dAberto" class="pill-mercado" hidden></span>
+          <button id="dMonitor" class="ghost" title="Abre o Monitor de Preços neste item, com o gráfico completo">Gráfico completo</button>
+        </div>
+        <div class="moedas" id="moedas"><div class="mc" data-m="orb"></div><div class="mc" data-m="gold"></div></div>
+      </div>
+    </section>
 
-  <div class="box">
-    <h2 id="titLog">Registro</h2>
-    <div id="log"></div>
+    <!-- As abas de baixo -->
+    <section class="painel baixo">
+      <nav class="tabs" id="tabs">
+        <button data-t="alvos"><span id="titAlvos">Alvos</span><span class="cnt" id="cntAlvos">0</span></button>
+        <button data-t="todos" title="Todos os itens do Mercado numa lista só: ajuste o preço e ligue">Todos os itens</button>
+        <button data-t="pk" title="Adicionar um alvo de pokémon, com os filtros">+ Pokémon</button>
+        <button data-t="perfis" title="Guardar a lista desta conta com um nome e trocar de uma para outra">Perfis<span class="cnt" id="cntPerfis">0</span></button>
+        <button data-t="trocar" title="Mandar a lista para alguém, usar a que alguém mandou ou copiar de outra conta">Importar e exportar</button>
+        <button data-t="ag" title="Anúncios retidos pelo jogo, esperando liberar para o sorteio">Aguardando<span class="cnt" id="cntAg">0</span></button>
+        <button data-t="log"><span id="titLog">Registro</span></button>
+      </nav>
+      <div id="desfazer" hidden><span id="desfazerTxt"></span><span class="sp"></span><button id="bDesfazer">Desfazer</button></div>
+
+      <div class="pag" data-p="todos" hidden>
+        <div class="barra-t">
+          <span class="seg" id="segTodos"><button data-m="orb"><img class="ic-gema" src="gema.png" alt="">Gemas</button><button data-m="gold"><img class="ic-ouro" src="ouro.png" alt="">Coins</button></span>
+          <label>Preço sugerido <select id="tSug">
+            <option value="0.7">30% abaixo da média</option>
+            <option value="0.8">20% abaixo da média</option>
+            <option value="0.9">10% abaixo da média</option>
+            <option value="1">a média de 7 dias</option>
+            <option value="menor">o mais barato agora</option>
+          </select></label>
+          <label title="Quantos comprar de cada item que você ligar. 0 = sem limite">Comprar até <input type="number" id="tQtd" min="0" style="width:72px"></label>
+          <span class="sp"></span>
+          <button id="tTodos" class="ghost" title="Põe na lista de alvos, desligados, os itens que ainda não estão nela">Pôr todos na lista, desligados</button>
+        </div>
+        <div class="mut" style="margin-bottom:6px">Ajuste o preço e ligue. O preço em itálico é só a sugestão: o item entra na lista quando você liga ou muda um número. <span id="tFiltro"></span></div>
+        <table class="todos">
+          <thead><tr><th>Item</th><th>Agora</th><th title="Média de venda dos últimos 7 dias">Média 7d</th><th>Vendidos 7d</th><th>Preço máx/un</th><th title="0 = sem limite">Comprar até</th><th>Ligado</th><th></th></tr></thead>
+          <tbody id="tLinhas"></tbody>
+        </table>
+        <div class="mut" id="tRitmo" style="margin-top:8px"></div>
+      </div>
+
+      <div class="pag" data-p="alvos">
+        <table>
+          <thead><tr><th>Alvo</th><th>Preço máx/un</th><th title="O mais barato agora (a leitura mais nova: a do Sniper ou a do Monitor de Preços)">Agora</th><th title="Média de venda dos últimos 7 dias">Média 7d</th><th>Comprar até</th><th>Comprados</th><th>Ligado</th><th></th></tr></thead>
+          <tbody id="alvos"></tbody>
+        </table>
+        <div class="linha" style="margin-top:8px"><span class="mut">Clique no nome de um item para abrir ele em cima.</span><span class="sp"></span><button id="zerar" class="ghost" title="Zera a contagem de comprados desta conta (o limite volta a valer do zero)">Zerar comprados</button></div>
+      </div>
+
+      <div class="pag" data-p="pk" hidden>
+        <div class="form">
+          <label>Espécie<input type="text" id="pk-especie" list="lista-especies" placeholder="Qualquer pokémon"></label>
+          <label>Moeda<select id="pk-moeda"><option value="orb">Gemas</option><option value="gold">Coins</option></select></label>
+          <label>Preço máximo<input type="text" class="din" id="pk-preco" placeholder="ex.: 70M" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"></label>
+          <label>Comprar até (0 = sem limite)<input type="number" id="pk-qtd" min="0" value="1"></label>
+          <label>Nota mínima<input type="number" id="pk-notaMin" step="0.01" placeholder="qualquer"></label>
+          <label>Nível mínimo<input type="number" id="pk-nivelMin" placeholder="qualquer"></label>
+          <label>IV mínimo<input type="number" id="pk-ivMin" placeholder="qualquer"></label>
+          <label>Qualidade mínima<input type="number" id="pk-qualidadeMin" step="0.01" placeholder="qualquer"></label>
+          <label>Potência mínima<input type="number" id="pk-potenciaMin" min="1" max="5" placeholder="qualquer"></label>
+          <label>Shiny<select id="pk-shiny"><option value="todos">tanto faz</option><option value="so">só shiny</option><option value="nao">sem shiny</option></select></label>
+        </div>
+        <datalist id="lista-especies"></datalist>
+        <div class="linha" style="margin-top:10px">
+          <span class="mut" id="pk-dica">Deixe a espécie vazia para comprar <b>qualquer pokémon</b> abaixo do preço (com os filtros que você puser).</span>
+          <span class="sp"></span>
+          <button id="pk-add" class="prim">+ Adicionar pokémon</button>
+        </div>
+      </div>
+
+      <div class="pag" data-p="perfis" hidden>
+        <div class="linha">
+          <input type="text" id="pfNome" maxlength="40" placeholder="Nome do perfil, ex.: Evento" style="width:230px">
+          <button id="pfSalvar" class="prim"></button>
+          <span class="msg" id="pfMsg"></span>
+        </div>
+        <div class="mut" style="margin:8px 0 10px">O perfil guarda os alvos, com preço, quantidade e ligado ou desligado, e o teto de gasto do dia. Serve em qualquer conta. O modo (simulação ou compra) e o que a conta já comprou não mudam.</div>
+        <div id="pfLista"></div>
+      </div>
+
+      <div class="pag" data-p="trocar" hidden>
+        <div class="bloco">
+          <h3>Exportar</h3>
+          <p class="mut">Vão os itens e pokémon, com preço, quantidade e filtros. O nome da conta, as compras e os gastos não vão.</p>
+          <div class="linha">
+            <select id="exQual" title="O que exportar"></select>
+            <input type="text" id="exNome" maxlength="40" placeholder="Nome da lista (opcional)" style="width:200px">
+            <button id="exCopiar" class="prim">Copiar para mandar</button>
+            <button id="exArquivo">Salvar em arquivo</button>
+          </div>
+          <div class="msg" id="exMsg" style="margin-top:6px"></div>
+        </div>
+        <div class="bloco">
+          <h3>Importar</h3>
+          <p class="mut">Cole a mensagem que você recebeu ou abra o arquivo. Você confere a lista antes, e tudo entra desligado.</p>
+          <textarea id="imTexto" placeholder="Cole aqui a mensagem com a lista" spellcheck="false" aria-label="Mensagem com a lista"></textarea>
+          <div class="linha" style="margin-top:6px"><button id="imArquivo">Abrir arquivo</button><span class="msg" id="imMsg"></span></div>
+          <div id="imVer" hidden>
+            <table class="todos" style="margin-top:8px">
+              <thead><tr><th><input type="checkbox" id="imTudo" aria-label="Marcar todos"></th><th>Alvo</th><th>Preço máx/un</th><th title="Média de venda dos últimos 7 dias">Média 7d</th><th title="O preço da lista comparado com a média de venda">Preço da lista</th><th>Comprar até</th></tr></thead>
+              <tbody id="imLinhas"></tbody>
+            </table>
+            <div class="linha" style="margin-top:10px">
+              <button id="imJuntar" class="prim"></button>
+              <button id="imTrocar" title="Tira os alvos de agora e deixa só os marcados. Dá para desfazer."></button>
+              <button id="imPerfil" title="Guarda a lista em Perfis, sem mexer na conta">Guardar como perfil</button>
+              <button id="imFechar" class="ghost">Cancelar</button>
+            </div>
+          </div>
+        </div>
+        <div class="bloco">
+          <h3>Copiar de outra conta sua</h3>
+          <p class="mut">Só entram os alvos que esta conta ainda não tem, com o mesmo preço, quantidade e ligado ou desligado. O que cada conta comprou continua separado.</p>
+          <div class="linha"><select id="copiarDe"></select><button id="copiar">Copiar</button></div>
+        </div>
+      </div>
+
+      <div class="pag" data-p="ag" hidden>
+        <div id="agendados" class="mut">Nenhum.</div>
+      </div>
+
+      <div class="pag" data-p="log" hidden>
+        <div id="log"></div>
+      </div>
+    </section>
   </div>
-</main>
+</div>
+<div id="tip"></div>
 <script>
   // O app manda a config de todas (`cg`: o intervalo e, em `contas`, a lista, o modo e os comprados de cada uma), o
-  // estado da página de cada conta (`sts`) e qual delas olha o Mercado. A janela mostra uma conta por vez (`conta`).
-  let sts = [], cg = null, nomes = [], olheiro = 0, nConsultas = 0, especies = {}, editando = false, conta = 0;
-  try { conta = Math.min(3, Math.max(0, Math.floor(Number(localStorage.getItem('sn.conta')) || 0))); } catch {}
+  // estado da página de cada conta (`sts`), qual delas olha o Mercado e, quando muda, o catálogo dos itens (`catalogo`, do
+  // resumo do Mercado que o Monitor de Preços lê). A janela mostra uma conta por vez (`conta`) e um item por vez (`sel`).
+  let sts = [], cg = null, nomes = [], olheiro = 0, nConsultas = 0, especies = {}, editando = false, conta = 0, lendoPrecos = false;
+  let catalogo = { em: 0, proxima: 0, dias: [], itens: [] }, mapa = new Map(), sel = null, aba = 'alvos', ultimoVisto = 0;
+  const vis = { moeda: 'orb', cat: 'todos', ordem: 'vendidos', busca: '', ajustes: false, sug: '0.9', qtdNova: 10 };
+  const rasc = {}; // o alvo ainda não adicionado, por item:moeda: { precoMax, qtdMax }
+  const ler = (k, d) => { try { const v = localStorage.getItem('sn.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const guardar = (k, v) => { try { localStorage.setItem('sn.' + k, JSON.stringify(v)); } catch {} };
+  conta = Math.min(3, Math.max(0, Math.floor(Number(ler('conta', 0)) || 0)));
+  Object.assign(vis, ler('vis', {}), { busca: '' });
+  sel = Number(ler('sel', 0)) || null; aba = ler('aba', 'alvos'); if (aba === 'copiar') aba = 'trocar'; ultimoVisto = Number(ler('ultimoVisto', 0)) || 0;
+
   const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const moedaTxt = m => (m === 'gold' ? 'coins' : 'gemas');
+  // O desenho da moeda ao lado do preço, como no jogo (pedido do dono, 21/12/2026)
+  const MOEDA = m => (m === 'gold' ? '<img class="ic-ouro" src="ouro.png" alt="coins" title="coins">' : '<img class="ic-gema" src="gema.png" alt="gemas" title="gemas">');
   const hora = ms => new Date(ms).toLocaleTimeString('pt-BR');
+  const horaCurta = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const nomeDa = i => nomes[i] || 'Conta ' + (i + 1);
   const C = () => cg.contas[conta];
   const salvar = parcial => api.snSalvar({ conta, ...parcial });
+  // Muda só os alvos dados (o app junta com a lista guardada) e já mostra na tela, sem esperar a resposta: ajustar e ligar
+  // vários seguidos não perde nenhum. `tirar: true` remove.
+  const mudar = (lista, mais = {}) => {
+    salvar({ mudar: lista.map(({ uid, ...x }) => (uid ? { uid, ...x } : x)), ...mais });
+    const por = new Map(C().alvos.map(a => [chave(a), a]));
+    for (const x of lista) { if (ehPk(x) && !x.uid) continue; const k = chave(x); if (x.tirar) por.delete(k); else por.set(k, { ...(por.get(k) || {}), ...x }); }
+    C().alvos = [...por.values()].filter(a => a.precoMax > 0);
+    render();
+  };
+  const idAlvo = a => (ehPk(a) ? { tipo: 'pokemon', uid: a.uid } : { tipo: 'item', itemId: a.itemId, moeda: a.moeda });
   const ehPk = a => a.tipo === 'pokemon';
   const chave = a => (ehPk(a) ? 'pk:' + a.uid : a.itemId + ':' + a.moeda);
   // O mesmo alvo em duas contas: o mesmo item na mesma moeda, ou o pokémon com a mesma espécie, moeda e filtros
@@ -215,13 +534,308 @@
     if (f.shiny === 'so') p.push('só shiny'); if (f.shiny === 'nao') p.push('sem shiny');
     return p.join(' · ');
   };
-  // O item aberto por último no Mercado de qualquer conta: entra na lista da conta escolhida aqui
+  // O item aberto por último no Mercado de qualquer conta: vem escolhido sozinho no catálogo
   const ultimoItem = () => {
     let u = null;
     sts.forEach((s, i) => { const x = s?.ultimoItem; if (x && (!u || x.em > u.em)) u = { ...x, conta: i }; });
     return u;
   };
 
+  // ---- O catálogo ----
+  // Colunas da linha do resumo: [menor em gemas, menor em coins, anúncios, média 7d gemas, vendidos 7d gemas, média 7d coins,
+  // vendidos 7d coins]; e do histórico de cada dia (`h`): [menor em gemas, em coins, média em gemas, em coins]
+  const COL = { orb: { min: 0, med: 3, uni: 4 }, gold: { min: 1, med: 5, uni: 6 } };
+  const HC = { orb: { min: 0, med: 2 }, gold: { min: 1, med: 3 } };
+  const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const categoria = it => {
+    const n = (it.ingles || it.nome || '').toLowerCase();
+    if (/fragment|piece|fragmento/.test(n)) return 'frag';
+    if (/stone$|pedra/.test(n)) return 'pedra';
+    if (/house|bicycle|casa|bicicleta/.test(n)) return 'casa';
+    return 'outro';
+  };
+  const CATS = [['todos', 'Todos'], ['lista', 'Na lista'], ['pedra', 'Pedras'], ['frag', 'Fragmentos'], ['casa', 'Casas e bicicletas'], ['outro', 'Outros']];
+  // O nome que o jogo mostra: o do catálogo; para o item que ainda não está nele, o que a página da conta deu ou o guardado no alvo
+  const nomeItem = (id, reserva) => {
+    const it = mapa.get(id);
+    if (it && it.nome && !/^item \d+$/.test(it.nome)) return it.nome;
+    for (const s of sts) { const n = s?.nomesAlvos?.[id]; if (n && !/^item \d+$/.test(n)) return n; }
+    return reserva || it?.nome || 'item ' + id;
+  };
+  // O catálogo mais os itens que só aparecem num alvo ou no último aberto no Mercado (sem preço do resumo)
+  function montarMapa() {
+    mapa = new Map(catalogo.itens.map(it => [it.id, it]));
+    const extra = (id, nome) => { if (id > 0 && !mapa.has(id)) mapa.set(id, { id, nome: nome || 'item ' + id, ingles: '', ico: '', l: null, h: [] }); };
+    for (const c of cg?.contas || []) for (const a of c.alvos) if (!ehPk(a)) extra(a.itemId, a.nome);
+    const u = ultimoItem();
+    if (u) extra(Number(u.itemId), u.nome);
+  }
+  // O mais barato agora: a leitura mais nova entre a do resumo do Mercado e as do Sniper (que consulta os alvos ligados)
+  const menorAgora = (id, m) => {
+    const it = mapa.get(id), l = it?.l;
+    let r = l ? { v: l[COL[m].min] ?? null, em: catalogo.em, fonte: 'mercado' } : null;
+    for (const s of sts) {
+      const x = s?.ultimaVista?.[id + ':' + m];
+      if (x && x.em > (r?.em || 0)) r = { v: temMenor(x) ? x.menor : null, em: x.em, fonte: 'sniper' };
+    }
+    return r;
+  };
+  const mediaDe = (id, m) => mapa.get(id)?.l?.[COL[m].med] ?? null;
+  const vendDe = (id, m) => mapa.get(id)?.l?.[COL[m].uni] ?? null;
+  const delta = (v, med) => (v != null && med > 0 ? (v - med) / med * 100 : null);
+  const deltaHtml = (d, longo) => {
+    if (d == null) return '';
+    const p = Math.abs(d) >= 10 ? Math.round(Math.abs(d)) : Math.round(Math.abs(d) * 10) / 10;
+    if (Math.abs(d) < 1) return `<span class="delta neutro" title="O mais barato está na média de venda dos 7 dias">= média</span>`;
+    const abaixo = d < 0;
+    return `<span class="delta ${abaixo ? 'bom' : 'ruim'}" title="O mais barato está ${p.toLocaleString('pt-BR')}% ${abaixo ? 'abaixo' : 'acima'} da média de venda dos 7 dias">${abaixo ? '▼' : '▲'} ${p.toLocaleString('pt-BR')}%${longo ? (abaixo ? ' abaixo da média' : ' acima da média') : ''}</span>`;
+  };
+  const icoHtml = (it, letra) => (it?.ico ? `<img class="ico" src="${esc(it.ico)}" alt="">` : `<span class="ico-vazio">${esc(String(letra || it?.nome || '?').trim().charAt(0).toUpperCase())}</span>`);
+  // Os marcadores numa régua de 0 até o dobro da média (ou até o maior dos três, se passar)
+  const medidor = (v, med, max, cls) => {
+    const topo = Math.max(med > 0 ? med * 2 : 0, (v || 0) * 1.15, (max || 0) * 1.15);
+    if (!(topo > 0)) return `<div class="${cls}"></div>`;
+    const pc = x => Math.min(100, Math.max(0, x / topo * 100)).toFixed(1) + '%';
+    return `<div class="${cls}">${max > 0 ? `<span class="z" style="width:${pc(max)}"></span>` : ''}${med > 0 ? `<span class="md" style="left:${pc(med)}"></span>` : ''}${max > 0 ? `<span class="mx" style="left:${pc(max)}"></span>` : ''}${v != null ? `<span class="mn" style="left:${pc(v)}"></span>` : ''}</div>`;
+  };
+  const alvosItem = id => C().alvos.map((a, i) => [a, i]).filter(([a]) => !ehPk(a) && a.itemId === id);
+
+  function renderChips() {
+    const lista = [...mapa.values()], temAlvo = id => alvosItem(id).length > 0;
+    const n = { todos: lista.length, lista: lista.filter(it => temAlvo(it.id)).length };
+    for (const it of lista) n[categoria(it)] = (n[categoria(it)] || 0) + 1;
+    const sig = JSON.stringify([n, vis.cat]);
+    const el = $('chips');
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    el.innerHTML = CATS.filter(([k]) => k === 'todos' || k === 'lista' || n[k]).map(([k, t]) => `<button data-c="${k}" class="${vis.cat === k ? 'on' : ''}">${t}<span class="n">${n[k] || 0}</span></button>`).join('');
+    for (const b of el.querySelectorAll('button')) b.onclick = () => { vis.cat = b.dataset.c; guardar('vis', vis); renderCatalogo(); renderTodos(); };
+  }
+
+  let dadosCat = [];
+  function renderCatalogo() {
+    renderChips();
+    for (const b of $('segMoeda').children) b.classList.toggle('on', b.dataset.m === vis.moeda);
+    $('ordem').value = vis.ordem;
+    const m = vis.moeda, busca = semAcento(vis.busca);
+    const dados = dadosCat = [...mapa.values()]
+      .filter(it => (vis.cat === 'todos' || (vis.cat === 'lista' ? alvosItem(it.id).length > 0 : categoria(it) === vis.cat)) && (!busca || semAcento(it.nome).includes(busca) || semAcento(it.ingles).includes(busca)))
+      .map(it => { const a = menorAgora(it.id, m), med = mediaDe(it.id, m); return { it, v: a?.v ?? null, med, vend: vendDe(it.id, m), anun: it.l?.[2] ?? 0, d: delta(a?.v ?? null, med) }; });
+    const porNome = (a, b) => a.it.nome.localeCompare(b.it.nome, 'pt-BR');
+    const nulosNoFim = (x, y, f) => (x == null && y == null ? 0 : x == null ? 1 : y == null ? -1 : f(x, y));
+    const ord = {
+      desconto: (a, b) => nulosNoFim(a.d, b.d, (x, y) => x - y) || nulosNoFim(a.vend, b.vend, (x, y) => y - x) || porNome(a, b),
+      vendidos: (a, b) => nulosNoFim(a.vend, b.vend, (x, y) => y - x) || porNome(a, b),
+      anuncios: (a, b) => (b.anun - a.anun) || porNome(a, b),
+      nome: porNome
+    }[vis.ordem] || porNome;
+    dados.sort(ord);
+    const el = $('catLista');
+    const visao = [vis.cat, vis.busca, m, vis.ordem].join('|');
+    if (el.dataset.visao !== visao) { el.dataset.visao = visao; el.scrollTop = 0; }
+    const sig = JSON.stringify([conta, sel, m, dados.map(x => [x.it.id, x.v, x.med, x.vend, alvosItem(x.it.id).map(([a]) => [a.moeda, a.precoMax, a.ativo])]), !!x0()]);
+    if (el.dataset.sig !== sig) {
+      el.dataset.sig = sig;
+      el.innerHTML = '';
+      if (!dados.length) {
+        el.innerHTML = mapa.size
+          ? '<div class="vazio">Nenhum item com esse filtro.</div>'
+          : '<div class="vazio">A lista dos itens chega com a primeira leitura de preços do Mercado (o Monitor de Preços lê na Conta 1, a cada poucos minutos). Clique em ↻ Atualizar para ler agora.</div>';
+      }
+      for (const x of dados) {
+        const al = alvosItem(x.it.id).map(([a]) => a), aqui = al.find(a => a.moeda === m), outra = al.find(a => a.moeda !== m);
+        const b = document.createElement('button');
+        b.className = 'it' + (x.it.id === sel ? ' on' : '');
+        b.dataset.id = x.it.id;
+        b.title = `${x.it.nome}${x.it.ingles && x.it.ingles !== x.it.nome ? ' (' + x.it.ingles + ')' : ''}\nMais barato agora: ${fmt(x.v)} ${moedaTxt(m)} · média de venda (7 dias): ${fmt(x.med)} · vendidos em 7 dias: ${fmt(x.vend)}${aqui ? `\nAlvo da ${nomeDa(conta)}: até ${fmt(aqui.precoMax)} ${moedaTxt(m)}, ${aqui.ativo ? 'ligado' : 'desligado'}` : ''}`;
+        b.innerHTML = `${icoHtml(x.it)}
+          <span class="it-txt">
+            <span class="it-l1"><b>${esc(x.it.nome)}</b></span>
+            <span class="it-l2">${x.v != null ? `${MOEDA(m)}<b>${fmt(x.v)}</b>` : 'sem anúncio'}<span class="sep">·</span><i class="mk media"></i>${x.med != null ? `<b>${fmt(x.med)}</b>` : '—'}${x.vend ? `<span class="sep">·</span>${fmt(x.vend)} vend.` : ''}</span>
+            ${medidor(x.v, x.med, aqui?.precoMax, 'mini')}
+          </span>
+          <span class="it-dir">${deltaHtml(x.d)}${aqui ? `<span class="pl${aqui.ativo ? ' lig' : ''}" title="Na lista da ${esc(nomeDa(conta))}, ${aqui.ativo ? 'ligado' : 'desligado'}">${aqui.ativo ? '◆' : '◇'} alvo</span>` : ''}${outra ? `<span class="pl outra${outra.ativo ? ' lig' : ''}" title="Na lista da ${esc(nomeDa(conta))} em ${moedaTxt(outra.moeda)}, ${outra.ativo ? 'ligado' : 'desligado'}">${outra.ativo ? '◆' : '◇'} ${moedaTxt(outra.moeda)}</span>` : ''}</span>`;
+        b.onclick = () => escolher(x.it.id);
+        el.appendChild(b);
+      }
+    }
+    // Quando o resumo foi lido e quando vem o próximo
+    const ag = Date.now();
+    $('catInfo').textContent = catalogo.em
+      ? `${mapa.size} itens · preços das ${horaCurta(catalogo.em)}${catalogo.proxima > ag ? ` · próxima leitura ~${horaCurta(catalogo.proxima)}` : ''}`
+      : `${mapa.size} itens · sem leitura de preços ainda`;
+    $('atualizar').disabled = lendoPrecos;
+    $('atualizar').textContent = lendoPrecos ? 'Lendo…' : '↻ Atualizar';
+  }
+  // (o último item aberto entra na assinatura: a lista ganha o item novo)
+  const x0 = () => { const u = ultimoItem(); return u ? u.itemId + ':' + u.em : ''; };
+
+  function escolher(id) {
+    sel = id;
+    detAberto = true;
+    guardar('sel', id);
+    mostrarAba();
+    renderCatalogo();
+    renderDetalhe();
+    const b = $('catLista').querySelector(`.it[data-id="${id}"]`);
+    if (b) b.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---- O item escolhido ----
+  const redondo = v => { if (!(v > 0)) return 0; if (v < 100) return Math.max(1, Math.floor(v)); const e = 10 ** (Math.floor(Math.log10(v)) - 2); return Math.floor(v / e) * e; };
+  const diaTxt = d => (d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '');
+
+  function renderSugestoes() {
+    // Os maiores descontos agora, nos itens que vendem: um atalho para começar
+    const m = vis.moeda;
+    const top = [...mapa.values()].map(it => { const a = menorAgora(it.id, m), med = mediaDe(it.id, m); return { it, v: a?.v ?? null, med, vend: vendDe(it.id, m) || 0, d: delta(a?.v ?? null, med) }; })
+      .filter(x => x.d != null && x.d < -1 && x.vend > 0).sort((a, b) => a.d - b.d).slice(0, 4);
+    const el = $('sugs'), sig = JSON.stringify(top.map(x => [x.it.id, x.v, x.med]));
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    el.innerHTML = top.length ? `<div class="mut" style="grid-column:1/-1">Maiores descontos agora, em ${moedaTxt(m)}:</div>` : '';
+    for (const x of top) {
+      const b = document.createElement('button');
+      b.className = 'it';
+      b.innerHTML = `${icoHtml(x.it)}<span class="it-txt"><span class="it-l1"><b>${esc(x.it.nome)}</b></span><span class="it-l2">${MOEDA(m)}<b>${fmt(x.v)}</b><span class="sep">·</span><i class="mk media"></i><b>${fmt(x.med)}</b></span></span>${deltaHtml(x.d)}`;
+      b.onclick = () => escolher(x.it.id);
+      el.appendChild(b);
+    }
+  }
+
+  function renderDetalhe() {
+    const it = sel != null ? mapa.get(sel) : null;
+    $('detVazio').hidden = !!it;
+    $('detCheio').hidden = !it;
+    if (!it) { renderSugestoes(); return; }
+    const topo = JSON.stringify([it.id, it.nome, it.ico ? 1 : 0, it.l?.[2], x0(), conta, cg.contas.map(c => c.alvos.filter(a => !ehPk(a) && a.itemId === it.id).map(a => [a.moeda, a.precoMax, a.ativo]))]);
+    if ($('detCheio').dataset.sig !== topo) {
+      $('detCheio').dataset.sig = topo;
+      $('dIco').innerHTML = icoHtml(it);
+      $('dNome').textContent = it.nome;
+      // As outras contas com este item na lista
+      const outras = cg.contas.map((c, i) => { if (i === conta) return ''; const al = c.alvos.filter(a => !ehPk(a) && a.itemId === it.id); return al.length ? `${nomeDa(i)}: ${al.map(a => `${a.ativo ? '◆' : '◇'} até ${fmt(a.precoMax)} ${moedaTxt(a.moeda)}`).join(', ')}` : ''; }).filter(Boolean);
+      $('dSub').textContent = [it.ingles && it.ingles !== it.nome ? it.ingles : '', it.l ? `${fmt(it.l[2] || 0)} anúncios agora` : 'fora do resumo do Mercado', outras.length ? 'nas outras contas: ' + outras.join(' · ') : ''].filter(Boolean).join(' · ');
+      const u = ultimoItem();
+      const aberto = u && Number(u.itemId) === it.id && Date.now() - u.em < 15 * 60e3;
+      $('dAberto').hidden = !aberto;
+      if (aberto) { $('dAberto').textContent = `Aberto no Mercado · ${nomeDa(u.conta)} ${horaCurta(u.em)}`; $('dAberto').title = `Este item foi aberto no Mercado da ${nomeDa(u.conta)} às ${horaCurta(u.em)}`; }
+    }
+    for (const card of $('moedas').children) cardMoeda(card, it, card.dataset.m);
+  }
+
+  function cardMoeda(card, it, m) {
+    // Não refaz o cartão enquanto se digita nele
+    if (card.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;
+    const ix = C().alvos.findIndex(a => !ehPk(a) && a.itemId === it.id && a.moeda === m), alvo = ix >= 0 ? C().alvos[ix] : null;
+    const ag = menorAgora(it.id, m), v = ag?.v ?? null, med = mediaDe(it.id, m), vend = vendDe(it.id, m);
+    const k = it.id + ':' + m, r = (rasc[k] ??= { precoMax: null, qtdMax: 0 });
+    const max = alvo ? alvo.precoMax : r.precoMax;
+    const comprados = C().comprados?.[k] || 0;
+    const sig = JSON.stringify([it.id, m, v, ag?.em, ag?.fonte, med, vend, alvo, r, comprados, C().simular, conta, catalogo.em, catalogo.dias.length, card.clientWidth > 0 ? Math.round(card.clientWidth / 20) : 0]);
+    if (card.dataset.sig === sig) return;
+    card.dataset.sig = sig;
+    card.className = 'mc' + (alvo ? ' alvo' + (alvo.ativo ? ' lig' : '') : '');
+    // O que o alvo faria agora
+    let estado = '', cls = '';
+    if (!max) estado = 'escolha abaixo';
+    else if (alvo && !alvo.ativo) estado = 'alvo desligado';
+    else if (!alvo) estado = 'ainda não está na lista';
+    else if (v != null && v <= max) { estado = C().simular ? '● anotaria agora (simulação)' : '● compra agora'; cls = 'bom'; }
+    else estado = v != null ? 'espera o preço baixar' : 'espera alguém anunciar';
+    const sugs = [];
+    if (med > 0) for (const [t, f] of [['−20%', .8], ['−10%', .9], ['Média', 1]]) sugs.push([t, redondo(med * f)]);
+    if (v != null && v > 0) sugs.push(['Menor', v]);
+    const comLeitura = ag ? `${v == null ? 'sem anúncio · ' : ''}${ag.fonte === 'sniper' ? 'Sniper' : 'leitura'} às ${horaCurta(ag.em)}` : 'sem leitura';
+    card.innerHTML = `
+      <div class="mc-cab"><span class="mc-tit">${MOEDA(m)} Em ${moedaTxt(m)}</span>${deltaHtml(delta(v, med), true)}<span class="sp"></span>${alvo ? `<span class="pl${alvo.ativo ? ' lig' : ''}">${alvo.ativo ? '◆ alvo ligado' : '◇ alvo desligado'}</span>` : ''}</div>
+      <div class="stats">
+        <div class="st"><span class="lbl"><i class="mk menor"></i>Mais barato agora</span><b>${v != null ? MOEDA(m) : ''}${fmt(v)}</b><small title="${esc(comLeitura)}">${esc(comLeitura)}</small></div>
+        <div class="st"><span class="lbl"><i class="mk media"></i>Média 7 dias</span><b>${med != null ? MOEDA(m) : ''}${fmt(med)}</b><small>${vend ? fmt(vend) + ' vendidos' : 'sem venda'}</small></div>
+        <div class="st"><span class="lbl"><i class="mk max"></i>Seu máximo</span><b>${max ? MOEDA(m) + fmt(max) : '—'}</b><small class="${cls}">${esc(estado)}</small></div>
+      </div>
+      ${medidor(v, med, max, 'medidor')}
+      <div class="spark-box"><svg class="spark" role="img" aria-label="Os 14 últimos dias: o mais barato e a média de venda"></svg>
+        <div class="leg"><span title="O mais barato na última leitura de cada dia"><i class="ln"></i>mais barato</span><span title="A média de venda dos 7 dias"><i class="ln media"></i>média</span>${max ? '<span><i class="ln max"></i>seu máximo</span>' : ''}<span class="sp"></span><span>${catalogo.dias.length ? diaTxt(catalogo.dias[0]) + ' a ' + diaTxt(catalogo.dias.at(-1)) : ''}</span></div></div>
+      <div class="fa">
+        <div class="linha" style="align-items:flex-end">
+          <label class="campo">Preço máx/un<input type="text" class="din" data-c="precoMax" placeholder="ex.: ${med > 0 ? esc(din(redondo(med * .9))) : '70M'}" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"></label>
+          <label class="campo">Comprar até<input type="number" min="0" data-c="qtdMax" title="0 = sem limite" style="width:80px"></label>
+          ${alvo ? `<label class="sw" style="height:28px"><input type="checkbox" data-c="ativo">Ligado</label>` : ''}
+        </div>
+        ${sugs.length ? `<div class="rap" title="Sugestões de preço máximo: 20% e 10% abaixo da média de venda, a média e o mais barato agora">${sugs.map(([t, x]) => `<button data-v="${x}" title="Usar ${esc(din(x))} ${moedaTxt(m)} como preço máximo${t === 'Menor' ? ' (o mais barato agora: compra já)' : ''}">${t}<b>${fmt(x)}</b></button>`).join('')}</div>` : ''}
+        <div class="linha">${alvo
+          ? `<span class="mut">Comprados: <b style="color:var(--fg)">${comprados.toLocaleString('pt-BR')}</b>${alvo.qtdMax ? ' de ' + alvo.qtdMax.toLocaleString('pt-BR') : ' (sem limite)'}</span><span class="sp"></span><button class="ghost perigo" data-a="tirar">Tirar da lista</button>`
+          : `<span class="mut">Entra desligado: ligue depois de conferir.</span><span class="sp"></span><button class="prim" data-a="add">+ Adicionar à ${esc(nomeDa(conta))}</button>`}</div>
+      </div>`;
+    const iP = card.querySelector('[data-c=precoMax]'), iQ = card.querySelector('[data-c=qtdMax]'), iA = card.querySelector('[data-c=ativo]');
+    iP.value = max ? din(max) : '';
+    iQ.value = alvo ? alvo.qtdMax : (r.qtdMax || 0);
+    const gravar = parcial => mudar([{ ...idAlvo(alvo), ...parcial }]);
+    const porPreco = p => {
+      if (!(p >= 1)) { iP.classList.add('ruim'); return; }
+      if (alvo) gravar({ precoMax: p });
+      else { r.precoMax = p; card.dataset.sig = ''; cardMoeda(card, it, m); }
+    };
+    campoDin(iP, porPreco);
+    iQ.onchange = () => { const q = Math.max(0, Math.floor(Number(iQ.value) || 0)); if (alvo) gravar({ qtdMax: q }); else r.qtdMax = q; };
+    if (iA) { iA.checked = alvo.ativo; iA.onchange = () => gravar({ ativo: iA.checked }); }
+    for (const b of card.querySelectorAll('.rap button')) b.onclick = () => { iP.value = din(Number(b.dataset.v)); iP.classList.remove('ruim'); porPreco(Number(b.dataset.v)); };
+    const bAdd = card.querySelector('[data-a=add]');
+    if (bAdd) bAdd.onclick = () => {
+      const p = lerDin(iP.value);
+      if (!(p >= 1)) { iP.classList.add('ruim'); iP.focus(); return; }
+      delete rasc[k];
+      mudar([{ tipo: 'item', itemId: it.id, nome: it.nome, moeda: m, precoMax: p, qtdMax: Math.max(0, Math.floor(Number(iQ.value) || 0)), ativo: false }]);
+    };
+    const bTirar = card.querySelector('[data-a=tirar]');
+    if (bTirar) bTirar.onclick = () => mudar([{ ...idAlvo(alvo), tirar: true }]);
+    desenharSpark(card.querySelector('svg.spark'), it, m, max);
+  }
+
+  // O histórico de 14 dias: o mais barato na última leitura de cada dia (linha âmbar), a média de venda de 7 dias (tracejada)
+  // e o seu máximo (pontilhada roxa). Passar o mouse mostra o dia.
+  function desenharSpark(svg, it, m, max) {
+    const W = Math.max(160, Math.round(svg.getBoundingClientRect().width) || 320), A = 50, P = 5;
+    svg.setAttribute('viewBox', `0 0 ${W} ${A}`);
+    const dias = catalogo.dias, n = dias.length, hc = HC[m];
+    const s1 = dias.map((_, i) => it.h?.[i]?.[hc.min] ?? null), s2 = dias.map((_, i) => it.h?.[i]?.[hc.med] ?? null);
+    const vals = [...s1, ...s2, max || null].filter(v => v != null && isFinite(v) && v > 0);
+    svg.onmousemove = svg.onmouseleave = null;
+    $('tip').style.display = 'none';
+    if (n < 2 || s1.filter(v => v != null).length + s2.filter(v => v != null).length < 2) {
+      svg.innerHTML = `<text x="${W / 2}" y="${A / 2 + 4}" text-anchor="middle" class="sp-vazio">Ainda sem histórico em ${moedaTxt(m)}</text>`;
+      return;
+    }
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (hi === lo) { hi += Math.max(1, hi * .1); lo = Math.max(0, lo - Math.max(1, lo * .1)); }
+    const folga = (hi - lo) * .12; lo = Math.max(0, lo - folga); hi += folga;
+    const X = i => P + i * (W - 2 * P) / (n - 1), Y = v => P + (1 - (v - lo) / (hi - lo)) * (A - 2 * P);
+    const caminho = s => { let d = '', aberto = false; s.forEach((v, i) => { if (v == null) { aberto = false; return; } d += (aberto ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); aberto = true; }); return d; };
+    const soltos = s => s.map((v, i) => (v != null && s[i - 1] == null && s[i + 1] == null ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.5" fill="var(--menor)"/>` : '')).join('');
+    let ult = -1; s1.forEach((v, i) => { if (v != null) ult = i; });
+    svg.innerHTML = (max > 0 ? `<line class="sp-max" x1="${P}" x2="${W - P}" y1="${Y(max).toFixed(1)}" y2="${Y(max).toFixed(1)}"/>` : '')
+      + `<path class="sp-med" d="${caminho(s2)}"/><path class="sp-menor" d="${caminho(s1)}"/>${soltos(s1)}`
+      + (ult >= 0 ? `<circle class="sp-pt" cx="${X(ult).toFixed(1)}" cy="${Y(s1[ult]).toFixed(1)}" r="4"/>` : '')
+      + `<line class="sp-cruz" y1="2" y2="${A - 2}" style="display:none"/><circle class="sp-pt sp-sel" r="4.5" style="display:none"/>`;
+    const cruz = svg.querySelector('.sp-cruz'), pt = svg.querySelector('.sp-sel'), tip = $('tip');
+    svg.onmousemove = e => {
+      const b = svg.getBoundingClientRect();
+      const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - b.left) * W / b.width - P) / (W - 2 * P) * (n - 1))));
+      cruz.setAttribute('x1', X(i)); cruz.setAttribute('x2', X(i)); cruz.style.display = '';
+      if (s1[i] != null) { pt.setAttribute('cx', X(i)); pt.setAttribute('cy', Y(s1[i])); pt.style.display = ''; } else pt.style.display = 'none';
+      tip.innerHTML = `<b>${diaTxt(dias[i])}${i === n - 1 ? ' (hoje)' : ''}</b>
+        <div class="r"><i class="mk menor"></i>mais barato: ${MOEDA(m)}<b>${fmt(s1[i])}</b></div>
+        <div class="r"><i class="mk media"></i>média de venda: <b>${fmt(s2[i])}</b></div>${max > 0 ? `<div class="r"><i class="mk max"></i>seu máximo: <b>${fmt(max)}</b></div>` : ''}`;
+      tip.style.display = 'block';
+      const tw = tip.offsetWidth;
+      tip.style.left = Math.min(window.innerWidth - tw - 8, e.clientX + 14) + 'px';
+      tip.style.top = (e.clientY + 14) + 'px';
+    };
+    svg.onmouseleave = () => { cruz.style.display = 'none'; pt.style.display = 'none'; tip.style.display = 'none'; };
+  }
+
+  // ---- As contas, a faixa e as abas de baixo ----
   function abas() {
     const el = $('abas');
     el.innerHTML = '';
@@ -236,16 +850,35 @@
       b.onclick = () => {
         conta = i;
         editando = false;
-        try { localStorage.setItem('sn.conta', String(i)); } catch {}
+        guardar('conta', i);
         render();
       };
       el.appendChild(b);
     });
   }
 
+  // Nas abas de lista grande, o item de cima sai da frente até alguém clicar num item
+  let detAberto = false;
+  function mostrarAba() {
+    $('detalhe').hidden = ['todos', 'perfis', 'trocar'].includes(aba) && !detAberto;
+    for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.t === aba);
+    for (const p of document.querySelectorAll('.pag')) p.hidden = p.dataset.p !== aba;
+  }
+  for (const b of $('tabs').children) b.onclick = () => { aba = b.dataset.t; guardar('aba', aba); $('tLinhas').dataset.visao = ''; detAberto = false; mostrarAba(); if (cg) render(); if (aba === 'log') { const l = $('log'); l.scrollTop = l.scrollHeight; } };
+
   function render() {
     if (!cg) return;
     const cfg = C(), st = sts[conta];
+    montarMapa();
+    // O item aberto agora no Mercado de qualquer conta vem escolhido sozinho, na moeda em que foi aberto
+    const u = ultimoItem();
+    if (u && u.em > ultimoVisto) {
+      ultimoVisto = u.em;
+      guardar('ultimoVisto', u.em);
+      sel = Number(u.itemId);
+      guardar('sel', sel);
+      if (u.moeda === 'orb' || u.moeda === 'gold') { vis.moeda = u.moeda; guardar('vis', vis); }
+    }
     abas();
     $('con').className = 'dot' + (st?.conectado ? ' ok' : '');
     $('conTxt').textContent = (st?.conectado ? 'Conectado ao jogo' : 'Sem conexão com o jogo (a conta está logada?)') + ' · '
@@ -253,6 +886,8 @@
     $('modo').textContent = cfg.simular ? 'SIMULAÇÃO' : 'COMPRANDO DE VERDADE';
     $('modo').className = 'modo ' + (cfg.simular ? 'sim' : 'real');
     $('trocarModo').textContent = cfg.simular ? 'Ligar compra de verdade' : 'Voltar para simulação';
+    $('ajustes').hidden = !vis.ajustes;
+    $('btnAjustes').textContent = vis.ajustes ? 'Ajustes ▴' : 'Ajustes ▾';
     if (document.activeElement !== $('intervalo')) $('intervalo').value = cg.intervalo;
     $('esconderSorteio').checked = cg.esconderSorteio !== false;
     // Teto do dia: o que a conta já gastou hoje vem da página dela (ou o guardado, com a página fechada)
@@ -261,73 +896,90 @@
     if (document.activeElement !== $('tetoOrb')) $('tetoOrb').value = din(teto.orb || 0);
     $('tetoTit').textContent = `Teto de gasto por dia da ${nomeDa(conta)}`;
     const hoje = new Date().toLocaleDateString('sv'), g = [st?.gasto, cfg.gasto].find(x => x && x.dia === hoje) || { gold: 0, orb: 0 };
-    const parte = (m, nome) => `${fmt(g[m] || 0)}${teto[m] > 0 ? ' de ' + fmt(teto[m]) : ''} ${nome}${teto[m] > 0 && (g[m] || 0) >= teto[m] ? ' (teto atingido)' : ''}`;
-    $('gastoHoje').textContent = `Gasto hoje pelo Sniper: ${parte('gold', 'coins')} · ${parte('orb', 'gemas')}`;
+    const parte = m => `${MOEDA(m)}${fmt(g[m] || 0)}${teto[m] > 0 ? ' de ' + fmt(teto[m]) : ''}${teto[m] > 0 && (g[m] || 0) >= teto[m] ? ' (teto atingido)' : ''}`;
+    $('gastoHoje').innerHTML = `Gasto hoje pelo Sniper: ${parte('gold')} · ${parte('orb')}`;
     // Um pedido a cada 4 s no mínimo: com muitas consultas, cada uma volta mais devagar que o intervalo
     $('ritmo').textContent = nConsultas ? `Agora: ${nConsultas} consulta${nConsultas === 1 ? '' : 's'} (os alvos ligados das 4 contas, sem repetir), cada uma a cada ~${Math.max(cg.intervalo, 4 * nConsultas)} s.` : '';
+    $('tRitmo').textContent = `Quanto mais itens ligados, mais devagar cada um é conferido. ${$('ritmo').textContent}`;
     const pausa = sts[olheiro]?.pausadoMercado && cfg.alvos.some(a => ehPk(a) && a.ativo);
     $('pausa').style.display = pausa ? '' : 'none';
     $('pausa').textContent = `⏸ Os alvos de pokémon esperam enquanto o Mercado estiver aberto na ${nomeDa(olheiro)}, que olha o Mercado para as 4 (a consulta trocaria a página que você está vendo).`;
-    $('titAlvos').textContent = `Alvos da ${nomeDa(conta)}`;
-    $('titLog').textContent = `Registro da ${nomeDa(conta)}`;
+    $('titAlvos').parentElement.title = `Os alvos da ${nomeDa(conta)}`;
+    $('titLog').textContent = 'Registro';
+    $('titLog').parentElement.title = `O que a ${nomeDa(conta)} pediu, comprou e anotou`;
+    const nLig = cfg.alvos.filter(a => a.ativo).length;
+    $('cntAlvos').textContent = cfg.alvos.length ? `${cfg.alvos.length} · ${nLig} ligado${nLig === 1 ? '' : 's'}` : '0';
 
-    const u = ultimoItem();
-    $('ultimo').textContent = u ? `Item aberto no Mercado da ${nomeDa(u.conta)}: ${u.nome} (${moedaTxt(u.moeda)})` : 'Abra um item no Mercado (RMT) de qualquer conta para poder adicionar.';
-    $('adicionar').textContent = `+ Adicionar à ${nomeDa(conta)}`;
-    $('adicionar').disabled = !u || cfg.alvos.some(a => !ehPk(a) && a.itemId === u.itemId && a.moeda === u.moeda);
+    renderCatalogo();
+    renderDetalhe();
+    renderTodos();
+    renderPerfis();
+    renderTrocar();
 
     // As outras contas para copiar (refeito só quando muda: refazer a lista aberta a fecharia)
-    const sel = $('copiarDe');
+    const selCopiar = $('copiarDe');
     const opcoes = cg.contas.map((c, i) => (i === conta ? null : [i, `${nomeDa(i)} (${c.alvos.length} alvo${c.alvos.length === 1 ? '' : 's'})`])).filter(Boolean);
-    if (sel.dataset.sig !== JSON.stringify(opcoes)) {
-      const antes = sel.value;
-      sel.dataset.sig = JSON.stringify(opcoes);
-      sel.innerHTML = '';
-      for (const [i, txt] of opcoes) { const o = document.createElement('option'); o.value = i; o.textContent = txt; sel.appendChild(o); }
-      if (opcoes.some(([i]) => String(i) === antes)) sel.value = antes;
+    if (selCopiar.dataset.sig !== JSON.stringify(opcoes)) {
+      const antes = selCopiar.value;
+      selCopiar.dataset.sig = JSON.stringify(opcoes);
+      selCopiar.innerHTML = '';
+      for (const [i, txt] of opcoes) { const o = document.createElement('option'); o.value = i; o.textContent = txt; selCopiar.appendChild(o); }
+      if (opcoes.some(([i]) => String(i) === antes)) selCopiar.value = antes;
     }
 
     if (!editando) {
       const tb = $('alvos');
       tb.innerHTML = '';
-      if (!cfg.alvos.length) tb.innerHTML = '<tr><td colspan="7" class="vazio">Nenhum alvo. Adicione um item ou um pokémon abaixo, ou copie a lista de outra conta.</td></tr>';
-      cfg.alvos.forEach((a, i) => {
-        const vista = st?.ultimaVista?.[chave(a)];
+      if (!cfg.alvos.length) tb.innerHTML = '<tr><td colspan="8" class="vazio">Nenhum alvo. Escolha um item na lista à esquerda, ou abra "Todos os itens" para ajustar o preço e ligar, ou use a lista de alguém em "Importar e exportar".</td></tr>';
+      cfg.alvos.forEach(a => {
         const tr = document.createElement('tr');
+        tr.className = a.ativo ? 'lig' : '';
+        // O mais barato agora: do item, a leitura mais nova (Sniper ou Monitor); do pokémon, o que esta conta viu
+        let agora = null;
+        if (ehPk(a)) { const x = st?.ultimaVista?.[chave(a)]; if (temMenor(x)) agora = { v: x.menor, em: x.em }; }
+        else { const x = menorAgora(a.itemId, a.moeda); if (x && x.v != null) agora = x; }
+        const med = ehPk(a) ? null : mediaDe(a.itemId, a.moeda);
+        const naFaixa = agora && agora.v <= a.precoMax;
+        const comprados = cfg.comprados?.[chave(a)] || 0;
         tr.innerHTML = `<td class="nome"></td>
-          <td><input type="text" class="din" data-c="precoMax" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"> <span class="mut">${moedaTxt(a.moeda)}</span></td>
-          <td><input type="number" min="0" data-c="qtdMax" title="0 = sem limite" style="width:64px"></td>
-          <td>${(cfg.comprados?.[chave(a)] || 0)}</td>
-          <td class="mut">${temMenor(vista) ? fmt(vista.menor) + ' <small>' + hora(vista.em) + '</small>' : '—'}</td>
-          <td><input type="checkbox" data-c="ativo"></td>
+          <td><input type="text" class="din" data-c="precoMax" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"></td>
+          <td class="n">${agora ? `<span class="${naFaixa ? 'bom' : ''}" title="${naFaixa ? 'Dentro do seu máximo' : 'Acima do seu máximo'}">${naFaixa ? '● ' : ''}${MOEDA(a.moeda)}${fmt(agora.v)}</span> <span class="t-hora">${horaCurta(agora.em)}</span>` : '<span class="mut">—</span>'}</td>
+          <td class="mut n">${med != null ? MOEDA(a.moeda) + fmt(med) : '—'}</td>
+          <td><input type="number" min="0" data-c="qtdMax" title="0 = sem limite" style="width:72px"></td>
+          <td>${comprados.toLocaleString('pt-BR')}${a.qtdMax > 0 ? `<div class="barra" title="${comprados} de ${a.qtdMax}"><i style="width:${Math.min(100, comprados / a.qtdMax * 100).toFixed(1)}%"></i></div>` : ''}</td>
+          <td><label class="sw"><input type="checkbox" data-c="ativo"></label></td>
           <td><span class="x" title="Tirar da lista">✕</span></td>`;
         const td = tr.querySelector('.nome');
-        td.innerHTML = `<span class="tag ${ehPk(a) ? 'pk' : 'it'}">${ehPk(a) ? 'POKÉMON' : 'ITEM'}</span><span class="t"></span><small></small>`;
-        // Item: o nome que o jogo mostra agora; o guardado no alvo só enquanto o jogo ainda não deu um
-        const vivo = st?.nomesAlvos?.[a.itemId];
-        td.querySelector('.t').textContent = ehPk(a) ? (a.nome || 'Qualquer pokémon') : (vivo && !/^item \d+$/.test(vivo) ? vivo : a.nome || 'item ' + a.itemId);
-        td.querySelector('small').textContent = ehPk(a) ? (resumoFiltros(a.filtros) || 'sem filtros') : '';
+        if (ehPk(a)) {
+          td.innerHTML = `<span class="nm"><span class="tag pk">POKÉMON</span><span class="t"></span><span class="tag ${a.moeda}">${MOEDA(a.moeda)}${moedaTxt(a.moeda)}</span></span><small></small>`;
+          td.querySelector('.t').textContent = a.nome || 'Qualquer pokémon';
+          td.querySelector('small').textContent = resumoFiltros(a.filtros) || 'sem filtros';
+        } else {
+          td.innerHTML = `<span class="nm">${icoHtml(mapa.get(a.itemId), nomeItem(a.itemId, a.nome))}<a title="Abrir este item em cima"></a><span class="tag ${a.moeda}">${MOEDA(a.moeda)}${moedaTxt(a.moeda)}</span></span>`;
+          const link = td.querySelector('a');
+          link.textContent = nomeItem(a.itemId, a.nome);
+          link.onclick = () => { vis.moeda = a.moeda; guardar('vis', vis); escolher(a.itemId); document.querySelector('.dir').scrollTo({ top: 0, behavior: 'smooth' }); };
+        }
         tr.querySelector('[data-c=precoMax]').value = din(a.precoMax);
         tr.querySelector('[data-c=qtdMax]').value = a.qtdMax;
         tr.querySelector('[data-c=ativo]').checked = a.ativo;
         for (const inp of tr.querySelectorAll('input')) {
           inp.onfocus = () => { editando = true; };
           const gravar = v => {
-            const novo = cfg.alvos.map(x => ({ ...x }));
-            novo[i][inp.dataset.c] = v;
             editando = false;
-            salvar({ alvos: novo });
+            mudar([{ ...idAlvo(a), [inp.dataset.c]: v }]);
           };
           if (inp.classList.contains('din')) campoDin(inp, v => { if (v >= 1) gravar(v); else inp.classList.add('ruim'); });
           else inp.onchange = () => gravar(inp.dataset.c === 'ativo' ? inp.checked : Number(inp.value));
           inp.onblur = () => { editando = false; };
         }
-        tr.querySelector('.x').onclick = () => salvar({ alvos: cfg.alvos.filter((_, j) => j !== i) });
+        tr.querySelector('.x').onclick = () => mudar([{ ...idAlvo(a), tirar: true }]);
         tb.appendChild(tr);
       });
     }
 
     const ag = st?.agendados ?? [];
+    $('cntAg').textContent = ag.length;
     $('agendados').textContent = ag.length ? '' : 'Nenhum.';
     for (const x of ag) {
       const d = document.createElement('div');
@@ -347,6 +999,243 @@
     if (!log.children.length) log.innerHTML = '<span class="mut">Nada ainda.</span>';
     if (noFim) log.scrollTop = log.scrollHeight;
   }
+
+  // ---- Todos os itens (22/12/2026, pedido do dono: "liste todos os itens sem estar marcado ainda, apenas para ajustar o valor e
+  // ligar"). Segue a busca, o tipo e a ordem da lista da esquerda. O item só entra na lista da conta quando se liga ou muda um
+  // número dele; antes disso, o preço e a quantidade são a sugestão de cima.
+  const sugestao = x => (vis.sug === 'menor' ? (x.v > 0 ? x.v : 0) : redondo((x.med || 0) * Number(vis.sug)));
+  let ordemTodos = [];
+  function renderTodos() {
+    if (aba !== 'todos' || !cg) return;
+    const m = vis.moeda, tb = $('tLinhas');
+    for (const b of $('segTodos').children) b.classList.toggle('on', b.dataset.m === m);
+    if (document.activeElement !== $('tSug')) $('tSug').value = vis.sug;
+    if (document.activeElement !== $('tQtd')) $('tQtd').value = vis.qtdNova;
+    $('tFiltro').textContent = dadosCat.length < mapa.size ? `Mostrando ${dadosCat.length} de ${mapa.size}, pelo filtro da lista à esquerda.` : '';
+    const faltam = dadosCat.filter(x => !alvosItem(x.it.id).some(([a]) => a.moeda === m) && sugestao(x) >= 1);
+    $('tTodos').disabled = !faltam.length;
+    // Não refaz as linhas enquanto se digita numa delas
+    const foco = document.activeElement;
+    if (tb.contains(foco) && foco.tagName === 'INPUT' && foco.type !== 'checkbox') return;
+    // As linhas não trocam de lugar enquanto a pessoa usa: a ordem só é refeita quando muda a conta, a moeda ou o filtro, ou ao
+    // abrir a aba de novo (um preço novo no meio do clique ligaria outro item)
+    const visao = [conta, m, vis.cat, vis.busca, vis.ordem, mapa.size].join('|');
+    if (tb.dataset.visao !== visao) { tb.dataset.visao = visao; ordemTodos = dadosCat.map(x => x.it.id); }
+    const por = new Map(dadosCat.map(x => [x.it.id, x]));
+    const linhas = ordemTodos.map(id => por.get(id)).filter(Boolean).map(x => ({ ...x, alvo: alvosItem(x.it.id).map(([a]) => a).find(a => a.moeda === m) }));
+    const sig = JSON.stringify([conta, m, vis.sug, vis.qtdNova, linhas.map(x => [x.it.id, x.it.nome, x.v, x.med, x.vend, x.alvo && [x.alvo.precoMax, x.alvo.qtdMax, x.alvo.ativo]])]);
+    if (tb.dataset.sig === sig) return;
+    tb.dataset.sig = sig;
+    tb.innerHTML = linhas.length ? '' : `<tr><td colspan="8" class="vazio">${mapa.size ? 'Nenhum item com o filtro da lista à esquerda.' : 'A lista dos itens chega com a primeira leitura de preços do Mercado. Clique em ↻ Atualizar, à esquerda.'}</td></tr>`;
+    for (const x of linhas) {
+      const { it, alvo } = x, tr = document.createElement('tr');
+      const max = alvo ? alvo.precoMax : sugestao(x), naFaixa = x.v != null && max > 0 && x.v <= max;
+      tr.className = alvo?.ativo ? 'lig' : '';
+      tr.dataset.id = it.id;
+      tr.innerHTML = `<td class="nome"><span class="nm">${icoHtml(it)}<a title="Abrir este item em cima"></a></span></td>
+        <td class="n">${x.v != null ? `<span class="${naFaixa ? 'bom' : ''}" title="${naFaixa ? 'Dentro do preço máximo: ligado, compra já' : 'Acima do preço máximo'}">${naFaixa ? '● ' : ''}${MOEDA(m)}${fmt(x.v)}</span>` : '<span class="mut">—</span>'}</td>
+        <td class="mut n">${x.med != null ? MOEDA(m) + fmt(x.med) : '—'}</td>
+        <td class="mut n">${x.vend ? fmt(x.vend) : '—'}</td>
+        <td><input type="text" class="din${alvo ? '' : ' sug'}" data-c="precoMax" placeholder="preço" aria-label="Preço máximo" title="Aceita 70M, 700M, 2B, 70K ou o número inteiro"></td>
+        <td><input type="number" min="0" class="${alvo ? '' : 'sug'}" data-c="qtdMax" title="0 = sem limite" aria-label="Comprar até" style="width:72px"></td>
+        <td><label class="sw"><input type="checkbox" data-c="ativo" aria-label="Ligado"></label></td>
+        <td>${alvo ? '<span class="x" title="Tirar da lista">✕</span>' : ''}</td>`;
+      const link = tr.querySelector('a'), iP = tr.querySelector('[data-c=precoMax]'), iQ = tr.querySelector('[data-c=qtdMax]'), iA = tr.querySelector('[data-c=ativo]');
+      link.textContent = it.nome;
+      link.onclick = () => { escolher(it.id); document.querySelector('.dir').scrollTo({ top: 0, behavior: 'smooth' }); };
+      iP.value = max > 0 ? din(max) : '';
+      iQ.value = alvo ? alvo.qtdMax : vis.qtdNova;
+      iA.checked = !!alvo?.ativo;
+      const gravar = () => {
+        const p = lerDin(iP.value);
+        if (!(p >= 1)) { iP.classList.add('ruim'); iA.checked = false; if (document.activeElement !== iP) iP.focus(); return; }
+        for (const i of [iP, iQ]) i.classList.remove('sug');
+        mudar([{ tipo: 'item', itemId: it.id, moeda: m, nome: it.nome, precoMax: p, qtdMax: Math.max(0, Math.floor(Number(iQ.value) || 0)), ativo: iA.checked }]);
+      };
+      campoDin(iP, gravar);
+      iQ.onchange = iA.onchange = gravar;
+      if (alvo) tr.querySelector('.x').onclick = () => mudar([{ ...idAlvo(alvo), tirar: true }]);
+      tb.appendChild(tr);
+    }
+  }
+  $('tLinhas').addEventListener('focusout', () => setTimeout(renderTodos));
+  $('tSug').onchange = () => { vis.sug = $('tSug').value; guardar('vis', vis); renderTodos(); };
+  $('tQtd').onchange = () => { vis.qtdNova = Math.min(1e7, Math.max(0, Math.floor(Number($('tQtd').value) || 0))); guardar('vis', vis); $('tQtd').value = vis.qtdNova; renderTodos(); };
+  $('tTodos').onclick = () => {
+    const m = vis.moeda, fora = dadosCat.filter(x => !alvosItem(x.it.id).some(([a]) => a.moeda === m)), vao = fora.filter(x => sugestao(x) >= 1), sem = fora.length - vao.length;
+    if (!vao.length) return;
+    if (!confirm(`Pôr ${vao.length} ite${vao.length === 1 ? 'm' : 'ns'} na lista da ${nomeDa(conta)}, em ${moedaTxt(m)}, com o preço sugerido?\n\nEles entram DESLIGADOS. Os que já estão na lista não mudam.${sem ? `\n${sem} fica${sem === 1 ? '' : 'm'} de fora, sem preço para sugerir.` : ''}`)) return;
+    mudar(vao.map(x => ({ tipo: 'item', itemId: x.it.id, moeda: m, nome: x.it.nome, precoMax: sugestao(x), qtdMax: vis.qtdNova, ativo: false })), { guardarAntes: 'todos os itens' });
+  };
+
+  // ---- Perfis ----
+  const msg = (id, txt, cls = '') => { $(id).textContent = txt; $(id).className = 'msg ' + cls; };
+  // A lista da conta comparada com a do perfil, sem o nome (o app acerta o nome sozinho) e sem depender da ordem
+  const assinar = (alvos, teto) => JSON.stringify([alvos.map(a => JSON.stringify([ehPk(a) ? ['pk', a.especie || 0, a.moeda, a.filtros || {}] : chave(a), a.precoMax, a.qtdMax, !!a.ativo])).sort(), teto ? [teto.gold || 0, teto.orb || 0] : null]);
+  const resumoLista = (alvos, teto) => {
+    const lig = alvos.filter(a => a.ativo).length, t = teto && ['gold', 'orb'].filter(m => teto[m] > 0).map(m => `${fmt(teto[m])} ${moedaTxt(m)}`).join(' e ');
+    return `${alvos.length} alvo${alvos.length === 1 ? '' : 's'} · ${lig} ligado${lig === 1 ? '' : 's'}${teto ? ` · ${t ? 'teto do dia: ' + t : 'sem teto do dia'}` : ''}`;
+  };
+  // O que acontece ao trocar a lista da conta, para quem está comprando de verdade
+  const avisoLigados = n => (C().simular ? `A ${nomeDa(conta)} está em SIMULAÇÃO: só anota o que compraria.`
+    : n ? `A ${nomeDa(conta)} está COMPRANDO DE VERDADE: ${n === 1 ? 'o alvo ligado começa' : `os ${n} alvos ligados começam`} a comprar com as gemas e coins dela.` : 'Nenhum alvo dessa lista está ligado.');
+  let renomeando = '';
+  function renderPerfis() {
+    const P = cg.perfis || [], c = C();
+    $('cntPerfis').textContent = P.length;
+    const an = c.antes, vale = an && Date.now() - an.em < 30 * 60e3 && ['alvos', 'todos', 'perfis', 'trocar'].includes(aba);
+    $('desfazer').hidden = !vale;
+    if (vale) $('desfazerTxt').textContent = `Lista da ${nomeDa(conta)} trocada às ${horaCurta(an.em)} (${an.txt}).`;
+    $('pfSalvar').textContent = `Salvar a lista da ${nomeDa(conta)}`;
+    if (aba !== 'perfis') return;
+    const aqui = assinar(c.alvos, c.tetoDia || { gold: 0, orb: 0 });
+    const linhas = P.map(p => ({ p, usa: c.perfil === p.id, igual: aqui === assinar(p.alvos, p.tetoDia || c.tetoDia || { gold: 0, orb: 0 }) }));
+    const el = $('pfLista'), sig = JSON.stringify([conta, renomeando, linhas]);
+    if (el.dataset.sig === sig || (renomeando && el.contains(document.activeElement))) return;
+    el.dataset.sig = sig;
+    el.innerHTML = linhas.length ? '' : '<div class="vazio">Nenhum perfil ainda. Dê um nome e salve a lista de agora: depois é só trocar entre eles.</div>';
+    for (const { p, usa, igual } of linhas) {
+      const d = document.createElement('div');
+      d.className = 'perfil';
+      d.innerHTML = `<div class="q"><b></b><span class="mut"></span></div>${usa ? `<span class="pl${igual ? ' lig' : ''}">${igual ? 'em uso' : 'em uso, com mudanças'}</span>` : ''}
+        <div class="acoes">${usa && igual ? '' : `<button data-a="usar" class="${usa ? '' : 'prim'}">${usa ? 'Voltar ao salvo' : 'Usar'}</button>`}${usa && !igual ? '<button data-a="atualizar" class="prim">Salvar mudanças</button>' : ''}<button data-a="exportar" class="ghost">Exportar</button><button data-a="renomear" class="ghost">Renomear</button><button data-a="apagar" class="ghost perigo">Apagar</button></div>`;
+      d.querySelector('b').textContent = p.nome;
+      d.querySelector('.q .mut').textContent = resumoLista(p.alvos, p.tetoDia);
+      if (renomeando === p.id) {
+        const i = document.createElement('input');
+        i.type = 'text'; i.maxLength = 40; i.value = p.nome; i.setAttribute('aria-label', 'Nome do perfil');
+        d.querySelector('b').replaceWith(i);
+        const fim = async grava => { if (renomeando !== p.id) return; renomeando = ''; i.blur(); if (grava && i.value.trim() !== p.nome) await perfil('renomear', { id: p.id, nome: i.value }, 'Nome trocado.'); el.dataset.sig = ''; renderPerfis(); };
+        i.onkeydown = e => { if (e.key === 'Enter') fim(true); if (e.key === 'Escape') fim(false); };
+        i.onblur = () => fim(true);
+        setTimeout(() => { i.focus(); i.select(); });
+      }
+      const fazer = {
+        usar: () => {
+          if (!confirm(`Usar o perfil "${p.nome}" na ${nomeDa(conta)}?\n\nEle troca os ${c.alvos.length} alvos de agora pelos ${p.alvos.length} do perfil${p.tetoDia ? ', e o teto do dia também' : ''}.\n${avisoLigados(p.alvos.filter(a => a.ativo).length)}`)) return;
+          perfil('usar', { conta, id: p.id }, `A ${nomeDa(conta)} agora usa "${p.nome}".`);
+        },
+        atualizar: () => perfil('atualizar', { conta, id: p.id }, `"${p.nome}" guardou as mudanças.`),
+        exportar: () => { exQual = p.id; aba = 'trocar'; guardar('aba', aba); mostrarAba(); render(); $('exNome').value = p.nome; msg('exMsg', ''); },
+        renomear: () => { renomeando = p.id; renderPerfis(); },
+        apagar: () => { if (confirm(`Apagar o perfil "${p.nome}"?\n\nA lista que está nas contas não muda.`)) perfil('apagar', { id: p.id }, 'Perfil apagado.'); }
+      };
+      for (const b of d.querySelectorAll('[data-a]')) b.onclick = fazer[b.dataset.a];
+      el.appendChild(d);
+    }
+  }
+  async function perfil(acao, d, certo) {
+    const r = await api.snPerfil(acao, d);
+    if (r?.ok) msg('pfMsg', certo, 'bom'); else if (!r?.existe) msg('pfMsg', r?.erro || 'Não deu certo.', 'ruim');
+    return r || {};
+  }
+  $('pfSalvar').onclick = async () => {
+    const nome = $('pfNome').value.trim(), certo = `"${nome}" salvo.`;
+    let r = await perfil('salvar', { conta, nome }, certo);
+    if (r.existe && confirm(`Já existe um perfil "${nome}". Trocar o que ele guarda pela lista de agora da ${nomeDa(conta)}?`)) r = await perfil('salvar', { conta, nome, trocar: true }, certo);
+    if (r.ok) $('pfNome').value = '';
+  };
+  $('pfNome').onkeydown = e => { if (e.key === 'Enter') $('pfSalvar').click(); };
+  $('bDesfazer').onclick = () => {
+    const a = C().antes;
+    if (a && confirm(`Voltar a ${nomeDa(conta)} para a lista das ${horaCurta(a.em)}, com ${a.alvos.length} alvo${a.alvos.length === 1 ? '' : 's'}?\n\nO que você mudou depois disso se perde.\n${avisoLigados(a.alvos.filter(x => x.ativo).length)}`)) perfil('desfazer', { conta }, 'A lista de antes voltou.');
+  };
+
+  // ---- Importar e exportar ----
+  let exQual = '', imp = null;
+  function renderTrocar() {
+    if (aba !== 'trocar') return;
+    const s = $('exQual'), P = cg.perfis || [];
+    const op = [['', `Lista da ${nomeDa(conta)} (${C().alvos.length})`], ...P.map(p => [p.id, `Perfil: ${p.nome} (${p.alvos.length})`])];
+    if (!op.some(([k]) => k === exQual)) exQual = '';
+    if (s.dataset.sig !== JSON.stringify(op)) {
+      s.dataset.sig = JSON.stringify(op);
+      s.innerHTML = '';
+      for (const [k, t] of op) { const o = document.createElement('option'); o.value = k; o.textContent = t; s.appendChild(o); }
+    }
+    s.value = exQual;
+    const n = op.find(([k]) => k === exQual) && (exQual ? P.find(p => p.id === exQual).alvos.length : C().alvos.length);
+    $('exCopiar').disabled = $('exArquivo').disabled = !n;
+    renderImportar();
+  }
+  $('exQual').onchange = () => { exQual = $('exQual').value; const p = (cg.perfis || []).find(x => x.id === exQual); $('exNome').value = p ? p.nome : ''; msg('exMsg', ''); renderTrocar(); };
+  const exportar = async como => {
+    const r = await api.snExportar({ conta, perfil: exQual, nome: $('exNome').value, como });
+    if (r?.cancelou) return;
+    if (!r?.ok) return msg('exMsg', r?.erro || 'Não deu certo.', 'ruim');
+    const n = `${r.n} alvo${r.n === 1 ? '' : 's'}`;
+    msg('exMsg', como === 'arquivo' ? `Salvei ${n} em ${r.arquivo}.` : `Copiei ${n}. Cole na conversa com Ctrl + V.${r.letras > 1900 ? ' No Discord a mensagem é grande demais: mande o arquivo.' : ''}`, 'bom');
+  };
+  $('exCopiar').onclick = () => exportar('copiar');
+  $('exArquivo').onclick = () => exportar('arquivo');
+
+  // A lista que veio de fora: o nome mostrado é o do catálogo deste app (o do texto pode mentir), e o preço vem comparado com
+  // a média, para um preço absurdo não passar batido
+  const nomeImp = a => (ehPk(a) ? (a.especie ? especies[a.especie] || a.nome || 'espécie ' + a.especie : 'Qualquer pokémon') : nomeItem(a.itemId, a.nome));
+  const jaTem = a => C().alvos.find(b => igual(a, b));
+  function renderImportar() {
+    $('imVer').hidden = !imp;
+    if (!imp) return;
+    const marcados = imp.alvos.filter(a => a.marcado).length;
+    $('imJuntar').textContent = `Juntar à lista da ${nomeDa(conta)}`;
+    $('imTrocar').textContent = `Trocar a lista da ${nomeDa(conta)}`;
+    for (const id of ['imJuntar', 'imTrocar', 'imPerfil']) $(id).disabled = !marcados;
+    $('imTudo').checked = marcados === imp.alvos.length;
+    $('imTudo').indeterminate = marcados > 0 && marcados < imp.alvos.length;
+    const tb = $('imLinhas'), sig = JSON.stringify([conta, imp.alvos.map(a => [a.marcado, nomeImp(a), jaTem(a)?.precoMax, ehPk(a) ? 0 : mediaDe(a.itemId, a.moeda)])]);
+    if (tb.dataset.sig === sig) return;
+    tb.dataset.sig = sig;
+    tb.innerHTML = '';
+    for (const a of imp.alvos) {
+      const tr = document.createElement('tr'), med = ehPk(a) ? null : mediaDe(a.itemId, a.moeda), d = delta(a.precoMax, med), tem = jaTem(a);
+      const p = d == null ? '' : Math.abs(d) >= 1000 ? 'mais de 1.000' : Math.round(Math.abs(d)).toLocaleString('pt-BR');
+      tr.innerHTML = `<td><input type="checkbox" aria-label="Importar este alvo"></td>
+        <td class="nome"><span class="nm">${ehPk(a) ? '<span class="tag pk">POKÉMON</span>' : icoHtml(mapa.get(a.itemId), nomeImp(a))}<span class="t"></span><span class="tag ${a.moeda}">${MOEDA(a.moeda)}${moedaTxt(a.moeda)}</span></span><small></small></td>
+        <td class="n">${MOEDA(a.moeda)}${fmt(a.precoMax)}</td><td class="mut n">${med != null ? MOEDA(a.moeda) + fmt(med) : '—'}</td>
+        <td>${d == null ? '<span class="mut">sem média para comparar</span>' : Math.abs(d) < 1 ? '<span class="delta neutro">= média</span>' : `<span class="delta ${d > 0 ? 'ruim' : 'bom'}">${d > 0 ? '▲' : '▼'} ${p}% ${d > 0 ? 'acima' : 'abaixo'} da média</span>`}</td>
+        <td class="n">${a.qtdMax ? a.qtdMax.toLocaleString('pt-BR') : 'sem limite'}</td>`;
+      tr.querySelector('.t').textContent = nomeImp(a);
+      tr.querySelector('small').textContent = [ehPk(a) ? resumoFiltros(a.filtros) || 'sem filtros' : '', tem ? `já está na lista, até ${fmt(tem.precoMax)}: marcando, troca o preço e desliga` : ''].filter(Boolean).join(' · ');
+      const ck = tr.querySelector('input');
+      ck.checked = a.marcado;
+      ck.onchange = () => { a.marcado = ck.checked; renderImportar(); };
+      tb.appendChild(tr);
+    }
+  }
+  function receber(r) {
+    if (r?.cancelou) return;
+    imp = r?.ok ? { nome: r.nome, alvos: r.alvos.map(a => ({ ...a, uid: '', ativo: false, marcado: !jaTem(a) })) } : null;
+    if (imp) msg('imMsg', `${imp.nome ? `"${imp.nome}": ` : ''}${imp.alvos.length} alvo${imp.alvos.length === 1 ? '' : 's'}. Confira os preços antes de juntar.`, 'bom');
+    else msg('imMsg', r?.erro || 'Não consegui ler.', 'ruim');
+    $('imLinhas').dataset.sig = '';
+    renderImportar();
+    if (imp) $('imVer').scrollIntoView({ block: 'nearest' });
+  }
+  const fecharImp = txt => { imp = null; $('imTexto').value = ''; msg('imMsg', txt || '', 'bom'); renderImportar(); };
+  $('imTexto').oninput = async () => { const t = $('imTexto').value; if (!t.trim()) return fecharImp(); const r = await api.snImportar({ texto: t }); if ($('imTexto').value === t) receber(r); };
+  $('imArquivo').onclick = async () => { const r = await api.snImportar({ arquivo: true }); if (!r?.cancelou) $('imTexto').value = ''; receber(r); };
+  $('imTudo').onchange = e => { for (const a of imp.alvos) a.marcado = e.target.checked; renderImportar(); };
+  $('imFechar').onclick = () => fecharImp();
+  const escolhidos = () => imp.alvos.filter(a => a.marcado).map(({ marcado, ...a }) => ({ ...a, nome: nomeImp(a), ativo: false }));
+  $('imJuntar').onclick = () => {
+    const l = escolhidos().map(a => { const t = ehPk(a) && jaTem(a); return t ? { ...a, uid: t.uid } : a; });
+    const nome = imp.nome;
+    fecharImp(`${l.length} alvo${l.length === 1 ? '' : 's'} na lista da ${nomeDa(conta)}, desligado${l.length === 1 ? '' : 's'}. Ligue na aba Alvos.`);
+    mudar(l, { guardarAntes: `lista importada${nome ? `: ${nome}` : ''}` });
+  };
+  $('imTrocar').onclick = () => {
+    const l = escolhidos(), nome = imp.nome;
+    if (!confirm(`Trocar a lista da ${nomeDa(conta)}?\n\nSaem os ${C().alvos.length} alvos de agora e entram ${l.length}, desligados.`)) return;
+    fecharImp(`A lista da ${nomeDa(conta)} agora tem ${l.length} alvo${l.length === 1 ? '' : 's'}, desligado${l.length === 1 ? '' : 's'}. Ligue na aba Alvos.`);
+    salvar({ alvos: l, semPerfil: true, guardarAntes: `lista importada${nome ? `: ${nome}` : ''}` });
+  };
+  $('imPerfil').onclick = async () => {
+    const alvos = escolhidos(), livre = n => !(cg.perfis || []).some(p => p.nome.toLowerCase() === n.toLowerCase());
+    let nome = imp.nome || 'Lista importada';
+    for (let k = 2; !livre(nome); k++) nome = `${(imp.nome || 'Lista importada').slice(0, 36)} ${k}`;
+    const r = await api.snPerfil('importar', { nome, alvos });
+    if (r?.ok) fecharImp(`Guardei em Perfis como "${nome}".`); else msg('imMsg', r?.erro || 'Não deu certo.', 'ruim');
+  };
 
   // A lista de espécies para o campo (as que o Monitor de Pokémons já viu no Mercado)
   function montarEspecies() {
@@ -378,15 +1267,9 @@
       filtros: { notaMin: v('pk-notaMin'), nivelMin: v('pk-nivelMin'), ivMin: v('pk-ivMin'), qualidadeMin: v('pk-qualidadeMin'), potenciaMin: v('pk-potenciaMin'), shiny: v('pk-shiny') }
     };
     if (!especie && !confirm(`Comprar QUALQUER pokémon a até ${fmt(preco)} ${moedaTxt(alvo.moeda)}${resumoFiltros(alvo.filtros) ? ' (' + resumoFiltros(alvo.filtros) + ')' : ''} na ${nomeDa(conta)}?\n\nEle entra DESLIGADO na lista; ligue quando conferir.`)) return;
-    salvar({ alvos: [...C().alvos, alvo] });
+    mudar([alvo]);
     for (const id of ['pk-especie', 'pk-preco', 'pk-notaMin', 'pk-nivelMin', 'pk-ivMin', 'pk-qualidadeMin', 'pk-potenciaMin']) $(id).value = '';
-  };
-  $('adicionar').onclick = () => {
-    const u = ultimoItem();
-    if (!u) return;
-    // O menor preço que a conta onde o item foi aberto viu (ou esta, se ela também viu)
-    const k = u.itemId + ':' + u.moeda, vista = [sts[u.conta]?.ultimaVista?.[k], sts[conta]?.ultimaVista?.[k]].find(temMenor);
-    salvar({ alvos: [...C().alvos, { tipo: 'item', itemId: u.itemId, nome: u.nome, moeda: u.moeda, precoMax: vista ? vista.menor : 1, qtdMax: 0, ativo: false }] });
+    aba = 'alvos'; guardar('aba', aba); mostrarAba();
   };
   $('copiar').onclick = () => {
     const de = Number($('copiarDe').value);
@@ -399,19 +1282,32 @@
       : ligados ? `A ${nomeDa(conta)} está COMPRANDO DE VERDADE: ${ligados === 1 ? 'o alvo ligado começa' : `os ${ligados} alvos ligados começam`} a comprar com as gemas e coins dela.` : 'Eles entram desligados.';
     if (!confirm(`Copiar ${novos.length} alvo${novos.length === 1 ? '' : 's'} da ${nomeDa(de)} para a ${nomeDa(conta)}?\n\n${aviso}`)) return;
     // Pokémon copiado ganha contagem própria (o app dá um uid novo)
-    salvar({ alvos: [...C().alvos, ...novos.map(a => (ehPk(a) ? { ...a, uid: '' } : a))] });
+    mudar(novos.map(a => (ehPk(a) ? { ...a, uid: '' } : a)), { guardarAntes: `cópia da ${nomeDa(de)}` });
   };
   $('trocarModo').onclick = () => {
     if (C().simular && !confirm(`Ligar a compra de verdade na ${nomeDa(conta)}?\n\nO sniper vai gastar gemas/coins DESTA conta comprando os alvos ligados dela, até o preço máximo e a quantidade de cada um.`)) return;
     salvar({ simular: !C().simular });
   };
+  $('btnAjustes').onclick = () => { vis.ajustes = !vis.ajustes; guardar('vis', vis); render(); };
   $('esconderSorteio').onchange = e => api.snSalvar({ esconderSorteio: e.target.checked });
   $('intervalo').onchange = () => api.snSalvar({ intervalo: Number($('intervalo').value) });
   for (const id of ['tetoGold', 'tetoOrb']) campoDin($(id), () => salvar({ tetoDia: { gold: lerDin($('tetoGold').value) || 0, orb: lerDin($('tetoOrb').value) || 0 } }));
   $('zerar').onclick = () => { if (confirm(`Zerar a contagem de comprados da ${nomeDa(conta)}?`)) salvar({ zerar: true }); };
+  $('busca').oninput = () => { vis.busca = $('busca').value; renderCatalogo(); renderTodos(); };
+  $('busca').onkeydown = e => { if (e.key === 'Escape') { $('busca').value = ''; vis.busca = ''; renderCatalogo(); renderTodos(); } if (e.key === 'Enter') { const b = $('catLista').querySelector('.it'); if (b) b.click(); } };
+  $('ordem').onchange = () => { vis.ordem = $('ordem').value; guardar('vis', vis); renderCatalogo(); renderTodos(); };
+  for (const b of [...$('segMoeda').children, ...$('segTodos').children]) b.onclick = () => { vis.moeda = b.dataset.m; guardar('vis', vis); renderCatalogo(); renderDetalhe(); renderTodos(); };
+  $('atualizar').onclick = () => { lendoPrecos = true; renderCatalogo(); api.snPrecos(); };
+  $('dMonitor').onclick = () => { if (sel) api.pcAbrir({ item: sel, moeda: vis.moeda }); };
+  // Ao mudar o tamanho da janela, os gráficos são refeitos na largura nova
+  let tRes = null;
+  window.addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (cg) renderDetalhe(); }, 150); });
+  mostrarAba();
 
   api.onSnState(s => {
     sts = s.sts || []; cg = s.cfg; nomes = s.nomes || []; olheiro = s.olheiro ?? 0; nConsultas = s.consultas || 0; especies = s.especies || {};
+    if (s.catalogo) catalogo = s.catalogo;
+    lendoPrecos = !!s.lendoPrecos;
     montarEspecies();
     render();
   });

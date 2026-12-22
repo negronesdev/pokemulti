@@ -52,6 +52,9 @@
   /* 🏦 com aviso do caixa ainda não visto (ou um alarme que continua valendo) */
   /* Lives pausadas (⏸ no painel): o 📺 fica com a borda amarela e o ⏸ ao lado */
   button#tw.pausa { border-color:#f5c518; }
+  /* 🏆 Caça do Top Catch: aceso com ela ligada (verde) ou pausada no boss e na cidade (amarelo) */
+  button#tc.pausa { background:#2c2612; border-color:#f5c518; }
+  button#tc.pausa .ic-app { --ic:#f5c518 !important; }
   button#tw.pausa::after { content:'⏸'; margin-left:3px; color:#f5c518; }
   button.cx-amarelo { border-color:#e3b341; background:#2c2612; }
   button.cx-laranja { border-color:#f0883e; background:#33251a; }
@@ -83,7 +86,7 @@
   <button id="sy" class="so-pk" title="Monitor de Shiny: todo shiny capturado no jogo (quem pegou, qual e quando), anunciado no chat. Clique num para ver a ficha dele."><i data-ic="sy"></i></button>
   <button id="pd" class="so-pk" title="Pokédex de consulta para o Mini Games: as sombras de todas as espécies do jogo, filtradas pelas pistas que você marcar. Usa só os dados do jogo que o app já guardou; não conversa com o jogo."><i data-ic="pd"></i></button>
   <i class="sepb so-pk"></i>
-  <button id="pc" class="so-pk" title="Monitor de Preços do RMT: registro a cada 6 h e gráfico do que sobe e desce (pela Conta 1)"><i data-ic="pc"></i></button>
+  <button id="pc" class="so-pk" title="Monitor de Preços do RMT: confere os itens do Mercado a cada poucos minutos e mostra num gráfico o que sobe e o que desce (pela Conta 1)"><i data-ic="pc"></i></button>
   <button id="pk" class="so-pk" title="Monitor de Pokémons do RMT: vendas reais, preço por nota e pechinchas (pela Conta 1)"><i data-ic="pk"></i></button>
   <button id="rd" class="so-pk" title="Radar do Mercado: cada anúncio de pokémon avaliado pelas vendas reais (veredito, quanto está abaixo do mercado, lucro e força), etiqueta nos cards do Mercado do jogo e aviso das oportunidades"><i data-ic="rd"></i></button>
   <button id="pr" class="so-pk" title="Precificador: quanto pedir, em gemas, por um pokémon das suas contas ou por uma ficha do jogo (Vender rápido, Preço justo e Esperar)"><i data-ic="pr"></i></button>
@@ -164,6 +167,11 @@
     tw.classList.toggle('pausa', !!st.twitchPausado);
     tw.dataset.dica ??= tw.title;
     tw.title = st.twitchPausado ? '⏸ Lives pausadas: nenhuma aberta. Abra o painel e clique em ▶ para retomar.\n\n' + tw.dataset.dica : tw.dataset.dica;
+    const bt = document.getElementById('tc'), luz = st.tc?.luz || '', naConta = st.names?.[st.tc?.conta] || '';
+    bt.classList.toggle('on', luz === 'ligada');
+    bt.classList.toggle('pausa', luz === 'pausada');
+    bt.dataset.dica ??= bt.title;
+    bt.title = luz ? `Caça do Top Catch ${luz} na ${naConta}. Clique para abrir e desligar.\n\n${bt.dataset.dica}` : bt.dataset.dica;
     const cx = document.getElementById('cx');
     cx.className = st.caixa ? 'cx-' + st.caixa : '';
     cx.classList.add('so-pk');

@@ -1,6 +1,16 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.7.0', data: '22/12/2026', itens: [
+    ['🎯 Sniper novo', 'Todos os itens do Mercado numa lista, em gemas e em coins, com o mais barato agora, a média de venda e o histórico das últimas duas semanas. Escolha o item, ponha o seu preço máximo e ligue. Seus alvos continuam lá.'],
+    ['📋 Todos os itens de uma vez', 'Na aba "Todos os itens" do Sniper, cada item já vem com um preço sugerido: é só ajustar e ligar os que você quer.'],
+    ['🤝 Lista do Sniper para mandar e receber', 'Em "Importar e exportar", a sua lista vira uma mensagem ou um arquivo para mandar a outra pessoa. Quem recebe confere cada preço antes, e tudo entra desligado. O nome da conta, as compras e os gastos não vão junto.'],
+    ['🗂 Perfis do Sniper', 'Guarde a lista da conta com um nome, como "Evento", e troque de uma para outra quando quiser, em qualquer conta. O Desfazer volta a lista de antes.'],
+    ['🎁 Bônus da Twitch', 'O menu do ⚡ também resgata os bônus do jogo com os pontos da Twitch. Cada conta tem as próprias marcações, separadas para a Kick e para a Twitch. Começa desligado, porque gasta os pontos do canal.'],
+    ['🏆 Top Catch com pausa para o boss', 'Faça os seus bosses com a caça ligada: ela pausa e volta sozinha quando os Boss Tokens acabarem ou quando a conta ficar 1 minuto parada na cidade.'],
+    ['✨ Monitor de Shiny em ordem', 'Classifique os últimos shinies por Nota, potência, qualidade, IV total ou nível, clicando no título da coluna.'],
+    ['❓ Ajuda detalhada', 'Uma página para cada ferramenta, com o passo a passo, busca e um botão para abrir a ferramenta dali mesmo.']
+  ] },
   { versao: '1.6.0', data: '20/12/2026', itens: [
     ['🧾 Gastos dos jogadores', 'Ferramenta nova: quanto cada jogador gasta no Mercado, em gemas e em coins. Mostra quem mais gasta no dia, na semana ou no mês e, clicando num nome, cada compra dele. As compras de pokémon entram a partir de quando o Monitor de Pokémons guarda as vendas (abrir os Gastos já liga ele), e as de item, com a contagem de vendidos do Monitor de Preços ligada.'],
     ['🎨 Visual novo', 'Cada ferramenta ganhou um ícone próprio, sem repetir, e as janelas ficaram com o mesmo visual, mais limpo.'],

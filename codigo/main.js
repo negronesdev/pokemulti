@@ -438,6 +438,7 @@ function pushState() {
     twitchPausado: !!cfg.twitch.pausado,
     votos: votos.map(v => !!v?.pode),
     caixa: caixaNivelBarra(),
+    tc: { luz: tcLuz(), conta: tcCfg().conta },
     loading: views.map(v => !!v.webContents && !v.webContents.isDestroyed() && v.webContents.isLoading()),
     mem: null
   });
@@ -670,7 +671,7 @@ function twAdd(i, raw, { show = true } = {}) {
 // quem resgatou. O estado chega em delta, mas cada chave de topo vem INTEIRA quando muda (ver
 // shared/estado-delta.mjs do jogo), então basta guardar o último `twitch` e `kick` que passaram.
 // Este script só escuta as mensagens; não muda nada no jogo.
-const TW_AUTO_CONTA = 0;           // Conta 1: a lista de lives do jogo sai dela, e o ⚡ da Kick gasta os pontos dela
+const TW_AUTO_CONTA = 0;           // Conta 1: a lista de lives do jogo sai dela
 const TW_AUTO_MS = 30 * 60 * 1000; // a cada 30 minutos
 // Também serve ao Sniper do Mercado (ver SNIPER_SCRIPT): guarda o socket do jogo (o sniper pede
 // pelo MESMO canal, sem abrir conexão nova), o relógio do servidor (a retenção é pelo relógio dele)
@@ -724,13 +725,14 @@ const WS_ESCUTA = `(() => {
         const abate = d.indexOf('"k":"morte"') >= 0; // e cada abate, para o ritmo medido dela
         const golpe = d.indexOf('"por":"jogador"') >= 0; // e cada golpe dele (golpes por abate)
         const tcm = d.indexOf('"topCatch') >= 0 || d.indexOf('"trocaLivreEm"') >= 0; // a 🏆 Caça do Top Catch
+        const cen = d.indexOf('"k":"centro"') >= 0; // e por que a conta foi ao Centro (morte, vitoria, desistencia ou a pessoa)
         // ✨ Monitor de Shiny: os anúncios de shiny do chat (e o histórico do chat na entrada) e a ficha pedida
         const shy = d.indexOf('"shinyCaptura"') >= 0 || d.indexOf('"lendarioCaptura"') >= 0;
         const fic = d.indexOf('"ranking.ficha"') >= 0;
         const tor = d.indexOf('"t":"torre"') >= 0; // 🗼 a resposta do torre.info
         const com = d.indexOf('"t":"comunidade"') >= 0; // ⚔ os torneios da comunidade
         const ami = d.indexOf('"t":"amigos"') >= 0; // 💬 as mensagens privadas entre amigos
-        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !shy && !fic && !tor && !com && !ami) return;
+        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !cen && !shy && !fic && !tor && !com && !ami) return;
         try {
           const m = JSON.parse(d);
           if (m.t === 'erro') window.__pkmErro = { em: Date.now(), chave: String(m.chave || ''), msg: String(m.msg || '') };
@@ -790,6 +792,7 @@ const WS_ESCUTA = `(() => {
               if (e?.trocaLivreEm) window.__pkmTrocaLivreEm = Number(e.trocaLivreEm) || 0;
             }
           }
+          if (cen && Array.isArray(m.ev)) for (const e of m.ev) if (e?.k === 'centro') window.__pkmCentroEv = { motivo: String(e.motivo || ''), em: Date.now() };
           // Catálogo do RMT (vem na entrada): nomes de itens que não estão no items.json
           if (m.t === 'welcome' && Array.isArray(m.mercado?.catalogo)) {
             window.__pkmCatalogo = {};
@@ -1266,6 +1269,7 @@ const HUNT_ESCUTA = `(() => {
       con, pronto: true, nivel: Number(eu.level) || 0, huntSlug: eu.huntSlug || '', noCentro: !!eu.noCentro,
       ocupada: eu.boss?.arena ? 'boss' : eu.mistico ? 'místico' : eu.safari?.dentro ? 'safari' : eu.casa?.dentro ? 'casa' : eu.torre ? 'Torre' : '',
       travaMs, travaDe, trocaLivreMs: Math.max(0, (window.__pkmTrocaLivreEm || 0) - agoraSrv),
+      tokens: eu.items && typeof eu.items === 'object' ? Number(eu.items[70000]) || 0 : null, centro: window.__pkmCentroEv || null, // Boss Tokens e a última ida ao Centro
       semana, dadosOk: !!d && !!semana && d.s === semana && !d.parcial, capturadas: d && d.s === semana ? d.e : [], novas,
       erro: window.__pkmErro || null, hunts
     };
@@ -1712,47 +1716,101 @@ async function sniperLer() {
   sniperEscolherOlheiro(sts);
   // Alvo que completou sai das consultas de quem olha
   if (JSON.stringify(sniperConsultas()) !== sniperConsultasEnviadas) sniperEnviarConfig(sniperOlheiro);
-  // As espécies conhecidas (do Monitor de Pokémons) para escolher no alvo de pokemon
+  // As espécies conhecidas (do Monitor de Pokémons) para escolher no alvo de pokemon; o catálogo dos itens, só quando muda
   if (sniperWin && !sniperWin.isDestroyed()) {
-    sniperWin.webContents.send('snstate', { cfg: s, sts, nomes: cfg.names, olheiro: sniperOlheiro, consultas: sniperConsultas().length, especies: pkmLer().especies });
+    const sig = sniperCatalogoSig(), catalogo = sig !== sniperCatEnviado ? await sniperCatalogo() : undefined;
+    if (catalogo) sniperCatEnviado = sig;
+    if (sniperWin && !sniperWin.isDestroyed()) sniperWin.webContents.send('snstate', { cfg: s, sts, nomes: cfg.names, olheiro: sniperOlheiro, consultas: sniperConsultas().length, especies: pkmLer().especies, catalogo, lendoPrecos: precoColetando });
   }
   clearTimeout(sniperTimer);
   sniperTimer = setTimeout(sniperLer, sniperWin && !sniperWin.isDestroyed() ? 3000 : 30000);
 }
 
+// 🎯 O catálogo do Sniper (21/12/2026, pedido do dono: "a lista de todos os itens já prontos, com marcadores do preço médio
+// atual e o mais barato no momento"). Sai do resumo do Mercado que o Monitor de Preços já pede a cada `verificarMin`
+// (market.itens: UMA consulta para todos os itens), então o servidor não recebe nenhum pedido a mais. Vão junto o nome e o
+// desenho como o jogo mostra e, do diário, os 14 últimos dias de cada item: o mais barato na última leitura do dia e a média
+// de venda. Os itens do catálogo do Mercado sem anúncio e sem venda entram também, sem preço. A janela só recebe quando muda.
+let sniperCatEnviado = '';
+const sniperCatalogoSig = () => `${precosLer().atual?.em || 0}|${Object.keys(itensJogoLer().icones).length}|${Object.keys(precosLer().diario || {}).length}`;
+async function sniperCatalogo() {
+  const p = precosLer(), g = itensJogoLer(), at = p.atual?.itens || {};
+  const wc = views[PRECO_CONTA]?.webContents;
+  const cat = wc && !wc.isDestroyed() ? await sniperJs(wc, 'window.__pkmCatalogo ?? null', 3000) : null;
+  const ids = [...new Set([...Object.keys(at), ...Object.keys(cat && typeof cat === 'object' ? cat : {})])].filter(id => Number(id) > 0);
+  const dias = Object.keys(p.diario || {}).sort().slice(-14);
+  return {
+    em: p.atual?.em || 0,
+    proxima: precoUltimaVerificacao ? precoUltimaVerificacao + precoOpcoes().verificarMin * 60000 : 0,
+    dias,
+    itens: ids.map(id => ({
+      id: Number(id), nome: g.rotulos[id] || p.nomes[id] || cat?.[id] || 'item ' + id, ingles: p.nomes[id] || cat?.[id] || '',
+      ico: /^data:image\//.test(g.icones[id]?.d || '') ? g.icones[id].d : '', l: at[id] || null,
+      // Cada dia: [mais barato em gemas, em coins, média de venda em gemas, em coins] (colunas do diário: 1, 5, 8 e 10)
+      h: dias.map(d => { const x = p.diario[d]?.[id]; return x ? [x[1], x[5], x[8], x[10]] : null; })
+    }))
+  };
+}
+
 function abrirSniper() {
   if (sniperWin && !sniperWin.isDestroyed()) { if (sniperWin.isMinimized()) sniperWin.restore(); return sniperWin.focus(); }
+  // 21/12/2026: mais larga, com o catálogo dos itens ao lado (era 760 x 940)
   sniperWin = new BrowserWindow({
-    width: 760, height: 940, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
+    width: 1240, height: 940, minWidth: 900, minHeight: 600, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Sniper do Mercado',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
   sniperWin.on('page-title-updated', e => e.preventDefault());
   sniperWin.loadFile(path.join(__dirname, 'sniper.html'));
-  sniperWin.webContents.on('did-finish-load', sniperLer);
+  sniperWin.webContents.on('did-finish-load', () => { sniperCatEnviado = ''; sniperLer(); });
   sniperWin.on('closed', () => { sniperWin = null; });
 }
 
-// O que a janela pode mudar: de uma conta (`conta`), a lista de itens (com teto e quantidade), a simulação e o zerar;
-// de todas, o intervalo
+// A lista de alvos como o app guarda, venha da janela, de um perfil ou do texto que outra pessoa mandou
+const snNum = (x, min, max) => Math.min(max, Math.max(min, Math.floor(Number(x) || 0)));
+const snUid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const snChave = a => (a.tipo === 'pokemon' ? 'pk:' + a.uid : a.itemId + ':' + a.moeda);
+const snCopia = x => JSON.parse(JSON.stringify(x));
+function sniperLimpar(lista) {
+  const num = snNum;
+  const dec = x => (x === '' || x == null || !Number.isFinite(Number(String(x).replace(',', '.'))) ? '' : Number(String(x).replace(',', '.')));
+  return (Array.isArray(lista) ? lista : []).filter(a => a && typeof a === 'object').slice(0, 1000).map(a => {
+    const base = { nome: String(a.nome ?? '').slice(0, 60), moeda: a.moeda === 'gold' ? 'gold' : 'orb', precoMax: num(a.precoMax, 0, 1e12), qtdMax: num(a.qtdMax, 0, 1e7), ativo: !!a.ativo };
+    if (a.tipo !== 'pokemon') return { ...base, tipo: 'item', itemId: num(a.itemId, 0, 1e9) }; // id que não é número cai no filtro lá embaixo
+    // Alvo de POKEMON: espécie (0 = qualquer uma), filtros mínimos e shiny; `uid` separa a contagem de cada alvo
+    const f = a.filtros && typeof a.filtros === 'object' ? a.filtros : {};
+    return {
+      ...base, tipo: 'pokemon', especie: num(a.especie, 0, 1e7), uid: String(a.uid || snUid()).slice(0, 20),
+      filtros: { notaMin: dec(f.notaMin), nivelMin: dec(f.nivelMin), ivMin: dec(f.ivMin), qualidadeMin: dec(f.qualidadeMin), potenciaMin: dec(f.potenciaMin), shiny: ['so', 'nao'].includes(f.shiny) ? f.shiny : 'todos' }
+    };
+  }).filter(a => a.precoMax > 0 && (a.tipo === 'pokemon' || a.itemId));
+}
+// Só os alvos que mudaram, em cima da lista guardada aqui (22/12/2026): a janela mandava a lista inteira, e duas mudanças
+// seguidas, antes de a primeira voltar para ela, apagavam uma à outra. `tirar` remove; alvo que não existe entra.
+function sniperMudar(lista, mudar) {
+  const por = new Map(lista.map(a => [snChave(a), a]));
+  for (const x of mudar.slice(0, 1000)) {
+    if (!x || typeof x !== 'object') continue;
+    if (x.tipo === 'pokemon' && !x.uid) x.uid = snUid();
+    const k = snChave(x);
+    if (x.tirar) por.delete(k); else por.set(k, { ...(por.get(k) || {}), ...x });
+  }
+  return sniperLimpar([...por.values()]);
+}
+// Antes de uma troca grande (perfil, lista importada, copiar, pôr todos): a lista de agora fica guardada para o Desfazer
+const sniperGuardarAntes = (c, txt) => { c.antes = { em: Date.now(), txt: String(txt || '').slice(0, 80), alvos: snCopia(c.alvos), tetoDia: c.tetoDia ? { ...c.tetoDia } : null, perfil: c.perfil || '' }; };
+
+// O que a janela pode mudar: de uma conta (`conta`), os alvos (a lista inteira ou só os que mudaram), a simulação e o
+// zerar; de todas, o intervalo
 function sniperSalvar(novo) {
   const s = sniperCfg();
-  const num = (x, min, max) => Math.min(max, Math.max(min, Math.floor(Number(x) || 0)));
+  const num = snNum;
   const i = Number.isInteger(novo?.conta) && novo.conta >= 0 && novo.conta < TOTAL ? novo.conta : null;
   const c = i == null ? null : s.contas[i];
-  if (c && Array.isArray(novo.alvos)) {
-    const dec = x => (x === '' || x == null || !Number.isFinite(Number(String(x).replace(',', '.'))) ? '' : Number(String(x).replace(',', '.')));
-    c.alvos = novo.alvos.map(a => {
-      const base = { nome: String(a.nome ?? '').slice(0, 60), moeda: a.moeda === 'gold' ? 'gold' : 'orb', precoMax: num(a.precoMax, 0, 1e12), qtdMax: num(a.qtdMax, 0, 1e7), ativo: !!a.ativo };
-      if (a.tipo !== 'pokemon') return { ...base, tipo: 'item', itemId: num(a.itemId, 1, 1e9) };
-      // Alvo de POKEMON: espécie (0 = qualquer uma), filtros mínimos e shiny; `uid` separa a contagem de cada alvo
-      const f = a.filtros || {};
-      return {
-        ...base, tipo: 'pokemon', especie: num(a.especie, 0, 1e7), uid: String(a.uid || Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 20),
-        filtros: { notaMin: dec(f.notaMin), nivelMin: dec(f.nivelMin), ivMin: dec(f.ivMin), qualidadeMin: dec(f.qualidadeMin), potenciaMin: dec(f.potenciaMin), shiny: ['so', 'nao'].includes(f.shiny) ? f.shiny : 'todos' }
-      };
-    }).filter(a => a.precoMax > 0 && (a.tipo === 'pokemon' || a.itemId));
-  }
+  if (c && novo.guardarAntes) sniperGuardarAntes(c, novo.guardarAntes);
+  if (c && novo.semPerfil) c.perfil = '';
+  if (c && Array.isArray(novo.alvos)) c.alvos = sniperLimpar(novo.alvos);
+  if (c && Array.isArray(novo.mudar)) c.alvos = sniperMudar(c.alvos, novo.mudar);
   if (c && 'simular' in novo) c.simular = !!novo.simular;
   if (c && novo.tetoDia && typeof novo.tetoDia === 'object') c.tetoDia = { gold: num(novo.tetoDia.gold, 0, 1e15), orb: num(novo.tetoDia.orb, 0, 1e15) };
   if ('intervalo' in (novo ?? {})) s.intervalo = num(novo.intervalo, 20, 600);
@@ -1763,6 +1821,119 @@ function sniperSalvar(novo) {
   else appLog(`sniper: a cada ${s.intervalo}s`);
   sniperEnviarConfig(i, !!(c && novo.zerar));
   sniperLer();
+}
+
+// 🗂 Perfis do Sniper (22/12/2026, pedido do dono: "opções de salvar perfis diferentes de configurações"): a lista de alvos
+// (preço, quantidade, ligado ou desligado) e o teto do dia, com um nome, para usar em qualquer conta. O modo (simulação ou
+// compra) e o que a conta já comprou não entram: trocar de perfil nunca liga a compra de verdade.
+const SN_PERFIS_MAX = 30;
+const snNome = x => String(x ?? '').replace(/[\u0000-\u001f\u007f\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+function sniperPerfil(acao, d = {}) {
+  const s = sniperCfg(), P = (s.perfis ??= []);
+  const i = Number.isInteger(d?.conta) && d.conta >= 0 && d.conta < TOTAL ? d.conta : null, c = i == null ? null : s.contas[i];
+  const p = P.find(x => x.id === d?.id), nome = snNome(d?.nome);
+  const erro = txt => ({ ok: false, erro: txt });
+  const daConta = () => ({ em: Date.now(), alvos: snCopia(c.alvos), tetoDia: c.tetoDia ? { ...c.tetoDia } : { gold: 0, orb: 0 } });
+  let mandar = false;
+  if (acao === 'salvar' || acao === 'importar') {
+    if (!nome) return erro('Dê um nome ao perfil.');
+    if (acao === 'salvar' && !c) return erro('Escolha a conta.');
+    const dados = acao === 'salvar' ? daConta() : { em: Date.now(), alvos: sniperLimpar(d.alvos), tetoDia: null };
+    if (!dados.alvos.length) return erro(acao === 'salvar' ? 'Esta conta ainda não tem alvos para guardar.' : 'Nenhum alvo escolhido.');
+    let x = P.find(y => y.nome.toLowerCase() === nome.toLowerCase());
+    if (x && !d.trocar) return { ok: false, existe: true, erro: 'Já existe um perfil com esse nome.' };
+    if (!x) {
+      if (P.length >= SN_PERFIS_MAX) return erro(`São no máximo ${SN_PERFIS_MAX} perfis. Apague um que você não usa.`);
+      P.push(x = { id: snUid() });
+    }
+    Object.assign(x, { nome }, dados);
+    if (acao === 'salvar') c.perfil = x.id;
+  } else if (acao === 'usar') {
+    if (!c || !p) return erro('Esse perfil não existe mais.');
+    sniperGuardarAntes(c, p.nome);
+    c.alvos = sniperLimpar(snCopia(p.alvos));
+    if (p.tetoDia) c.tetoDia = { ...p.tetoDia };
+    c.perfil = p.id;
+    mandar = true;
+  } else if (acao === 'atualizar') {
+    if (!c || !p) return erro('Esse perfil não existe mais.');
+    Object.assign(p, daConta());
+    c.perfil = p.id;
+  } else if (acao === 'renomear') {
+    if (!p) return erro('Esse perfil não existe mais.');
+    if (!nome) return erro('Dê um nome ao perfil.');
+    if (P.some(x => x !== p && x.nome.toLowerCase() === nome.toLowerCase())) return erro('Já existe um perfil com esse nome.');
+    p.nome = nome;
+  } else if (acao === 'apagar') {
+    s.perfis = P.filter(x => x !== p);
+    for (const x of s.contas) if (x.perfil === d.id) x.perfil = '';
+  } else if (acao === 'desfazer') {
+    if (!c?.antes) return erro('Não há troca para desfazer.');
+    const a = c.antes;
+    c.alvos = sniperLimpar(a.alvos);
+    if (a.tetoDia) c.tetoDia = { ...a.tetoDia }; else delete c.tetoDia;
+    c.perfil = a.perfil || '';
+    delete c.antes;
+    mandar = true;
+  } else return erro('Pedido desconhecido.');
+  saveCfg();
+  appLog(`sniper: perfil ${acao}${c ? ` na ${cfg.names[i]} (${c.alvos.filter(a => a.ativo).length} de ${c.alvos.length} alvos ligados, ${c.simular ? 'simulação' : 'compra ligada'})` : ''}`);
+  if (mandar) sniperEnviarConfig(i);
+  sniperLer();
+  return { ok: true };
+}
+
+// 📤 Lista para outra pessoa (22/12/2026, pedido do dono: "exportar/importar o Sniper de alguém"): um texto que cabe numa
+// mensagem, SNIPER1[...], com os alvos comprimidos. Vão item ou espécie, moeda, preço, quantidade e filtros. Não vão o nome
+// da conta, o que ela comprou, o gasto, o teto nem o modo. Quem recebe vê a lista antes, e tudo entra DESLIGADO.
+const zlib = require('zlib');
+const SN_FILTROS = ['notaMin', 'nivelMin', 'ivMin', 'qualidadeMin', 'potenciaMin', 'shiny'];
+function sniperTexto(nome, alvos) {
+  const l = alvos.map(a => (a.tipo === 'pokemon'
+    ? [1, a.especie || 0, a.moeda === 'gold' ? 1 : 0, a.precoMax, a.qtdMax, a.nome || '', SN_FILTROS.map(k => a.filtros?.[k] ?? '')]
+    : [0, a.itemId, a.moeda === 'gold' ? 1 : 0, a.precoMax, a.qtdMax, a.nome || '']));
+  const cod = zlib.deflateSync(Buffer.from(JSON.stringify({ n: nome, l }), 'utf8'), { level: 9 }).toString('base64');
+  const recado = `🎯 Lista do Sniper${nome ? `: ${nome}` : ''} (${alvos.length} alvo${alvos.length === 1 ? '' : 's'})\nPara usar: copie esta mensagem inteira e cole no Sniper, em "Importar e exportar".`;
+  return `${idioma.t(recado)}\n\nSNIPER1[${cod}]\n`; // separado: a venda traduz só o recado
+}
+// Texto de fora: só vira alvo depois de passar pelo mesmo filtro da janela. Tamanho com teto dos dois lados.
+function sniperLerTexto(texto) {
+  const t = String(texto ?? '').slice(0, 600000), m = t.match(/SNIPER(\d+)\s*\[([^\]]*)(\])?/i);
+  if (!m) return { ok: false, erro: 'Não achei uma lista do Sniper nesse texto. Copie a mensagem inteira, com a parte que começa em SNIPER1.' };
+  if (m[1] !== '1') return { ok: false, erro: 'Essa lista foi feita numa versão mais nova do app. Atualize o seu para usar.' };
+  try {
+    if (!m[3]) throw new Error('sem o fim');
+    const d = JSON.parse(zlib.inflateSync(Buffer.from(m[2].replace(/[^A-Za-z0-9+/=]/g, ''), 'base64'), { maxOutputLength: 2e6 }).toString('utf8'));
+    const vistos = new Set();
+    const alvos = sniperLimpar((Array.isArray(d.l) ? d.l : []).filter(Array.isArray).map(x => ({
+      tipo: x[0] === 1 ? 'pokemon' : 'item', itemId: x[1], especie: x[1], moeda: x[2] === 1 ? 'gold' : 'orb', precoMax: x[3], qtdMax: x[4], nome: typeof x[5] === 'string' ? x[5] : '', ativo: false,
+      filtros: Array.isArray(x[6]) ? Object.fromEntries(SN_FILTROS.map((k, j) => [k, x[6][j]])) : {}
+    }))).filter(a => { // o mesmo alvo duas vezes no texto entra uma só
+      const k = a.tipo === 'pokemon' ? JSON.stringify([a.especie, a.moeda, a.filtros]) : snChave(a);
+      return !vistos.has(k) && vistos.add(k);
+    });
+    if (!alvos.length) return { ok: false, erro: 'Essa lista está vazia.' };
+    return { ok: true, nome: snNome(d.n), alvos };
+  } catch { return { ok: false, erro: 'A lista veio cortada ou mudada. Peça para mandarem de novo e copie até o fim.' }; }
+}
+async function sniperExportar(d = {}) {
+  const s = sniperCfg(), p = d.perfil ? (s.perfis || []).find(x => x.id === d.perfil) : null;
+  const alvos = p ? p.alvos : Number.isInteger(d.conta) ? s.contas[d.conta]?.alvos : null;
+  if (!alvos?.length) return { ok: false, erro: 'Não há alvos para exportar.' };
+  const texto = sniperTexto(snNome(d.nome), alvos);
+  if (d.como !== 'arquivo') { clipboard.writeText(texto); return { ok: true, n: alvos.length, letras: texto.length }; }
+  const r = await dialog.showSaveDialog(sniperWin && !sniperWin.isDestroyed() ? sniperWin : win, { title: 'Salvar a lista do Sniper', defaultPath: `sniper-${(snNome(d.nome) || 'lista').normalize('NFD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'lista'}.txt`, filters: [{ name: 'Lista do Sniper', extensions: ['txt'] }] });
+  if (r.canceled || !r.filePath) return { ok: false, cancelou: true };
+  try { fs.writeFileSync(r.filePath, texto, 'utf8'); return { ok: true, n: alvos.length, arquivo: path.basename(r.filePath) }; } catch { return { ok: false, erro: 'Não consegui gravar o arquivo nessa pasta.' }; }
+}
+async function sniperImportar(d = {}) {
+  if (typeof d.texto === 'string') return sniperLerTexto(d.texto);
+  const r = await dialog.showOpenDialog(sniperWin && !sniperWin.isDestroyed() ? sniperWin : win, { title: 'Abrir uma lista do Sniper', properties: ['openFile'], filters: [{ name: 'Lista do Sniper', extensions: ['txt'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, cancelou: true };
+  try {
+    if (fs.statSync(r.filePaths[0]).size > 600000) return { ok: false, erro: 'Esse arquivo é grande demais para ser uma lista do Sniper.' };
+    return sniperLerTexto(fs.readFileSync(r.filePaths[0], 'utf8'));
+  } catch { return { ok: false, erro: 'Não consegui ler esse arquivo.' }; }
 }
 
 // ---------- Reposição automática (loja do jogo, nas 4 contas): bolas, poções e revives ----------
@@ -5516,7 +5687,8 @@ ipcMain.on('ab:atualizar', () => abColetar().catch(e => appLog(`abates: ${e.mess
 // A TRAVA: depois de dano, o jogo não deixa sair da hunt por um tempo (o "Ir para o Centro Pokemon" fica desligado,
 // com a contagem), e há um tempo mínimo entre trocas de hunt. A caça só pede a troca com as duas livres, e o pedido é
 // o MESMO do botão "Caçar" do mapa (hunt.select). Se o jogo não trocar em 20 s, tenta de novo; na 3ª, pula a hunt.
-// Se a conta voltar ao Centro sozinha (o pokémon caiu), pula aquela hunt. Os Termos (seção 5) permitem automação que
+// Se a conta voltar ao Centro sozinha (o pokémon caiu), pula aquela hunt. No boss, ou se a pessoa for à cidade, a caça
+// PAUSA (ver tcPausa). Os Termos (seção 5) permitem automação que
 // siga as regras de quem joga na mão: é uma troca de hunt de vez em quando, respeitando as travas do próprio jogo.
 // Não captura: quem lança as bolas é o próprio jogo (o "Lançar sem parar" do VIP).
 const TC_TESTE = process.env.PKM_TC_TESTE === '1'; // o teste isolado encurta as esperas
@@ -5524,7 +5696,9 @@ const TC_CADA_MS = TC_TESTE ? 300 : 5000;
 const TC_CONFIRMA_MS = TC_TESTE ? 1500 : 20000;
 const TC_LISTA_MS = TC_TESTE ? 3000 : 10 * 60000;   // pede a lista inteira de novo (as novas chegam no evento)
 const TC_LISTA_FALTA_MS = TC_TESTE ? 800 : 30000;  // sem a lista ainda: pede de novo depois disto
+const TC_CIDADE_MS = TC_TESTE ? 1500 : 60000;      // parada na cidade por este tempo: a caça volta sozinha
 const tc = { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: 0, pedida: null, listaEm: 0,
+  espera: '', esperaDesde: 0, saiu: 0, fora: '', // ⏸ a pausa do boss e da cidade (ver tcPausa)
   situacao: 'desligada', fila: [], log: [], ocupado: false, minUnidade: TC_TESTE ? 1000 : 60000 };
 const tcCfg = () => (cfg.topCatch = { ligado: false, conta: 0, minutos: 20, depois: true, ...(cfg.topCatch || {}) });
 const tcNomeEsp = id => jogoLer()?.especies?.[id]?.n || `#${id}`;
@@ -5542,10 +5716,14 @@ function tcAvisar(corpo) {
   n.on('click', () => abrirTopCatch());
   n.show();
 }
+// A luz do 🏆 na barra: '' (desligada), 'ligada' ou 'pausada' (no boss, na cidade ou noutra atividade)
+const tcLuz = () => (!tcCfg().ligado ? '' : tc.espera || tc.fora ? 'pausada' : 'ligada');
+let tcLuzAntes = '';
 function tcEnviar() {
+  const c = tcCfg(), luz = tcLuz() + c.conta;
+  if (luz !== tcLuzAntes) { tcLuzAntes = luz; pushState(); }
   if (!tcWin || tcWin.isDestroyed()) return;
-  const c = tcCfg();
-  tcWin.webContents.send('tcstate', { cfg: c, nomes: cfg.names, situacao: tc.situacao, hunt: tc.hunt, semana: tc.semana, capturadas: tc.capt.size,
+  tcWin.webContents.send('tcstate', { cfg: c, luz: tcLuz(), nomes: cfg.names, situacao: tc.situacao, hunt: tc.hunt, semana: tc.semana, capturadas: tc.capt.size,
     alcance: tc.alcance || null, fila: tc.fila.slice(0, 30).map(h => ({ ...h, faltam: h.faltam.map(tcNomeEsp) })), pulos: tc.pulos, log: tc.log.slice(-80) });
 }
 // A fila: hunts liberadas com espécie faltando. As puladas por TEMPO voltam quando não sobra outra; as outras (não
@@ -5679,6 +5857,39 @@ function tcEscolher(fila) {
   return porTempo[0];
 }
 const tcSituacao = s => { tc.situacao = s; };
+// ⏸ Boss e cidade (22/12/2026, pedido do dono: "quando fizer boss, pausar o catch até acabar os boss token ou o boneco
+// ficar 1 minuto parado na cidade"). Antes a caça só esperava com a luta aberta: no Centro, antes e depois de cada boss,
+// achava que o pokémon tinha caído, pulava a hunt e puxava a conta para a próxima em 5 s. Agora o motivo vem do próprio
+// jogo (o evento "centro"): só o nocaute ("morte") pula a hunt; qualquer outra ida à cidade pausa. A pausa acaba com os
+// Boss Tokens no zero (fora da luta), com TC_CIDADE_MS seguidos na cidade, ou se a conta entrar numa hunt (a pessoa ou o
+// "Voltar à hunt" do jogo mandou). Devolve true enquanto a caça deve esperar.
+function tcPausa(r, agora) {
+  const fim = msg => { tcLog(msg); Object.assign(tc, { espera: '', esperaDesde: 0, saiu: 0 }); return false; };
+  const restam = r.tokens == null ? '' : r.tokens === 1 ? 'resta 1 Boss Token' : `restam ${r.tokens.toLocaleString('pt-BR')} Boss Tokens`;
+  tc.fora = r.ocupada || '';
+  if (r.ocupada) {
+    if (r.ocupada === 'Torre') tc.espera = ''; // na volta da Torre segue na hora, como sempre foi
+    else if (r.ocupada !== 'boss') tc.espera ||= 'cidade';
+    else if (tc.espera !== 'boss') { tc.espera = 'boss'; tcLog(`boss: pausei a caça${restam ? ` (${restam})` : ''}`); }
+    // Na volta, estar no Centro não é "o pokémon caiu", e a troca que estava pedida não conta como recusada
+    Object.assign(tc, { hunt: '', pedida: null, esperaDesde: 0, saiu: 0 });
+    tcSituacao(r.ocupada === 'boss' ? `pausada: a conta está no boss${restam ? ` (${restam})` : ''}` : `a conta está em ${r.ocupada}: espero ela sair`);
+    return true;
+  }
+  if (!tc.espera) return false;
+  if (!r.noCentro && r.huntSlug) {
+    // Duas leituras seguidas: na saída da arena o estado pode passar um instante sem o Centro marcado
+    if (++tc.saiu < 2) return true;
+    return fim('a conta entrou numa hunt: a caça segue');
+  }
+  tc.saiu = 0;
+  tc.esperaDesde ||= agora;
+  if (tc.espera === 'boss' && r.tokens === 0) return fim('acabaram os Boss Tokens: a caça segue');
+  const falta = TC_CIDADE_MS - (agora - tc.esperaDesde);
+  if (falta <= 0) return fim('1 min parada na cidade: a caça segue');
+  tcSituacao(`pausada: a conta está na cidade${tc.espera === 'boss' && restam ? ` (${restam})` : ''}; volto a caçar em ${Math.ceil(falta / 1000)} s se ela continuar parada`);
+  return true;
+}
 async function tcTick() {
   const c = tcCfg();
   if (!c.ligado || tc.ocupado) return;
@@ -5704,14 +5915,14 @@ async function tcTick() {
       }
     }
     const enviar = obj => wc.executeJavaScript(`window.__pkmEnviar(${JSON.stringify(obj)})`).catch(() => false);
+    const pausada = tcPausa(r, agora);
     if (!r.dadosOk || agora - tc.listaEm > TC_LISTA_MS) {
       if (agora - tc.listaEm > (r.dadosOk ? TC_LISTA_MS : TC_LISTA_FALTA_MS)) { tc.listaEm = agora; await enviar({ t: 'topcatch.pedir' }); }
       if (!r.dadosOk) return tcSituacao('pedindo ao jogo a lista do Top Catch da semana');
     }
     tc.fila = tcMontarFila(r);
     tc.alcance = tcAlcance(r);
-    if (r.ocupada === 'Torre') { tc.hunt = ''; tc.pedida = null; } // na volta ao Centro, não é "o pokémon caiu"
-    if (r.ocupada) return tcSituacao(`a conta está em ${r.ocupada}: espero ela sair`);
+    if (pausada) return;
     // A troca pedida apareceu?
     const p = tc.pedida;
     if (p) {
@@ -5734,6 +5945,12 @@ async function tcTick() {
     if (r.huntSlug !== tc.hunt || (r.noCentro && tc.hunt)) {
       if (tc.hunt && r.noCentro) {
         const nomeV = r.hunts.find(h => h.slug === tc.hunt)?.nome || tc.hunt;
+        if (!(r.centro?.motivo === 'morte' && r.centro.em >= tc.huntDesde)) {
+          // Não foi nocaute: a pessoa foi à cidade (para o boss, a loja…). Pausa, sem pular a hunt
+          Object.assign(tc, { hunt: '', espera: 'cidade', esperaDesde: agora, saiu: 0 });
+          tcLog(`a conta foi à cidade (saiu de ${nomeV}): pausei a caça`);
+          return tcSituacao(`pausada: a conta está na cidade; volto a caçar em ${Math.ceil(TC_CIDADE_MS / 1000)} s se ela continuar parada`);
+        }
         tc.pulos[tc.hunt] = { motivo: 'o pokémon caiu ali' };
         tcLog(`a conta voltou ao Centro em ${nomeV} (o pokémon caiu?): pulei essa hunt`);
         tcAvisar(`A conta voltou ao Centro em ${nomeV}. Pulei essa hunt e sigo para a próxima.`);
@@ -5787,9 +6004,9 @@ function tcSalvar(novo) {
   if (typeof novo?.depois === 'boolean') c.depois = novo.depois;
   if (c.ligado && (!antes || c.conta !== contaAntes)) {
     // Ligou (ou trocou de conta): começa do zero na conta escolhida
-    Object.assign(tc, { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: Date.now(), pedida: null, listaEm: 0 });
+    Object.assign(tc, { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: Date.now(), pedida: null, listaEm: 0, espera: '', esperaDesde: 0, saiu: 0, fora: '' });
     tcLog(`ligada na ${cfg.names[c.conta]}, ${c.minutos} min por hunt`);
-  } else if (!c.ligado && antes) { tc.pedida = null; tcLog('desligada'); tcSituacao('desligada'); }
+  } else if (!c.ligado && antes) { Object.assign(tc, { pedida: null, espera: '', esperaDesde: 0, saiu: 0, fora: '' }); tcLog('desligada'); tcSituacao('desligada'); }
   saveCfg();
   tcEnviar();
 }
@@ -6455,7 +6672,7 @@ function abrirCaixa() {
 if (CAIXA_TESTE) global.__pkmCaixa = { verificar: caixaVerificar, painel: caixaPainel, ocupado: () => caixaVerificando, dados: () => caixa };
 
 const twAutos = Array.from({ length: 4 }, () => ({ ultima: null, abertas: [], noAr: 0, erro: '', pontos: {} })); // por conta
-const twAuto = twAutos[TW_AUTO_CONTA]; // a da Conta 1, com o que é só dela (próxima conferência, ⚡ da Kick)
+const twAuto = twAutos[TW_AUTO_CONTA]; // a da Conta 1, com o que é só dela (próxima conferência)
 const KICK_MAX = 2; // lives da Kick que a verificação mantém abertas (a Kick só pontua 2 por vez)
 // Live da Kick travada (21/11/2026, pedido do usuário): aberta pelo app, no ar, e sem ganhar ponto. No log de 13 a 21/11
 // a axt ficou 4 h 30 parada em 1130 e a tftoddy 1 h 30 em 730, ocupando uma das 2 vagas, enquanto a outra rendia os
@@ -6512,7 +6729,7 @@ function twPontosDoTexto(s) {
 }
 const TW_ESTADO_JS = `(() => {
   const v = document.querySelector('video');
-  const p = document.querySelector('[data-test-selector="balance-string"]') || document.querySelector('.community-points-summary button');
+  const p = document.querySelector('[data-test-selector="copo-balance-string"]') || document.querySelector('[data-test-selector="balance-string"]') || document.querySelector('.community-points-summary button');
   const aviso = document.querySelector('[data-a-target="content-classification-gate-overlay-start-watching-button"], [data-a-target="player-overlay-mature-accept"]');
   const codec = /codecs="?([a-z0-9]+)/i.exec((window.__pkmCodecs || []).filter(t => /^video/i.test(t)).at(-1) || '')?.[1] || '';
   const tocando = !!v && !v.paused && v.readyState >= 2;
@@ -6597,7 +6814,8 @@ function twTelaEnviar(i) {
   wc.executeJavaScript(`window.__pkmTelaPontos?.(${JSON.stringify(dados)}); 0`).catch(() => {});
 }
 const TW_SALDO_IDADE = 6 * 3600e3;
-const TW_SALDO_JS = `(document.querySelector('[data-test-selector="balance-string"]') || document.querySelector('.community-points-summary button'))?.textContent ?? null`;
+// Em 20/12/2026 a Twitch trocou balance-string por copo-balance-string. O botão inteiro junta os Bits na frente ("0" + "3,2 mil"), por isso fica por último
+const TW_SALDO_JS = `(document.querySelector('[data-test-selector="copo-balance-string"]') || document.querySelector('[data-test-selector="balance-string"]') || document.querySelector('.community-points-summary button'))?.textContent ?? null`;
 // A janela escondida da leitura em curso. Fecha junto com a principal (`win.on('close')`): o app só sai quando não sobra
 // nenhuma janela, e com ela aberta ficaria rodando sem ninguém ver.
 let twSaldoJanela = null;
@@ -6783,10 +7001,11 @@ async function kkSegue(i, slug) {
 }
 let twSegRodando = false;
 async function twSeguirConferir() {
-  if (cfg.twitch.seguir !== true || twSegRodando || cfg.twitch.pausado) return;
+  if (twSegRodando || cfg.twitch.pausado) return;
   twSegRodando = true;
   try {
     for (let i = 0; i < TOTAL; i++) {
+      if (!twMarcas(i).seguir) continue;
       const log = { twitch: await twUsuario(i), kick: await kickLogado(i) };
       for (const c of [...cfg.twitch.canais[i]]) {
         const id = canalId(c), k = `${i}|${id}`, v = twViews[i].get(id), wc = v?.webContents, t = twSegTent.get(k) ?? { n: 0, ate: 0 };
@@ -6814,17 +7033,20 @@ async function twSeguirConferir() {
 // automático"). O jogo vende 3 bônus de 1 h (XP, captura e shiny) por pontos do canal, resgatados numa recompensa do
 // canal oficial na Kick; o jogo credita quando a Kick avisa (as horas acumulam). Ligado no ⚡ da barra de lives (vem
 // desligado: gasta pontos, e os termos da Kick, como os da Twitch, não gostam de meios automáticos; quem decide é o
-// dono). A cada 2 min, na Conta 1 (a que tem a Kick logada e vinculada no jogo): o bônus que está desligado ou com menos
+// dono). A cada 2 min, em cada conta com ele ligado e a Kick logada e vinculada no jogo (até 21/12/2026, só na Conta 1): o bônus desligado ou com menos
 // de 10 min é resgatado no canal oficial com mais pontos que pague o custo. Ordem: shiny, captura, XP. Os pontos de cada
 // canal são separados, então um canal pobre não segura os outros. O pedido é o mesmo que o site da Kick faz ao clicar
-// em "Resgatar" (POST /api/v2/channels/<canal>/rewards/<id>/redeem com um transaction_id ULID), com o login da Conta 1.
+// em "Resgatar" (POST /api/v2/channels/<canal>/rewards/<id>/redeem com um transaction_id ULID), com o login da conta.
 const KK_RES_MS = VEND_TESTE ? 300 : 2 * 60000;
 const KK_RES_FOLGA = 10 * 60000;        // resgata quando falta menos que isto
 const KK_RES_ORDEM = ['shiny', 'captura', 'xp'];
 const KK_RES_TITULO = { xp: /\bxp\b/i, captura: /captur/i, shiny: /shiny/i };
 let kkResRodando = false;
 const kkRecompensasCache = new Map(); // slug -> { em, lista }
-const kkResHoje = () => (cfg.twitch.kickResDia?.dia === repHoje() ? cfg.twitch.kickResDia.n : 0);
+// Quantos resgates hoje: { dia, n, por: { conta: n } }. Sem a conta, o total
+const diaQtd = (d, i) => (d?.dia !== repHoje() ? 0 : i === undefined ? d.n : d.por?.[i] ?? 0);
+const diaMais = (d, i) => { const h = d?.dia === repHoje() ? d : { dia: repHoje(), n: 0 }; return { ...h, n: h.n + 1, por: { ...h.por, [i]: (h.por?.[i] ?? 0) + 1 } }; };
+const kkResHoje = i => diaQtd(cfg.twitch.kickResDia, i);
 function ulid(agora = Date.now()) {
   const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   let t = '', x = agora;
@@ -6835,22 +7057,49 @@ function ulid(agora = Date.now()) {
 }
 // Quais resgatar agora: [{ tipo, slug, custo }]. `ate` junta o que o jogo diz (kk.bonus) com o que o app já resgatou e o
 // jogo ainda não mostrou; `pontos` é o saldo de cada canal (gasta do saldo ao escolher, para não contar o mesmo duas vezes).
-// Os bônus que a pessoa marcou no menu do ⚡ (todos, se nunca mexeu)
-const kkResTipos = () => (Array.isArray(cfg.twitch.kickResTipos) ? cfg.twitch.kickResTipos : KK_RES_ORDEM).filter(t => KK_RES_ORDEM.includes(t));
-function kkResEscolher(kk, pontos, local = {}, agora = Date.now(), tipos = KK_RES_ORDEM) {
-  if (!kk || !(kk.vinculado ?? !!kk.login)) return [];
-  const saldo = { ...pontos }, canais = (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)).filter(s => !twBloqueada('kick:' + s)), out = [];
+// As marcações do menu do ⚡ são de cada conta (21/12/2026, pedido do dono: "tá ficando a marcação para todas as contas, precisa ser
+// separado"): cfg.twitch.marcas[conta]. A conta que ainda não tem as dela começa com as antigas, que valiam para todas. A exceção é
+// o resgate da Kick: ele só rodava na Conta 1, então nas outras começa desligado, para não gastar pontos que ninguém mandou gastar.
+const TW_SEGUIR_PADRAO = false;
+const TW_PACOTE_PADRAO = false; // sem o bônus de 1 h da Twitch em nenhum canal, resgatar o pacote de 10 h
+const bonusTipos = (lista, padrao) => (Array.isArray(lista) ? lista : padrao).filter(t => KK_RES_ORDEM.includes(t));
+function twMarcas(i) {
+  const m = (cfg.twitch.marcas ??= {}), t = cfg.twitch;
+  if (!m[i]) {
+    const kick = bonusTipos(t.kickResTipos, KK_RES_ORDEM);
+    m[i] = {
+      kickRes: i === TW_AUTO_CONTA && !!t.kickRes, kickResTipos: kick,
+      twRes: !!t.twRes, twResTipos: bonusTipos(t.twResTipos, kick),
+      kickDia: t.kickDia !== false, seguir: t.seguir ?? TW_SEGUIR_PADRAO
+    };
+  }
+  m[i].twPacote ??= TW_PACOTE_PADRAO;
+  return m[i];
+}
+const kkResTipos = i => bonusTipos(twMarcas(i).kickResTipos, KK_RES_ORDEM);
+const twResTipos = i => bonusTipos(twMarcas(i).twResTipos, KK_RES_ORDEM);
+// O preço de cada bônus, para o menu do ⚡: o último que o jogo mostrou, ou o de 20/12/2026
+const bonusCustos = { kick: { shiny: 1000, captura: 500, xp: 200 }, twitch: { shiny: 1000, captura: 500, xp: 300 } };
+const bonusCustosGuardar = (plat, b) => { for (const r of Array.isArray(b?.recompensas) ? b.recompensas : []) if (KK_RES_ORDEM.includes(r?.tipo) && Number(r.custo) > 0) bonusCustos[plat][r.tipo] = Number(r.custo); };
+// Vale para as duas plataformas (o bloco `kick` e o `twitch` do jogo têm o mesmo formato): `canais` são os ids dos canais
+// oficiais com as recompensas do jogo, e `slug` na saída é o canal escolhido (o login, na Twitch)
+function bonusEscolher(b, canais, pontos, local = {}, agora = Date.now(), tipos = KK_RES_ORDEM) {
+  if (!b || !(b.vinculado ?? !!b.login)) return [];
+  const saldo = { ...pontos }, out = [];
   for (const tipo of KK_RES_ORDEM.filter(t => tipos.includes(t))) {
-    const r = (kk.recompensas ?? []).find(x => x.tipo === tipo), custo = Number(r?.custo) || 0;
+    const r = (b.recompensas ?? []).find(x => x.tipo === tipo), custo = Number(r?.custo) || 0;
     if (!custo) continue;
-    const ate = Math.max(Number(kk.bonus?.[tipo]) || 0, Number(local[tipo]) || 0);
+    const ate = Math.max(Number(b.bonus?.[tipo]) || 0, Number(local[tipo]) || 0);
     if (ate - agora >= KK_RES_FOLGA) continue;
-    const slug = canais.filter(s => (saldo[s] ?? 0) >= custo).sort((a, b) => saldo[b] - saldo[a])[0];
+    const slug = canais.filter(s => (saldo[s] ?? 0) >= custo).sort((x, y) => saldo[y] - saldo[x])[0];
     if (!slug) continue;
     saldo[slug] -= custo;
     out.push({ tipo, slug, custo });
   }
   return out;
+}
+function kkResEscolher(kk, pontos, local = {}, agora = Date.now(), tipos = KK_RES_ORDEM) {
+  return bonusEscolher(kk, (kk?.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)).filter(s => !twBloqueada('kick:' + s)), pontos, local, agora, tipos);
 }
 async function kickToken(ses) {
   try {
@@ -6872,47 +7121,256 @@ async function kkRecompensaDo(ses, slug, tipo, custo) {
   const ok = x => x.is_enabled !== false && !x.is_paused && !x.is_user_input_required && KK_RES_TITULO[tipo].test(String(x.title ?? '')) && !/\(\s*\d+\s*h\s*\)/i.test(String(x.title ?? ''));
   return c.lista.find(x => ok(x) && Number(x.cost) === custo) ?? null;
 }
+async function kkResgatarConta(i) {
+  const a = twAutos[i], wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return;
+  const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
+  if (!tok) { a.kickRes = 'sem login da Kick no app'; return; }
+  const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
+  bonusCustosGuardar('kick', kk);
+  if (!kk || !(kk.vinculado ?? !!kk.login)) { a.kickRes = 'a Kick não está vinculada no jogo'; return; }
+  const local = (twSaldos(i).kickResAte ??= {}), tipos = kkResTipos(i);
+  // Só pede os saldos quando algum bônus está para acabar
+  const precisa = tipos.some(t => (kk.recompensas ?? []).some(r => r.tipo === t) && Math.max(Number(kk.bonus?.[t]) || 0, Number(local[t]) || 0) - Date.now() < KK_RES_FOLGA);
+  if (!precisa) { a.kickRes = ''; return; }
+  const pontos = await kickPontos(i, (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
+  for (const [s, n] of Object.entries(pontos)) a.pontos[`kick:${s}`] = n;
+  twGanhoAnotar();
+  const fila = kkResEscolher(kk, pontos, local, Date.now(), tipos);
+  a.kickRes = fila.length ? '' : 'nenhum canal com pontos para o bônus que falta';
+  for (const { tipo, slug, custo } of fila) {
+    const rec = await kkRecompensaDo(ses, slug, tipo, custo);
+    if (!rec) { twAutoLog(`Conta ${i + 1}: Kick: ${slug} não tem a recompensa de ${tipo} do jogo; pulei`); continue; }
+    const r = await ses.fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/rewards/${encodeURIComponent(rec.id)}/redeem`, {
+      method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+      body: JSON.stringify({ transaction_id: ulid(), message: '' })
+    });
+    const txt = (await r.text().catch(() => '')).slice(0, 300);
+    if (!r.ok) { twAutoLog(`Conta ${i + 1}: Kick: resgate de ${tipo} em ${slug} recusado (${r.status}: ${txt})`); a.kickRes = `a Kick recusou o resgate (${r.status})`; continue; }
+    const minutos = Number(kk.minutos) || 60;
+    local[tipo] = Math.max(Number(kk.bonus?.[tipo]) || 0, Number(local[tipo]) || 0, Date.now()) + minutos * 60000;
+    cfg.twitch.kickResDia = diaMais(cfg.twitch.kickResDia, i);
+    a.pontos[`kick:${slug}`] = (pontos[slug] ?? custo) - custo;
+    saveCfg();
+    twAutoLog(`Conta ${i + 1}: Kick: resgatei o bônus de ${tipo} em ${slug} por ${custo} pontos (${kkResHoje(i)} hoje nesta conta)`);
+    appLog(`kick: conta ${i + 1} resgatou o bônus de ${tipo} em ${slug} (${custo} pontos)`);
+  }
+  pushTwitchState();
+  twTelaEnviar(i);
+}
 async function kkResgatarConferir() {
-  if (!cfg.twitch.kickRes || kkResRodando || cfg.twitch.pausado) return;
+  if (kkResRodando || cfg.twitch.pausado) return;
   kkResRodando = true;
   try {
-    const i = TW_AUTO_CONTA, wc = views[i]?.webContents;
-    if (!wc || wc.isDestroyed() || wc.isLoading()) return;
-    const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
-    if (!kk || !(kk.vinculado ?? !!kk.login)) { twAuto.kickRes = 'a Conta 1 não vinculou a Kick no jogo'; return; }
-    const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
-    if (!tok) { twAuto.kickRes = 'a Conta 1 não está logada na Kick'; return; }
-    const local = (cfg.twitch.kickResAte ??= {});
-    // Só pede os saldos quando algum bônus está para acabar
-    const precisa = kkResTipos().some(t => (kk.recompensas ?? []).some(r => r.tipo === t) && Math.max(Number(kk.bonus?.[t]) || 0, Number(local[t]) || 0) - Date.now() < KK_RES_FOLGA);
-    if (!precisa) { twAuto.kickRes = ''; return; }
-    const pontos = await kickPontos(i, (kk.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
-    for (const [s, n] of Object.entries(pontos)) twAuto.pontos[`kick:${s}`] = n;
-    twGanhoAnotar();
-    const fila = kkResEscolher(kk, pontos, local, Date.now(), kkResTipos());
-    twAuto.kickRes = fila.length ? '' : 'nenhum canal com pontos para o bônus que falta';
-    for (const { tipo, slug, custo } of fila) {
-      const rec = await kkRecompensaDo(ses, slug, tipo, custo);
-      if (!rec) { twAutoLog(`Kick: ${slug} não tem a recompensa de ${tipo} do jogo; pulei`); continue; }
-      const r = await ses.fetch(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}/rewards/${encodeURIComponent(rec.id)}/redeem`, {
-        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${tok}` },
-        body: JSON.stringify({ transaction_id: ulid(), message: '' })
-      });
-      const txt = (await r.text().catch(() => '')).slice(0, 300);
-      if (!r.ok) { twAutoLog(`Kick: resgate de ${tipo} em ${slug} recusado (${r.status}: ${txt})`); twAuto.kickRes = `a Kick recusou o resgate (${r.status})`; continue; }
-      const minutos = Number(kk.minutos) || 60;
-      local[tipo] = Math.max(Number(kk.bonus?.[tipo]) || 0, Number(local[tipo]) || 0, Date.now()) + minutos * 60000;
-      cfg.twitch.kickResDia = { dia: repHoje(), n: kkResHoje() + 1 };
-      twAuto.pontos[`kick:${slug}`] = (pontos[slug] ?? custo) - custo;
-      saveCfg();
-      twAutoLog(`Kick: resgatei o bônus de ${tipo} em ${slug} por ${custo} pontos (${kkResHoje()} hoje)`);
-      appLog(`kick: resgatei o bônus de ${tipo} em ${slug} (${custo} pontos)`);
+    for (let i = 0; i < TOTAL; i++) {
+      if (!twMarcas(i).kickRes) continue;
+      try { await kkResgatarConta(i); } catch (e) { twAutoLog(`Conta ${i + 1}: Kick: o resgate automático deu erro (${e.message})`); }
     }
-    pushTwitchState();
-    twTelaEnviar(i);
-  } catch (e) {
-    twAutoLog(`Kick: o resgate automático deu erro (${e.message})`);
   } finally { kkResRodando = false; }
+}
+
+// ---- ⚡ Resgate automático dos bônus da Twitch (20/12/2026, pedido do dono: "preciso de uma opção para ativar recolha de
+// bônus da Twitch automático"). O mesmo do ⚡ da Kick, com os pontos do canal na Twitch: o jogo vende os mesmos 3 bônus de 1 h
+// numa recompensa dos canais oficiais (em 20/12/2026: XP 300, captura 500, shiny 1000; os pacotes de 3, 5 e 10 h custam o
+// mesmo por hora, então o de 1 h não perde nada) e credita quando a Twitch avisa. Vale para cada conta com a Twitch logada no
+// app e vinculada no jogo, cada uma com os pontos dela. Liga no menu do ⚡ e vem desligado (gasta pontos, e os termos da
+// Twitch proíbem meios automáticos de forma geral: quem decide é o dono). Os bônus de cada uma são marcados à parte (twResTipos).
+// A cada 2 min: o bônus desligado ou com menos de 10 min é resgatado no canal oficial com mais pontos que pague o custo.
+// O canal nem sempre oferece o bônus de 1 h (na madrugada de 22/12/2026 o rodil ficou umas 3 h só com os pacotes, e o app insistia
+// nele): o canal visto sem ele descansa 30 min e o app tenta o próximo. Sem o de 1 h em nenhum canal onde a conta tem pontos, vale o
+// pacote de 10 h (autorizado pelo dono em 22/12/2026), que custa o mesmo por hora; desliga no menu do ⚡, por conta.
+// O app faz o caminho da pessoa, numa janela escondida com o chat do canal (não abre vídeo nem ocupa vaga): "Saldos de Bits
+// e Pontos", a recompensa de título e custo certos e "Resgatar". Os seletores foram lidos na página em 20/12/2026: na lista,
+// cada recompensa tem o título em p[title] e o custo em [data-test-selector="cost"]; na confirmação, o botão é o que tem
+// [data-test-selector="RequiredPoints"]; o saldo exato vem no rótulo do botão de pontos ("Você tem 3240 ...").
+const TW_RES_MS = VEND_TESTE ? 300 : 2 * 60000;
+let twResRodando = false, twResJanela = null;
+const TW_RES_SEM_MS = 30 * 60000, TW_RES_TENTA = 6, TW_PACOTE_H = 10;
+const twResEspera = new Map(); // `${conta}|${tipo}` -> não tenta antes disto (clicou e o resgate não se confirmou)
+const twResCanal = new Map();  // `${conta}|${canal}|${tipo}` -> { ate, sem, pacote }: não tenta neste canal antes de `ate`; `sem` = visto sem o de 1 h; `pacote` = custo do de 10 h (0 = não tem)
+const twResHoje = i => diaQtd(cfg.twitch.twResDia, i);
+const twResPontos = i => Object.fromEntries(Object.entries({ ...(twSaldos(i).pontos ?? {}), ...twAutos[i].pontos }).filter(([k, n]) => !k.startsWith('kick:') && Number.isFinite(Number(n))).map(([k, n]) => [k, Number(n)]));
+const twResCusto = (tw, tipo) => Number((tw?.recompensas ?? []).find(r => r.tipo === tipo)?.custo) || 0;
+// Onde resgatar um bônus agora: { slug, custo, horas }, ou { nota } dizendo por que não dá
+function twResProximo(i, tw, tipo, pontos, agora = Date.now()) {
+  const custo = twResCusto(tw, tipo);
+  if (!custo) return {};
+  const visto = s => { const x = twResCanal.get(`${i}|${s}|${tipo}`); return x && agora < x.ate ? x : null; };
+  const canais = (tw.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.login)).filter(l => l && !twBloqueada(l) && (pontos[l] ?? 0) >= custo).sort((x, y) => pontos[y] - pontos[x]);
+  if (!canais.length) return { nota: 'nenhum canal com pontos para o bônus que falta' };
+  const livre = canais.find(s => !visto(s));
+  if (livre) return { slug: livre, custo, horas: 1 };
+  if (!canais.every(s => visto(s).sem)) return { nota: `o resgate de ${tipo} não abriu; tento de novo em até 30 min` };
+  const nota = `nenhum canal tem o bônus de 1 h de ${tipo} agora`;
+  if (!twMarcas(i).twPacote) return { nota };
+  const pac = canais.find(s => visto(s).pacote > 0 && pontos[s] >= visto(s).pacote);
+  return pac ? { slug: pac, custo: visto(pac).pacote, horas: TW_PACOTE_H } : { nota: `${nota}, e não deu para usar o de ${TW_PACOTE_H} h` };
+}
+// A lista de recompensas que a página mostrou vale para os três bônus: o canal sem o de 1 h não precisa ser aberto de novo para cada um
+function twResAnotar(i, slug, tw, itens, agora = Date.now()) {
+  for (const t of KK_RES_ORDEM) {
+    const k = `${i}|${slug}|${t}`, custo = twResCusto(tw, t), meus = itens.filter(x => KK_RES_TITULO[t].test(x.t) && !x.off);
+    if (!custo) continue;
+    if (meus.some(x => x.h === 1 && x.c === custo)) { twResCanal.delete(k); continue; }
+    // O pacote só vale se não sair mais caro por hora do que o de 1 h
+    twResCanal.set(k, { ate: agora + TW_RES_SEM_MS, sem: true, pacote: meus.find(x => x.h === TW_PACOTE_H && x.c > 0 && x.c <= custo * TW_PACOTE_H)?.c ?? 0 });
+  }
+}
+const TW_RES_ABRIR_JS = `(() => {
+  if (document.querySelector('.reward-center__content')) return true;
+  const bs = [...document.querySelectorAll('[data-test-selector="community-points-summary"] button')];
+  const b = bs.find(x => x.querySelector('[data-test-selector="copo-balance-string"], [data-test-selector="balance-string"]')) || bs.find(x => !x.querySelector('.claimable-bonus__icon'));
+  if (!b) return false;
+  b.click();
+  return true;
+})()`;
+// O saldo exato: o botão de pontos dentro da lista diz o número inteiro no rótulo
+const TW_RES_SALDO_JS = `(() => {
+  const c = document.querySelector('.reward-center__content');
+  for (const b of c ? c.querySelectorAll('button[aria-label]') : []) {
+    const m = /\\d[\\d.,\\s]*/.exec(b.getAttribute('aria-label'));
+    if (m) return Number(m[0].replace(/\\D/g, ''));
+  }
+  return null;
+})()`;
+const twResItemJs = (tipo, custo, horas = 1) => `(() => {
+  const c = document.querySelector('.reward-center__content');
+  if (!c) return { espera: 'a lista não abriu' };
+  const itens = [...c.querySelectorAll('[class*="rewardListItem"]')];
+  if (!itens.length) return { espera: 'a lista está vazia' };
+  const re = new RegExp(${JSON.stringify(KK_RES_TITULO[tipo]?.source ?? '$^')}, 'i');
+  const tit = x => (x.querySelector('p[title]')?.getAttribute('title') ?? '').trim();
+  const custo = x => Number((x.querySelector('[data-test-selector="cost"]')?.textContent ?? '').replace(/\\D/g, ''));
+  const horas = x => Number(/\\(\\s*(\\d+)\\s*h\\s*\\)/i.exec(tit(x))?.[1] ?? 1); // "(10h)" no título é um pacote
+  const off = x => { const b = x.querySelector('button'); return !b || b.disabled; };
+  const lista = itens.slice(0, 60).map(x => ({ t: tit(x), c: custo(x), h: horas(x), off: off(x) }));
+  if (${Number(horas) || 1} > 1 && itens.some(x => re.test(tit(x)) && horas(x) === 1 && !off(x))) return { erro: 'o de 1 h voltou', itens: lista };
+  const it = itens.find(x => re.test(tit(x)) && horas(x) === ${Number(horas) || 1} && custo(x) === ${Number(custo) || 0});
+  if (!it) return { erro: 'o canal não tem a recompensa', itens: lista };
+  if (off(it)) return { erro: 'a recompensa está desligada', itens: lista };
+  it.querySelector('button').click();
+  return { titulo: tit(it) };
+})()`;
+const twResConfirmarJs = titulo => `(() => {
+  const c = document.querySelector('.reward-center__content');
+  if (!c) return { erro: 'a lista fechou' };
+  const b = c.querySelector('[data-test-selector="RequiredPoints"]')?.closest('button');
+  if (!b || ![...c.querySelectorAll('p')].some(p => p.textContent.trim() === ${JSON.stringify(String(titulo ?? ''))})) return { espera: true };
+  if (b.disabled) return { erro: 'o botão Resgatar está desligado' };
+  b.click();
+  return { ok: true };
+})()`;
+const TW_RES_TEXTO_JS = `(document.querySelector('.reward-center__content')?.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 300)`;
+// Um resgate na página do chat. Devolve { ok, saldo, depois, texto } ou { erro } (undefined se o app fechou no meio)
+async function twResgatarNaPagina(i, login, tipo, custo, horas = 1) {
+  const w = twResJanela = new BrowserWindow({ show: false, width: 420, height: 800, webPreferences: { partition: `persist:conta${i + 1}`, sandbox: true, contextIsolation: true, backgroundThrottling: false, spellcheck: false } });
+  w.webContents.setAudioMuted(true);
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.loadURL(`https://www.twitch.tv/popout/${encodeURIComponent(login)}/chat?popout=`).catch(() => {});
+  const js = (c, ms = 3000) => w.isDestroyed() ? Promise.resolve(undefined) : sniperJs(w.webContents, c, ms);
+  const ate = async (fn, ms) => {
+    const fim = Date.now() + (VEND_TESTE ? Math.min(ms, 3000) : ms);
+    let r;
+    while (Date.now() < fim && !w.isDestroyed()) { r = await fn(); if (r) return r; await espera(VEND_TESTE ? 100 : 500); }
+    return w.isDestroyed() ? undefined : r;
+  };
+  try {
+    // A página mostra o botão de pontos quando o saldo chega
+    if (!await ate(async () => /\d/.test((await js(TW_SALDO_JS)) ?? ''), 25000)) return w.isDestroyed() ? undefined : { erro: 'a página não mostrou os pontos' };
+    await espera(VEND_TESTE ? 100 : 1500);
+    let item = await ate(async () => {
+      await js(TW_RES_ABRIR_JS);
+      const r = await js(twResItemJs(tipo, custo, horas));
+      return r && !r.espera ? r : null;
+    }, 15000);
+    if (!item) return w.isDestroyed() ? undefined : { erro: 'a lista de recompensas não abriu' };
+    if (item.erro) return item;
+    const saldo = await js(TW_RES_SALDO_JS);
+    if (Number.isFinite(saldo) && saldo < custo) return { erro: `só ${saldo} pontos`, saldo };
+    const conf = await ate(async () => { const r = await js(twResConfirmarJs(item.titulo)); return r && !r.espera ? r : null; }, 8000);
+    if (!conf) return w.isDestroyed() ? undefined : { erro: 'a confirmação não abriu' };
+    if (conf.erro) return conf;
+    // A Twitch responde pelo servidor: confirmado quando o saldo cai
+    const depois = await ate(async () => { const n = await js(TW_RES_SALDO_JS); return Number.isFinite(n) && Number.isFinite(saldo) && n <= saldo - custo ? n : null; }, 10000);
+    return { ok: !!depois, saldo, depois: depois ?? null, texto: await js(TW_RES_TEXTO_JS) };
+  } finally { if (!w.isDestroyed()) w.destroy(); }
+}
+// O jogo creditou as 10 h? Confere 15 min depois do resgate; se não entraram, desliga os pacotes nesta conta, para não gastar de novo
+function twPacoteConferir(i, tw, local) {
+  const meus = cfg.twitch.twPacotes?.[i];
+  for (const [tipo, p] of Object.entries(meus ?? {})) {
+    if (Date.now() - p.em < 15 * 60000) continue;
+    const jogo = Number(tw.bonus?.[tipo]) || 0, limite = p.ate - 90 * 60000;
+    delete meus[tipo];
+    if (jogo >= limite) twAutoLog(`Conta ${i + 1}: Twitch: o jogo creditou as ${TW_PACOTE_H} h de ${tipo} (${p.slug})`);
+    else if (Date.now() < limite) {
+      local[tipo] = jogo;
+      twMarcas(i).twPacote = false;
+      twAutos[i].twPacote = `o jogo não creditou as ${TW_PACOTE_H} h de ${tipo}; desliguei os pacotes nesta conta`;
+      twAutoLog(`Conta ${i + 1}: Twitch: ${twAutos[i].twPacote} (${p.custo} pontos em ${p.slug})`);
+    }
+    saveCfg();
+  }
+}
+// Os bônus de uma conta. Devolve false se o app fechou no meio
+async function twResgatarConta(i) {
+  const a = twAutos[i], wc = views[i]?.webContents;
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return true;
+  const tw = await sniperJs(wc, 'window.__pkmTwitch?.tw ?? null');
+  bonusCustosGuardar('twitch', tw);
+  if (!tw || !(tw.vinculado ?? !!tw.login)) { a.twRes = 'a Twitch não está vinculada no jogo'; return true; }
+  if (!await twUsuario(i)) { a.twRes = 'sem login da Twitch no app'; return true; }
+  const local = ((cfg.twitch.twResAte ??= {})[i] ??= {}), notas = new Set();
+  twPacoteConferir(i, tw, local);
+  for (const tipo of KK_RES_ORDEM) {
+    for (let n = 0; n < TW_RES_TENTA; n++) {
+      // A marcação pode mudar no meio (cada página leva uns segundos)
+      if (cfg.twitch.pausado || !twMarcas(i).twRes || !twResTipos(i).includes(tipo)) break;
+      const agora = Date.now(), ate = Math.max(Number(tw.bonus?.[tipo]) || 0, Number(local[tipo]) || 0);
+      if (ate - agora >= KK_RES_FOLGA || agora < (twResEspera.get(`${i}|${tipo}`) ?? 0)) break;
+      const { slug, custo, horas, nota } = twResProximo(i, tw, tipo, twResPontos(i), agora);
+      if (!slug) { if (nota) notas.add(nota); break; }
+      if (!win || win.isDestroyed()) return false;
+      const r = await twResgatarNaPagina(i, slug, tipo, custo, horas);
+      if (r === undefined) return false;
+      if (Number.isFinite(r.saldo)) a.pontos[slug] = r.depois ?? r.saldo;
+      const nome = `${tipo}${horas > 1 ? ` de ${horas} h` : ''}`, canal = `${i}|${slug}|${tipo}`;
+      if (r.ok) {
+        local[tipo] = Math.max(ate, Date.now()) + (horas > 1 ? horas * 60 : Number(tw.minutos) || 60) * 60000;
+        if (horas > 1) ((cfg.twitch.twPacotes ??= {})[i] ??= {})[tipo] = { em: Date.now(), ate: local[tipo], slug, custo };
+        cfg.twitch.twResDia = diaMais(cfg.twitch.twResDia, i);
+        saveCfg();
+        twAutoLog(`Conta ${i + 1}: Twitch: resgatei o bônus de ${nome} em ${slug} por ${custo} pontos (${twResHoje(i)} hoje nesta conta)`);
+        appLog(`twitch: conta ${i + 1} resgatou o bônus de ${nome} em ${slug} (${custo} pontos)`);
+      } else if (r.erro) {
+        // Nada foi gasto: este canal descansa 30 min e a volta seguinte tenta o próximo
+        if (r.itens) twResAnotar(i, slug, tw, r.itens);
+        if (horas > 1 && twResCanal.has(canal)) twResCanal.get(canal).pacote = 0;
+        else if (horas === 1 && !twResCanal.has(canal)) twResCanal.set(canal, { ate: Date.now() + TW_RES_SEM_MS, sem: false, pacote: 0 });
+        else if (horas === 1 && !r.itens) Object.assign(twResCanal.get(canal), { ate: Date.now() + TW_RES_SEM_MS, sem: false, pacote: 0 });
+        twAutoLog(`Conta ${i + 1}: Twitch: resgate de ${nome} em ${slug} não feito (${r.erro})${r.itens ? `; recompensas do canal: ${r.itens.slice(0, 30).map(x => `${x.t} ${x.c}${x.off ? ' (desligada)' : ''}`).join(' · ')}` : ''}`);
+      } else {
+        // Clicou e o saldo não caiu: o jogo diz em 15 min se o bônus entrou, sem arriscar gastar duas vezes
+        twResEspera.set(`${i}|${tipo}`, Date.now() + 15 * 60000);
+        twAutoLog(`Conta ${i + 1}: Twitch: cliquei em Resgatar (${nome} em ${slug}) e o saldo não caiu; confiro em 15 min. A página: ${r.texto}`);
+      }
+      await espera(VEND_TESTE ? 50 : 3000);
+    }
+  }
+  a.twRes = [...notas].join('; ');
+  return true;
+}
+async function twResgatarConferir() {
+  if (twResRodando || cfg.twitch.pausado || ![...Array(TOTAL).keys()].some(i => twMarcas(i).twRes)) return;
+  twResRodando = true;
+  try {
+    for (let i = 0; i < TOTAL; i++) if (twMarcas(i).twRes && !await twResgatarConta(i)) return;
+    twGanhoAnotar();
+    pushTwitchState();
+    for (let i = 0; i < TOTAL; i++) twTelaEnviar(i);
+  } catch (e) {
+    twAutoLog(`Twitch: o resgate automático deu erro (${e.message})`);
+  } finally { twResRodando = false; }
 }
 
 // ---- 📦 Daily Reward da Kick sozinho (15/12/2026, pedido do dono: "preciso que tenha esse resgate da Kick automático").
@@ -6925,19 +7383,21 @@ const KK_WEB = 'https://web.kick.com/api';
 let kkDiaRodando = false;
 const kkDiaVisto = new Map(); // conta -> último resumo posto no registro
 const kkDiaRecusa = new Map(); // `${conta}:${id}` -> até quando não tentar de novo
-const kkDiaHoje = () => (cfg.twitch.kickDiaDia?.dia === repHoje() ? cfg.twitch.kickDiaDia.n : 0);
+const kkDiaHoje = i => diaQtd(cfg.twitch.kickDiaDia, i);
 const kkDiaHeaders = tok => ({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${tok}`, referer: 'https://kick.com/', 'x-app-platform': 'web' });
 async function kkDiariaConferir() {
-  if (cfg.twitch.kickDia === false || kkDiaRodando || cfg.twitch.pausado) return;
+  if (kkDiaRodando || cfg.twitch.pausado) return;
   kkDiaRodando = true;
-  const avisos = [];
   try {
-    for (let i = 0; i < cfg.names.length; i++) {
+    for (let i = 0; i < TOTAL; i++) {
+      const a = twAutos[i];
+      a.kickDia = '';
+      if (!twMarcas(i).kickDia) continue;
       const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
       if (!tok) continue;
       const r = await ses.fetch(`${KK_WEB}/v1/gamification/challenges?recurrence=daily`, { headers: kkDiaHeaders(tok) });
       const j = await r.json().catch(() => null);
-      if (!r.ok) { avisos.push(`${cfg.names[i]}: a Kick não mostrou a caixa (${r.status})`); continue; }
+      if (!r.ok) { a.kickDia = `a Kick não mostrou a caixa (${r.status})`; continue; }
       const lista = Array.isArray(j?.data) ? j.data : Array.isArray(j?.data?.challenges) ? j.data.challenges : Array.isArray(j?.challenges) ? j.challenges : Array.isArray(j) ? j : [];
       // No registro só quando muda: o que a Kick mostrou (para saber se a caixa já está pronta ou falta assistir)
       const resumo = lista.map(c => `${c?.name ?? c?.title ?? c?.id}=${c?.status}${c?.condition ? ` ${c.condition.progress}/${c.condition.threshold}` : ''}`).join(', ') || `nada (${JSON.stringify(j).slice(0, 150)})`;
@@ -6951,22 +7411,20 @@ async function kkDiariaConferir() {
         if (!p.ok) {
           kkDiaRecusa.set(chave, Date.now() + 60 * 60000);
           twAutoLog(`Kick: ${cfg.names[i]} — resgate do Daily Reward "${nome}" recusado (${p.status}: ${txt})`);
-          avisos.push(`${cfg.names[i]}: a Kick recusou (${p.status})`);
+          a.kickDia = `a Kick recusou (${p.status})`;
           continue;
         }
         let premio = '';
         try { const w = JSON.parse(txt)?.data?.winner ?? JSON.parse(txt)?.winner; premio = w ? ` — ganhou ${w.name ?? w.title ?? w.type ?? 'um prêmio'}` : ''; } catch {}
-        cfg.twitch.kickDiaDia = { dia: repHoje(), n: kkDiaHoje() + 1 };
+        cfg.twitch.kickDiaDia = diaMais(cfg.twitch.kickDiaDia, i);
         saveCfg();
         twAutoLog(`Kick: ${cfg.names[i]} resgatou o Daily Reward "${nome}"${premio}`);
         appLog(`kick: ${cfg.names[i]} resgatou o daily reward ${c.id}${premio}`);
       }
     }
   } catch (e) {
-    avisos.push(`erro (${e.message})`);
     twAutoLog(`Kick: o Daily Reward automático deu erro (${e.message})`);
   } finally {
-    twAuto.kickDia = avisos.join('; ');
     kkDiaRodando = false;
     pushTwitchState();
   }
@@ -7547,8 +8005,9 @@ async function pushTwitchState() {
     max: twMax, temVista: !!twVistaAtual(), noAr: twNoAr(conta), noArAberto: cfg.twitch.noAr !== false,
     auto: { ...twAutos[conta], proxima: twAuto.proxima },
     bau: { ligado: !!cfg.twitch.bau, hoje: twBauHoje() },
-    kickRes: { ligado: !!cfg.twitch.kickRes, hoje: kkResHoje(), aviso: twAuto.kickRes || '' },
-    kickDia: { ligado: cfg.twitch.kickDia !== false, hoje: kkDiaHoje(), aviso: twAuto.kickDia || '' },
+    kickRes: { ligado: twMarcas(conta).kickRes, hoje: kkResHoje(conta), aviso: twAutos[conta].kickRes || '' },
+    twRes: { ligado: twMarcas(conta).twRes, hoje: twResHoje(conta), aviso: twAutos[conta].twRes || '' },
+    kickDia: { ligado: twMarcas(conta).kickDia, hoje: kkDiaHoje(conta), aviso: twAutos[conta].kickDia || '' },
     pausado: !!cfg.twitch.pausado,
     total: cfg.twitch.canais.reduce((s, l) => s + l.length, 0)
   });
@@ -7881,6 +8340,7 @@ function createWindow() {
     clearInterval(metricsTimer);
     clearInterval(flushTimer);
     if (twSaldoJanela && !twSaldoJanela.isDestroyed()) twSaldoJanela.destroy();
+    if (twResJanela && !twResJanela.isDestroyed()) twResJanela.destroy();
     flushAll(); // grava o login de cada conta antes de fechar
     const [width, height] = win.getSize();
     cfg.bounds = { width, height };
@@ -8008,6 +8468,7 @@ function createWindow() {
   setInterval(() => twBauConferir().catch(() => {}), TW_BAU_MS);
   setInterval(() => twSeguirConferir().catch(e => twAutoLog(`❤ seguir: erro (${e.message})`)), TW_SEG_MS);
   setInterval(() => kkResgatarConferir().catch(() => {}), KK_RES_MS);
+  setInterval(() => twResgatarConferir().catch(() => {}), TW_RES_MS);
   setTimeout(() => kkDiariaConferir().catch(() => {}), 3 * 60000);
   setInterval(() => kkDiariaConferir().catch(() => {}), KK_DIA_MS);
 }
@@ -8215,7 +8676,8 @@ ipcMain.on('fpsVista', () => {
   pushState();
 });
 ipcMain.on('sn:abrir', () => abrirSniper());
-ipcMain.on('pc:abrir', () => abrirPrecos());
+// O Sniper abre o Monitor de Preços já no item escolhido (21/12/2026)
+ipcMain.on('pc:abrir', (_e, foco) => abrirPrecos(Number(foco?.item) > 0 ? { item: Number(foco.item), moeda: foco.moeda === 'gold' ? 'gold' : 'orb' } : undefined));
 // Vendas reais de um item (09/11/2026, pedido do usuário: "qual o valor máximo vendido nos últimos 3 dias" do AoE TM):
 // a Tabela de preços do jogo filtrada pelo item e pela moeda (Conta 1). Lê da mais nova para trás até passar do período
 // (o jogo para na 41ª página, ~1.230 vendas), e tenta também a ordem das mais caras para achar o máximo mesmo quando o
@@ -8442,6 +8904,14 @@ ipcMain.on('pk:abrirAnuncio', (_e, id) => {
   })()`).catch(() => {});
 });
 ipcMain.on('sn:salvar', (_e, novo) => sniperSalvar(novo));
+ipcMain.handle('sn:perfil', (_e, acao, d) => sniperPerfil(acao, d || {}));
+ipcMain.handle('sn:exportar', (_e, d) => sniperExportar(d || {}));
+ipcMain.handle('sn:importar', (_e, d) => sniperImportar(d || {}));
+// "Atualizar preços" no catálogo do Sniper: a mesma leitura do Monitor de Preços (uma consulta), no máximo uma por minuto
+ipcMain.on('sn:precos', async () => {
+  if (!precoColetando && Date.now() - precoUltimaVerificacao >= 60000) { await precoColetar('pedido no Sniper'); precosEnviar(); }
+  sniperLer();
+});
 ipcMain.on('votar', (_e, i) => { if (Number.isInteger(i) && i >= 0 && i < TOTAL) abrirVoto(i); });
 ipcMain.on('tw:login', (_e, plat) => twAbrirLogin(active, plat === 'kick' ? 'kick' : 'twitch'));
 ipcMain.on('tw:auto', () => twAutoVerificar());
@@ -8453,41 +8923,63 @@ ipcMain.on('tw:bau', () => {
   pushTwitchState();
   twBauConferir().catch(() => {});
 });
-// O ⚡ abre um menu: ligar/desligar e quais bônus resgatar
-ipcMain.on('tw:kickRes', () => {
-  const mudou = () => { saveCfg(); pushTwitchState(); kkResgatarConferir().catch(() => {}); };
-  const tipos = kkResTipos(), nomes = { shiny: '✨ Shiny Boost (1000 pontos)', captura: '🎯 Capture Boost (500 pontos)', xp: '⭐ XP (200 pontos)' };
+// O ⚡ abre um menu: ligar/desligar e quais bônus resgatar, com as marcações da conta que está na tela (twMarcas)
+ipcMain.on('tw:kickRes', async () => {
+  const i = active, m = twMarcas(i), a = twAutos[i], quem = `Conta ${i + 1}`;
+  const [kick, twitch] = await Promise.all([kickLogado(i), twUsuario(i)]);
+  if (!win || win.isDestroyed()) return;
+  const mudou = () => { saveCfg(); pushTwitchState(); kkResgatarConferir().catch(() => {}); twResgatarConferir().catch(() => {}); };
+  const nome = { shiny: '✨ Shiny Boost', captura: '🎯 Capture Boost', xp: '⭐ XP' };
+  // Os bônus de cada plataforma, com o preço dela; `chave` é onde a lista fica nas marcações da conta
+  const bonusItens = (plat, tipos, chave, rotulo) => KK_RES_ORDEM.map(t => ({ label: `${nome[t]} (${bonusCustos[plat][t]} pontos)`, type: 'checkbox', checked: tipos.includes(t), click: () => {
+    const novo = tipos.includes(t) ? tipos.filter(x => x !== t) : [...tipos, t];
+    m[chave] = KK_RES_ORDEM.filter(x => novo.includes(x));
+    twAutoLog(`${quem}: resgate da ${rotulo}: bônus marcados ${m[chave].join(', ') || 'nenhum'}`);
+    mudou();
+  } }));
+  const semLogin = plat => ` (esta conta está sem login da ${plat})`;
+  const avisos = [m.kickRes && a.kickRes ? `Kick: ${a.kickRes}` : '', m.twRes && a.twRes ? `Twitch: ${a.twRes}` : '', !m.twPacote && a.twPacote ? `Twitch: ${a.twPacote}` : ''].filter(Boolean);
   Menu.buildFromTemplate([
-    { label: 'Resgatar sozinho os bônus da Kick', type: 'checkbox', checked: !!cfg.twitch.kickRes, click: () => {
-      cfg.twitch.kickRes = !cfg.twitch.kickRes;
-      twAutoLog(`Resgate automático da Kick ${cfg.twitch.kickRes ? 'ligado' : 'desligado'}`);
+    { label: `Marcações só da conta ${i + 1}: ${cfg.names[i].replace(/&/g, '&&')}`, enabled: false },
+    { type: 'separator' },
+    { label: `Resgatar sozinho os bônus da Kick${kick ? '' : semLogin('Kick')}`, type: 'checkbox', checked: m.kickRes, click: () => {
+      m.kickRes = !m.kickRes;
+      twAutoLog(`${quem}: resgate automático da Kick ${m.kickRes ? 'ligado' : 'desligado'}`);
+      mudou();
+    } },
+    { label: 'Bônus da Kick (nesta ordem):', enabled: false },
+    ...bonusItens('kick', kkResTipos(i), 'kickResTipos', 'Kick'),
+    { type: 'separator' },
+    { label: `Resgatar sozinho os bônus da Twitch${twitch ? '' : semLogin('Twitch')}`, type: 'checkbox', checked: m.twRes, click: () => {
+      m.twRes = !m.twRes;
+      twAutoLog(`${quem}: resgate automático da Twitch ${m.twRes ? 'ligado' : 'desligado'}`);
+      mudou();
+    } },
+    { label: 'Bônus da Twitch (nesta ordem):', enabled: false },
+    ...bonusItens('twitch', twResTipos(i), 'twResTipos', 'Twitch'),
+    { label: 'Se nenhum canal tiver o de 1 h, resgatar o de 10 h (10 vezes o preço)', type: 'checkbox', checked: m.twPacote, click: () => {
+      m.twPacote = !m.twPacote;
+      twAutoLog(`${quem}: pacote de ${TW_PACOTE_H} h da Twitch ${m.twPacote ? 'ligado' : 'desligado'}`);
       mudou();
     } },
     { type: 'separator' },
-    { label: 'Quais bônus (nesta ordem):', enabled: false },
-    ...KK_RES_ORDEM.map(t => ({ label: nomes[t], type: 'checkbox', checked: tipos.includes(t), click: () => {
-      const novo = tipos.includes(t) ? tipos.filter(x => x !== t) : [...tipos, t];
-      cfg.twitch.kickResTipos = KK_RES_ORDEM.filter(x => novo.includes(x));
-      twAutoLog(`Resgate da Kick: bônus marcados ${cfg.twitch.kickResTipos.join(', ') || 'nenhum'}`);
-      mudou();
-    } })),
+    { label: `Resgatados hoje nesta conta: ${kkResHoje(i)} na Kick, ${twResHoje(i)} na Twitch`, enabled: false },
+    ...avisos.map(x => ({ label: `⚠ ${x}`, enabled: false })),
     { type: 'separator' },
-    { label: `Resgatados hoje: ${kkResHoje()}`, enabled: false },
-    { type: 'separator' },
-    { label: '📦 Resgatar sozinho o Daily Reward (caixa do dia)', type: 'checkbox', checked: cfg.twitch.kickDia !== false, click: () => {
-      cfg.twitch.kickDia = cfg.twitch.kickDia === false;
-      twAutoLog(`Daily Reward automático da Kick ${cfg.twitch.kickDia ? 'ligado' : 'desligado'}`);
+    { label: '📦 Resgatar sozinho o Daily Reward (caixa do dia)', type: 'checkbox', checked: m.kickDia, click: () => {
+      m.kickDia = !m.kickDia;
+      twAutoLog(`${quem}: Daily Reward automático da Kick ${m.kickDia ? 'ligado' : 'desligado'}`);
       saveCfg(); pushTwitchState(); kkDiariaConferir().catch(() => {});
     } },
-    { label: `Caixas do dia resgatadas hoje: ${kkDiaHoje()}${twAuto.kickDia ? ' · ' + twAuto.kickDia : ''}`, enabled: false },
+    { label: `Caixas do dia resgatadas hoje nesta conta: ${kkDiaHoje(i)}${a.kickDia ? ' · ' + a.kickDia : ''}`, enabled: false },
     { type: 'separator' },
-    { label: '❤ Seguir sozinho os streamers da lista ao abrir a live', type: 'checkbox', checked: cfg.twitch.seguir === true, click: () => {
-      cfg.twitch.seguir = cfg.twitch.seguir !== true;
-      twAutoLog(`Seguir sozinho ${cfg.twitch.seguir ? 'ligado' : 'desligado'}`);
+    { label: '❤ Seguir sozinho os streamers da lista ao abrir a live', type: 'checkbox', checked: m.seguir, click: () => {
+      m.seguir = !m.seguir;
+      twAutoLog(`${quem}: seguir sozinho ${m.seguir ? 'ligado' : 'desligado'}`);
       saveCfg(); twSeguirConferir().catch(() => {});
     } },
     { type: 'separator' },
-    { label: `🚫 Lives bloqueadas (${(cfg.twitch.bloqueadas || []).length})`, enabled: !!(cfg.twitch.bloqueadas || []).length, submenu: (cfg.twitch.bloqueadas || []).length
+    { label: `🚫 Lives bloqueadas em todas as contas (${(cfg.twitch.bloqueadas || []).length})`, enabled: !!(cfg.twitch.bloqueadas || []).length, submenu: (cfg.twitch.bloqueadas || []).length
       ? cfg.twitch.bloqueadas.map(id => ({ label: `Desbloquear ${id.startsWith('kick:') ? id.slice(5) + ' (Kick)' : id + ' (Twitch)'}`, click: () => {
         cfg.twitch.bloqueadas = cfg.twitch.bloqueadas.filter(x => x !== id);
         saveCfg();

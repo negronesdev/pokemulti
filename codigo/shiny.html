@@ -27,6 +27,12 @@
   table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; margin-top:8px; }
   th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--linha); white-space:nowrap; }
   th { color:var(--mut); font-weight:500; font-size:12px; position:sticky; top:0; background:var(--bg); }
+  /* Classificar (22/12/2026): clique no título da coluna ou escolha em "Ordenar" */
+  th.ord { cursor:pointer; user-select:none; } th.ord:hover { color:var(--fg); }
+  th.ord.on { color:var(--ouro); } th.ord.on::after { content:' ▼'; font-size:9px; } th.ord.on.sobe::after { content:' ▲'; }
+  th.n, td.n { text-align:right; } td.n.on { font-weight:700; } td.n.nada { color:var(--mut); }
+  td .p5 { color:var(--ouro); }
+  #sentido { min-width:34px; padding:0 8px; }
   tr.lin { cursor:pointer; }
   tr.lin:hover td { background:#1d1d22; }
   tr.lin.sel td { background:#2a2140; }
@@ -106,6 +112,16 @@
     <option value="ovo">Só de ovo</option>
     <option value="lend">Só lendários e míticos</option>
   </select>
+  <label class="mut ordena" for="ordem">Ordenar:</label>
+  <select id="ordem" class="ordena">
+    <option value="em">Mais novos</option>
+    <option value="nota">Nota</option>
+    <option value="pot">Potência</option>
+    <option value="q">Qualidade</option>
+    <option value="iv">IV total</option>
+    <option value="nivel">Nível</option>
+  </select>
+  <button id="sentido" class="ordena"></button>
   <span class="sp"></span>
   <label class="mut" for="avisar">Avisar no Windows:</label>
   <select id="avisar">
@@ -124,6 +140,9 @@
       o jogo, entram também os anúncios das últimas mensagens do chat. O que saiu com o app fechado não aparece.
       Clique num shiny para ver a ficha dele: o app pede ao jogo pela conta conectada, como o clique no chat do jogo.
       A ficha é a de agora: o pokémon pode ter subido de nível, sido vendido ou solto.<br>
+      <b>Classificar:</b> em 📜 Últimos, clique no título de uma coluna (Nota, Potência, Qualidade, IV total ou Nível) ou use
+      Ordenar. Clicar de novo inverte. Os números são os da ficha guardada logo depois da captura; quem não tem ficha
+      guardada fica no fim da lista.<br>
       <b>Três jeitos de ver</b>, sempre no período e no filtro escolhidos acima: <b>📜 Últimos</b>, um por linha, do mais novo
       ao mais velho; <b>👥 Jogadores</b>, cada jogador com todos os shinies que pegou (o número em dourado é quantos daquele);
       e <b>🐾 Pokémon</b>, cada espécie com quantos saíram e quem pegou. Clique num pokémon para ver a ficha e num jogador para
@@ -137,7 +156,7 @@
     <div class="dica" id="dica"></div>
     <div id="vUlt">
       <table>
-        <thead><tr><th></th><th>Pokémon</th><th>Jogador</th><th>Quando</th></tr></thead>
+        <thead><tr id="cab"><th></th><th>Pokémon</th><th>Jogador</th><th class="ord" data-o="em">Quando</th><th class="ord n" data-o="nota">Nota</th><th class="ord n" data-o="pot">Potência</th><th class="ord n" data-o="q">Qualidade</th><th class="ord n" data-o="iv">IV total</th><th class="ord n" data-o="nivel">Nível</th></tr></thead>
         <tbody id="tb"></tbody>
       </table>
     </div>
@@ -183,6 +202,25 @@
       && (!b || x.nick.toLowerCase().includes(b) || x.nome.toLowerCase().includes(b)));
   }
   const chave = x => `${x.nick}|${x.pk}|${x.em}`;
+  // Classificar pela ficha guardada (x.f). No empate (a potência vai só de 1 a 5) vale a nota, e depois o mais novo
+  const ORDENS = { em: 'data', nota: 'nota', pot: 'potência', q: 'qualidade', iv: 'IV total', nivel: 'nível' };
+  let ordem = 'em', sobe = false;
+  try { const o = JSON.parse(localStorage.getItem('sh-ordem') || '{}'); if (ORDENS[o.por]) { ordem = o.por; sobe = !!o.sobe; } } catch {}
+  const ivSoma = f => (f.ivs ? IVK.reduce((s, [k]) => s + (Number(f.ivs[k]) || 0), 0) : Number(f.ivTotal) || 0);
+  const VALOR = { em: x => x.em, nota: x => x.f?.nota ?? null, pot: x => x.f?.potencia || null, q: x => x.f?.quality || null, iv: x => (x.f && ivSoma(x.f)) || null, nivel: x => x.f?.level || null };
+  function classificar(L) {
+    if (ordem === 'em') return sobe ? L.slice().reverse() : L;
+    const v = VALOR[ordem], com = [], sem = [];
+    for (const x of L) (v(x) == null ? sem : com).push(x);
+    com.sort((a, b) => (sobe ? v(a) - v(b) : v(b) - v(a)) || (b.f.nota ?? -1) - (a.f.nota ?? -1) || b.em - a.em);
+    return com.concat(sem);
+  }
+  function ordenarPor(por, s = false) {
+    ordem = por; sobe = s; mostrar = 300;
+    try { localStorage.setItem('sh-ordem', JSON.stringify({ por, sobe })); } catch {}
+    render();
+    document.querySelector('.lista').scrollTop = 0;
+  }
 
   function render() {
     if (!S) return;
@@ -211,26 +249,34 @@
     $('cJog').textContent = nv(JOG.length);
     $('cPok').textContent = nv(POK.length);
     for (const b of $('abas').children) b.classList.toggle('on', b.dataset.a === aba);
-    $('dica').textContent = DICAS[aba];
+    const V = classificar(L), semFicha = ordem === 'em' ? 0 : L.filter(x => VALOR[ordem](x) == null).length;
+    $('dica').textContent = aba !== 'ult' || ordem === 'em' ? DICAS[aba]
+      : `Classificados por ${ORDENS[ordem]}, ${sobe ? 'do menor para o maior' : 'do maior para o menor'}.${semFicha ? ` ${nv(semFicha)} sem ficha guardada no fim da lista.` : ''}`;
+    document.querySelectorAll('.ordena').forEach(e => { e.hidden = aba !== 'ult'; });
+    $('ordem').value = ordem;
+    $('sentido').textContent = sobe ? '▲' : '▼';
+    $('sentido').title = ordem === 'em' ? (sobe ? 'Do mais velho para o mais novo' : 'Do mais novo para o mais velho') : sobe ? 'Do menor para o maior' : 'Do maior para o menor';
+    for (const th of $('cab').children) if (th.dataset.o) { th.classList.toggle('on', th.dataset.o === ordem); th.classList.toggle('sobe', sobe); }
     $('vUlt').hidden = aba !== 'ult';
     $('vJog').hidden = aba !== 'jog';
     $('vPok').hidden = aba !== 'pok';
     // Os retratos que faltam, só dos que aparecem na aba aberta
-    const vis = aba === 'ult' ? L.slice(0, mostrar).map(x => x.sp)
+    const vis = aba === 'ult' ? V.slice(0, mostrar).map(x => x.sp)
       : aba === 'jog' ? JOG.slice(0, mostrar).flatMap(j => [...j.esp.keys()]) : POK.slice(0, mostrar).map(p => p.sp);
     const faltam = [...new Set(vis.filter(sp => sp > 0 && !(sp in (RET.looks || {})) && !pedidos.has(sp)))];
     if (faltam.length) { faltam.forEach(sp => pedidos.add(sp)); api.shRetratos(faltam); }
     const maisBtn = (n) => n > mostrar ? `<div class="mut" style="text-align:center;padding:10px"><button class="mais">Mostrar mais ${nv(Math.min(300, n - mostrar))}</button></div>` : '';
     const chipPk = (sp, nome, n, ult) => `<span class="chip${sel === chave(ult) ? ' sel' : ''}" data-k="${esc(chave(ult))}" title="${esc(nome)}${n > 1 ? `: ${n} shinies` : ''} · clique para ver a ficha do mais recente">${retrato(sp)}${esc(nome)}${n > 1 ? ` <span class="x">×${n}</span>` : ''}</span>`;
     const maxJ = JOG[0]?.total || 1, maxP = POK[0]?.total || 1;
-    $('vJog').innerHTML = JOG.slice(0, mostrar).map((j, i) => `<div class="grupo">
+    // Só a aba aberta é montada: as outras duas custavam quase todo o tempo de cada clique
+    $('vJog').innerHTML = aba !== 'jog' ? '' : JOG.slice(0, mostrar).map((j, i) => `<div class="grupo">
         <div class="pos">${i + 1}º</div>
         <div class="quem"><b class="nick gente-nome" data-nick="${esc(j.nick)}" style="cursor:pointer" title="Ver só os shinies de ${esc(j.nick)}">${esc(j.nick)}</b>
           <span class="mut">${nv(j.total)} shin${j.total > 1 ? 'ies' : 'y'} · ${nv(j.esp.size)} espécie${j.esp.size > 1 ? 's' : ''}</span>
           <span class="mut">último: ${quando(j.ult.em)}</span><div class="barra" style="width:${Math.max(4, j.total / maxJ * 100).toFixed(0)}%"></div></div>
         <div class="chips">${[...j.esp.values()].sort((a, b) => b.n - a.n || b.ult.em - a.ult.em).map(e => chipPk(e.sp, e.nome, e.n, e.ult)).join('')}</div>
       </div>`).join('') + maisBtn(JOG.length);
-    $('vPok').innerHTML = POK.slice(0, mostrar).map((p, i) => `<div class="grupo pok">
+    $('vPok').innerHTML = aba !== 'pok' ? '' : POK.slice(0, mostrar).map((p, i) => `<div class="grupo pok">
         <div class="pos">${i + 1}º</div>
         <div class="quem"><span class="ret chip-ret" data-k="${esc(chave(p.ult))}" style="cursor:pointer" title="Ver a ficha do mais recente">${retrato(p.sp)}</span>
           <div><b>${esc(p.nome)}</b>${p.ult.mit ? '<span class="tag mit">MÍTICO</span>' : p.ult.lend ? '<span class="tag lend">LENDÁRIO</span>' : ''}
@@ -239,13 +285,15 @@
         <div class="chips">${[...p.gente].sort((a, b) => b[1] - a[1]).map(([nick, n]) => `<span class="chip gente" data-nick="${esc(nick)}" title="Ver só os shinies de ${esc(nick)}">${esc(nick)}${n > 1 ? ` <span class="x">×${n}</span>` : ''}</span>`).join('')}</div>
       </div>`).join('') + maisBtn(POK.length);
     const topo = L[0]?.em || 0;
-    $('tb').innerHTML = L.slice(0, mostrar).map(x => {
-      const k = chave(x);
+    const num = (o, t) => `<td class="n${o === ordem ? ' on' : ''}${t == null ? ' nada' : ''}">${t ?? '—'}</td>`;
+    const dec = (n, a, b) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: a, maximumFractionDigits: b });
+    $('tb').innerHTML = aba !== 'ult' ? '' : V.slice(0, mostrar).map(x => {
+      const k = chave(x), val = Object.fromEntries(Object.keys(ORDENS).map(o => [o, VALOR[o](x)]));
       const tags = (x.ovo ? '<span class="tag ovo">OVO</span>' : '') + (x.mit ? '<span class="tag mit">MÍTICO</span>' : x.lend ? '<span class="tag lend">LENDÁRIO</span>' : '');
       return `<tr class="lin${sel === k ? ' sel' : ''}${x.em > ultimoTopo && ultimoTopo ? ' novo' : ''}" data-k="${esc(k)}">
         <td class="ret">${retrato(x.sp)}</td><td><b>${esc(x.nome)}</b>${tags}</td>
-        <td class="nick">${esc(x.nick)}</td><td>${quando(x.em)}</td></tr>`;
-    }).join('') + (L.length > mostrar ? `<tr><td colspan="4" class="mut" style="text-align:center;padding:10px"><button class="mais">Mostrar mais ${nv(Math.min(300, L.length - mostrar))}</button></td></tr>` : '');
+        <td class="nick">${esc(x.nick)}</td><td>${quando(x.em)}</td>${num('nota', val.nota == null ? null : dec(val.nota, 2, 2))}${num('pot', val.pot ? `${val.pot} <span class="${val.pot >= 5 ? 'p5' : 'mut'}">★</span>` : null)}${num('q', val.q ? dec(val.q, 2, 3) : null)}${num('iv', val.iv ? nv(val.iv) : null)}${num('nivel', val.nivel ? nv(val.nivel) : null)}</tr>`;
+    }).join('') + (L.length > mostrar ? `<tr><td colspan="9" class="mut" style="text-align:center;padding:10px"><button class="mais">Mostrar mais ${nv(Math.min(300, L.length - mostrar))}</button></td></tr>` : '');
     ultimoTopo = Math.max(ultimoTopo, topo);
     $('vazio').hidden = L.length > 0;
     $('vazio').innerHTML = S.lista.length ? 'Nenhum shiny com esses filtros.' : 'Nenhum shiny registrado ainda.<br>Deixe pelo menos uma conta aberta no jogo: cada shiny anunciado no chat entra aqui na hora.';
@@ -318,6 +366,9 @@
   }
 
   ['busca', 'periodo', 'tipo'].forEach(id => $(id).addEventListener('input', () => { mostrar = 300; render(); }));
+  $('ordem').onchange = () => ordenarPor($('ordem').value);
+  $('sentido').onclick = () => ordenarPor(ordem, !sobe);
+  $('cab').onclick = e => { const o = e.target.closest('th[data-o]')?.dataset.o; if (o) ordenarPor(o, o === ordem && !sobe); };
   $('avisar').onchange = () => { $('listaAviso').hidden = $('avisar').value !== 'lista'; api.shOpcoes({ avisar: $('avisar').value }); };
   let digita = 0;
   $('listaAviso').oninput = () => { clearTimeout(digita); digita = setTimeout(() => api.shOpcoes({ lista: $('listaAviso').value }), 600); };

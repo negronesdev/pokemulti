@@ -122,14 +122,16 @@
       : 'Baú desligado. Ligado, o app clica sozinho no baú das lives da Twitch com vídeo aberto (+50 pontos a cada 15 min). Nunca gasta pontos.') +
       '\nOs termos da Twitch proíbem meios automáticos de forma geral: ligar é decisão sua.';
 
-    // ⚡ O resgate automático das recompensas do jogo na Kick (bônus de XP, captura e shiny), com os pontos da Conta 1
-    const kr = st.kickRes ?? {};
-    $('kkres').textContent = kr.ligado ? `⚡ ${kr.hoje}` : '⚡';
-    $('kkres').className = (kr.ligado ? 'ligado' : '') + (kr.ligado && kr.aviso ? ' aviso' : '');
-    $('kkres').title = (kr.ligado
-      ? `Resgate da Kick ligado: quando um bônus do jogo (shiny, captura ou XP) está desligado ou com menos de 10 min, o app resgata a recompensa no canal oficial com mais pontos. Resgatados hoje: ${kr.hoje}.${kr.aviso ? `\nAgora: ${kr.aviso}.` : ''}\nClique para desligar.`
-      : 'Resgate da Kick desligado. Ligado, o app gasta os pontos da Kick da Conta 1 nos bônus do jogo (shiny, depois captura, depois XP), sempre que um deles estiver para acabar.') +
-      '\nOs termos da Kick não gostam de meios automáticos: ligar é decisão sua.';
+    // ⚡ O resgate automático das recompensas do jogo (bônus de XP, captura e shiny): na Kick e na Twitch,
+    // com os pontos e as marcações da conta que está na tela (21/12/2026). O número é o que ela resgatou hoje nas duas.
+    const kr = st.kickRes ?? {}, tr = st.twRes ?? {}, algum = kr.ligado || tr.ligado;
+    const avisos = [kr.ligado && kr.aviso ? `Kick: ${kr.aviso}` : '', tr.ligado && tr.aviso ? `Twitch: ${tr.aviso}` : ''].filter(Boolean);
+    $('kkres').textContent = algum ? `⚡ ${(kr.hoje || 0) + (tr.hoje || 0)}` : '⚡';
+    $('kkres').className = (algum ? 'ligado' : '') + (avisos.length ? ' aviso' : '');
+    $('kkres').title = (algum
+      ? `Resgate dos bônus ligado na conta ${st.nome}, ${kr.ligado && tr.ligado ? 'na Kick e na Twitch' : kr.ligado ? 'na Kick' : 'na Twitch'}: quando um bônus do jogo (shiny, captura ou XP) está desligado ou com menos de 10 min, o app resgata a recompensa no canal oficial com mais pontos. Resgatados hoje nesta conta: ${kr.hoje || 0} na Kick, ${tr.hoje || 0} na Twitch.${avisos.length ? `\nAgora: ${avisos.join('; ')}.` : ''}\nClique para escolher. Cada conta tem as próprias marcações.`
+      : `Resgate dos bônus desligado na conta ${st.nome}. Ligado, o app gasta os pontos do canal nos bônus do jogo (shiny, depois captura, depois XP), sempre que um deles estiver para acabar. Clique para escolher. Cada conta tem as próprias marcações.`) +
+      '\nOs termos da Kick e da Twitch não gostam de meios automáticos: ligar é decisão sua.';
     $('kkres').disabled = !!st.pausado;
 
     // 📌 O streamer da live que está na tela
