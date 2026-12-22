@@ -8,21 +8,21 @@ Programa para Windows (e Mac, em teste) que abre até 4 contas do pokeidle.io em
 
 1. Baixe e instale, sem cadastro.
 2. Entre nas suas contas, na própria página do jogo, dentro do programa. Os logins ficam só no seu PC.
-3. Os planos aparecem dentro do programa. O Premium é liberado por uma key: envie o comprovante do Pix pelo WhatsApp ou pelo Instagram e receba a key, ou pague em USDT, na rede Solana, pela aba "Pagar com cripto", e o programa confere o pagamento sozinho e libera o Premium em segundos.
+3. Os planos aparecem dentro do programa. Pague o Premium por Pix ou em USDT, na rede Solana, na tela do próprio programa: ele confere o pagamento sozinho e libera em segundos. Se preferir, pague o Pix, envie o comprovante pelo WhatsApp ou pelo Instagram e receba a key.
 
 ## O código está aberto para você conferir
 
 A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instalador. Qualquer pessoa pode ler e conferir o que ele faz:
 
 - Você entra na própria página do jogo, dentro do programa. O programa não pede e não guarda a sua senha.
-- Os logins e os ajustes ficam na pasta `Documentos\PokeMulti-dados`, no seu PC. Não temos servidor, e nada é enviado para nós.
-- Ele se conecta com o jogo; com a Twitch e a Kick, se você usar as lives; com o IdleHub, se usar o aviso de voto; com o Discord, se ligar os avisos no Discord; com o GitHub, para saber se saiu versão nova; com `pokeidle.io` e `cloudflare.com`, só para conferir a data; e com a rede Solana, só se você ligar o monitor do caixa.
+- Os logins e os ajustes ficam na pasta `Documentos\PokeMulti-dados`, no seu PC. Nada disso é enviado para nós.
+- Ele se conecta com o jogo; com a Twitch e a Kick, se você usar as lives; com o IdleHub, se usar o aviso de voto; com o Discord, se ligar os avisos no Discord; com o GitHub, para saber se saiu versão nova; com `pokeidle.io` e `cloudflare.com`, só para conferir a data; com a rede Solana, só se você ligar o monitor do caixa; e com o nosso serviço de pagamento (`pokemulti-cripto.pokemulti-cripto.workers.dev`), só se você pagar pelo programa. Para o pagamento vão o código do PC, a key atual, se for renovar, e, no Pix, o e-mail que você digitar, que o Mercado Pago exige.
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.1 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.2 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`f0011a2ec826646a6badf2335e92960c16c3ddd0f39b40aa90e52c5c3aa735cd`
+`67c9e07c2a03390b3ac88eb222ebda6f3772b7438fb234c443c8fca55fc92717`
 
 ## Mac (versão de teste)
 

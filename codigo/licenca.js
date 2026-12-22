@@ -82,7 +82,7 @@ async function carregar() {
   const abertos = brutos.map(abrirSelo).filter(Boolean);
   if (!abertos.length) {
     // Nada guardado é a primeira vez. Guardado e ilegível é arquivo mexido ou trazido de outro PC: sem novo teste.
-    st = { inicio: brutos.length ? 0 : null, visto: 0, key: '', oferta: 0, pedido: '' };
+    st = { inicio: brutos.length ? 0 : null, visto: 0, key: '', oferta: 0, pedido: '', pix: '' };
     if (brutos.length) appLog('licença: estado ilegível (mexido ou de outro PC); sem novo teste');
     return;
   }
@@ -92,7 +92,8 @@ async function carregar() {
     visto: Math.max(...abertos.map(o => o.visto ?? 0)),
     key: keys[0]?.key ?? '',
     oferta: Math.max(...abertos.map(o => o.oferta ?? 0)), // o dia em que a tela do Premium abriu sozinha pela última vez
-    pedido: abertos.find(o => o.pedido)?.pedido ?? '' // os pedidos em cripto ainda abertos (ids separados por vírgula)
+    pedido: abertos.find(o => o.pedido)?.pedido ?? '', // os pedidos em cripto ainda abertos (ids separados por vírgula)
+    pix: abertos.find(o => o.pix)?.pix ?? ''           // e os do Pix automático
   };
 }
 function salvar() {
@@ -223,7 +224,7 @@ async function aplicar(txt) {
   await Promise.race([acertarHora(), espera(3000)]);
   if (F.fimDoDia(k.ateDia) <= agora()) return { ok: false, erro: `Esta key venceu em ${F.dataDoDia(k.ateDia)}. Peça uma nova.` };
   const atual = keyDestePc(st.key);
-  if (atual && atual.ateDia >= k.ateDia) return { ok: true, ateTxt: F.dataDoDia(atual.ateDia), reabrindo: false };
+  if (atual && atual.ateDia >= k.ateDia) return { ok: true, ateTxt: F.dataDoDia(atual.ateDia), reabrindo: false, repetida: true };
   st.key = k.key;
   salvar();
   appLog(`licença: key aplicada, vale até ${F.dataDoDia(k.ateDia)}`);
@@ -237,17 +238,17 @@ async function aplicar(txt) {
 // Daqui só saem o código do PC e a key atual (para renovar somando os dias). O pedido aberto fica guardado: quem pagou e
 // fechou o app recebe a key na próxima abertura.
 const WORKER = String(CFG.cripto?.worker ?? '').replace(/\/+$/, '');
-async function chamarWorker(metodo, rota, corpo) {
-  const r = await net.fetch(WORKER + rota, { method: metodo, cache: 'no-store', headers: { 'content-type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
+async function chamarWorker(metodo, rota, corpo, base = WORKER) {
+  const r = await net.fetch(base + rota, { method: metodo, cache: 'no-store', headers: { 'content-type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.erro || `o serviço respondeu ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(j.erro || `o serviço respondeu ${r.status}`), { http: r.status });
   return j;
 }
 // Dois planos (20/11/2026, pedido do dono): mensal e permanente. Cada plano tem o seu pedido; os dois ficam guardados,
 // porque a pessoa pode ter pago um e trocado de plano na tela antes de confirmar.
 let pedidoCripto = null;
-const pedidosGuardados = () => String(st.pedido || '').split(',').filter(Boolean);
-function guardarPedidos(ids) { const t = [...new Set(ids)].slice(-4).join(','); if (t !== st.pedido) { st.pedido = t; salvar(); } }
+const pedidosGuardados = (campo = 'pedido') => String(st[campo] || '').split(',').filter(Boolean);
+function guardarPedidos(ids, campo = 'pedido') { const t = [...new Set(ids)].slice(-4).join(','); if (t !== st[campo]) { st[campo] = t; salvar(); } }
 async function criptoPedido(plano) {
   if (!WORKER) return { ok: false, erro: 'O pagamento em cripto não está disponível nesta versão.' };
   try {
@@ -281,7 +282,50 @@ async function criptoConferir() {
   }
   return { pago: false, expirado };
 }
+// ---- Pix automático (22/12/2026, pedido do dono): o mesmo Worker cobra pelo Mercado Pago e devolve a key sozinho.
+// Daqui saem o código do PC, a key atual (para somar os dias) e o e-mail que a pessoa digita, que o Mercado Pago exige e o
+// app não guarda. Sem o endereço em venda-config.json (pixAuto.worker), a tela fica só com o Pix manual, como antes.
+const PIX_WORKER = String(CFG.pixAuto?.worker ?? '').replace(/\/+$/, '');
+let pedidoPix = null;
+async function pixPedido(email) {
+  if (!PIX_WORKER) return { ok: false, erro: 'O Pix automático não está disponível nesta versão.' };
+  try {
+    pedidoPix = await chamarWorker('POST', '/pix/pedido', { codigo, email: String(email ?? '').trim(), key: keyDestePc(st.key)?.key || '' }, PIX_WORKER);
+    guardarPedidos([...pedidosGuardados('pix'), pedidoPix.id], 'pix');
+    appLog(`licença: pedido de Pix ${pedidoPix.id} (R$ ${pedidoPix.preco}, ${pedidoPix.dias} dias)`);
+    return { ok: true, ...pedidoPix };
+  } catch (e) {
+    appLog(`licença: pedido de Pix falhou: ${e?.message}`);
+    return { ok: false, erro: e?.http === 400 ? 'Confira o e-mail e tente de novo.' : e?.http === 409 ? 'Este PC já tem o Premium permanente.'
+      : e?.http === 429 ? 'Muitos pedidos seguidos. Espere alguns minutos e tente de novo.'
+      : 'Não consegui gerar o Pix agora. Tente de novo ou pague enviando o comprovante.' };
+  }
+}
+// Confere os pedidos guardados. Sem pagamento, devolve o último ainda aberto, para a tela mostrar o mesmo QR.
+async function pixConferir() {
+  let aberto = null, expirado = false;
+  for (const id of PIX_WORKER ? pedidosGuardados('pix') : []) {
+    try {
+      const r = await chamarWorker('GET', '/pix/pedido/' + id, undefined, PIX_WORKER);
+      if (!r.pago) {
+        if (r.expirado) { guardarPedidos(pedidosGuardados('pix').filter(x => x !== id), 'pix'); if (id === pedidoPix?.id) expirado = true; }
+        else aberto = r;
+        continue;
+      }
+      appLog(`licença: Pix confirmado (${id})`);
+      const a = await aplicar(r.key);
+      if (a.ok) guardarPedidos(pedidosGuardados('pix').filter(x => x !== id), 'pix');
+      else appLog(`licença: a key do Pix não aplicou: ${a.erro}`);
+      return { pago: true, id, ...a };
+    } catch (e) { if (e?.http === 404) guardarPedidos(pedidosGuardados('pix').filter(x => x !== id), 'pix'); }
+  }
+  if (aberto) pedidoPix = aberto;
+  return { pago: false, expirado, aberto };
+}
 function registrarIpc() {
+  ipcMain.handle('lic:pix:pedido', (_e, email) => pixPedido(email));
+  ipcMain.handle('lic:pix:conferir', () => pixConferir());
+  ipcMain.on('lic:pix:copiar', () => { if (pedidoPix?.qr) clipboard.writeText(pedidoPix.qr); });
   ipcMain.handle('lic:cripto:pedido', (_e, plano) => criptoPedido(plano));
   ipcMain.handle('lic:cripto:conferir', () => criptoConferir());
   ipcMain.on('lic:cripto:copiar', (_e, qual) => {
@@ -293,7 +337,7 @@ function registrarIpc() {
   });
   ipcMain.handle('lic:dados', () => ({
     ...estado(), gratis: !premiumAoAbrir, recurso: recursoPedido, testeDias: TESTE_DIAS, codigo, preco: preco(), periodo: CFG.periodo ?? 'por mês',
-    pix: pixCopiaCola(), whatsapp: !!CFG.whatsapp, instagram: CFG.instagram ?? '', cripto: !!WORKER
+    pix: pixCopiaCola(), whatsapp: !!CFG.whatsapp, instagram: CFG.instagram ?? '', cripto: !!WORKER, pixAuto: !!PIX_WORKER
   }));
   ipcMain.handle('lic:aplicar', (_e, txt) => aplicar(txt));
   ipcMain.on('lic:copiar', (_e, qual) => {
@@ -379,7 +423,12 @@ async function iniciar({ log }) {
   // Pagou em cripto e fechou o app antes de liberar: confere o pedido guardado ao abrir
   if (st.pedido && WORKER) setTimeout(async () => {
     const r = await criptoConferir();
-    if (r.pago && r.ok && Notification.isSupported()) new Notification({ title: 'PokeMulti', body: `Pagamento em cripto confirmado. ${r.perm ? 'Premium permanente' : `Premium até ${r.ateTxt}`}.${r.reabrindo ? ' O app vai reabrir com as ferramentas ligadas.' : ''}` }).show();
+    if (r.pago && r.ok && !r.repetida && Notification.isSupported()) new Notification({ title: 'PokeMulti', body: `Pagamento em cripto confirmado. ${r.perm ? 'Premium permanente' : `Premium até ${r.ateTxt}`}.${r.reabrindo ? ' O app vai reabrir com as ferramentas ligadas.' : ''}` }).show();
+  }, CRIPTO_ESPERA_MS);
+  // O mesmo para o Pix automático
+  if (st.pix && PIX_WORKER) setTimeout(async () => {
+    const r = await pixConferir();
+    if (r.pago && r.ok && !r.repetida && Notification.isSupported()) new Notification({ title: 'PokeMulti', body: `Pix confirmado. Premium até ${r.ateTxt}.${r.reabrindo ? ' O app vai reabrir com as ferramentas ligadas.' : ''}` }).show();
   }, CRIPTO_ESPERA_MS);
   return true;
 }

@@ -7,6 +7,7 @@
 <style>
   :root { --bg:#151515; --card:#1f1f1f; --linha:#333; --fg:#eee; --mut:#a3a3a3; --on:#e2483d; --ok:#3fb950; --erro:#f0706a; }
   * { box-sizing:border-box; }
+  [hidden] { display:none !important; } /* sem isto, as abas (display:flex) apareciam mesmo escondidas */
   html,body { margin:0; min-height:100%; background:var(--bg); color:var(--fg); font:14px system-ui, "Segoe UI", sans-serif; }
   main { max-width:520px; margin:0 auto; padding:20px 16px 24px; }
   h1 { font-size:21px; margin:0 0 6px; }
@@ -37,14 +38,19 @@
   .abas { display:flex; gap:6px; margin:0 0 12px; }
   .abas button { flex:1; }
   .abas button.on { border-color:var(--on); background:#3a1f1d; font-weight:600; }
-  #qrCripto { width:176px; height:176px; flex:none; background:#fff; border-radius:6px; overflow:hidden; }
-  #qrCripto svg { display:block; width:100%; height:100%; }
-  #criptoInfo ul { margin:10px 0 0; padding-left:18px; color:var(--mut); font-size:12.5px; line-height:1.45; }
-  #criptoInfo li { margin-bottom:4px; }
+  #qrCripto, #qrAuto { width:176px; height:176px; flex:none; background:#fff; border-radius:6px; overflow:hidden; }
+  #qrCripto svg, #qrAuto svg { display:block; width:100%; height:100%; }
+  #criptoInfo ul, #autoInfo ul { margin:10px 0 0; padding-left:18px; color:var(--mut); font-size:12.5px; line-height:1.45; }
+  #criptoInfo li, #autoInfo li { margin-bottom:4px; }
   .end { font:12px Consolas, monospace; word-break:break-all; color:var(--mut); margin:6px 0 0; }
-  #criptoStatus { min-height:20px; margin:10px 0 0; line-height:1.4; }
-  #criptoStatus.ok { color:var(--ok); font-weight:600; }
-  #criptoStatus.erro { color:var(--erro); }
+  #criptoStatus, #autoStatus { min-height:20px; margin:10px 0 0; line-height:1.4; }
+  #criptoStatus.ok, #autoStatus.ok { color:var(--ok); font-weight:600; }
+  #criptoStatus.erro, #autoStatus.erro { color:var(--erro); }
+  .campo { flex:1; min-width:190px; height:34px; padding:0 10px; border-radius:6px; border:1px solid var(--linha); background:#000; color:var(--fg); font:inherit; }
+  .campo:focus-visible { outline:2px solid #6cb6ff; outline-offset:1px; }
+  button.solto { height:auto; padding:4px 0; border:0; background:none; color:#6cb6ff; text-decoration:underline; }
+  button.solto:hover { background:none; color:#9ccfff; }
+  .troca { margin:0 0 12px; }
   a.tx { color:#6cb6ff; cursor:pointer; }
 </style>
 </head>
@@ -81,6 +87,34 @@
     </div>
     <p id="criptoStatus" role="status"></p>
   </section>
+  <section id="passoAuto" hidden>
+    <h2>Pague pelo Pix e o Premium liga sozinho</h2>
+    <form id="autoForm" novalidate>
+      <p style="margin:0 0 12px"><span id="precoAuto" style="font-size:24px;font-weight:700"></span> <span id="periodoAuto" style="color:var(--mut)"></span></p>
+      <label for="email" class="dica" style="display:block;margin:0 0 6px">Seu e-mail, para o recibo do Mercado Pago</label>
+      <div class="linha">
+        <input id="email" class="campo" type="email" autocomplete="email" maxlength="128" spellcheck="false">
+        <button id="gerarPix" type="submit">Gerar o Pix</button>
+      </div>
+    </form>
+    <div id="autoInfo" hidden>
+      <div class="pix">
+        <div id="qrAuto" role="img" aria-label="QR Code do Pix"></div>
+        <div>
+          <p id="valorAuto" style="font-size:24px;font-weight:700;margin:0"></p>
+          <p id="diasAuto" style="color:var(--mut);margin:2px 0 10px"></p>
+          <button id="copiarAuto">Copiar Pix copia e cola</button>
+        </div>
+      </div>
+      <ul>
+        <li>Não precisa enviar comprovante. Depois de pagar, a confirmação costuma levar poucos segundos.</li>
+        <li>Pode fechar esta janela: o app confere de novo ao abrir. Este Pix vale por 24 horas.</li>
+        <li>Precisa de ajuda? Fale com a gente pelo botão abaixo e mande este número do pedido: <span id="idAuto" style="user-select:all"></span></li>
+      </ul>
+    </div>
+    <p id="autoStatus" role="status"></p>
+  </section>
+  <p class="troca" id="troca" hidden><button id="trocarPix" class="solto"></button></p>
   <section id="passoPix">
     <h2>1. Pague pelo Pix</h2>
     <div class="pix">
@@ -93,7 +127,7 @@
     </div>
     <p class="dica" id="pixAviso" hidden>Copiado. Cole no aplicativo do seu banco, em Pix copia e cola.</p>
   </section>
-  <section class="soPix">
+  <section class="soPix" id="passoEnviar">
     <h2 id="tituloEnviar">2. Envie o comprovante e o código deste PC</h2>
     <div class="linha">
       <code id="codigo"></code>
@@ -150,6 +184,8 @@
     $('codigo').textContent = d.codigo;
     $('preco').textContent = d.preco;
     $('periodo').textContent = d.preco ? d.periodo : '';
+    $('precoAuto').textContent = d.preco;
+    $('periodoAuto').textContent = $('periodo').textContent;
     if (d.pix) {
       const q = qrcode(0, 'M');
       q.addData(d.pix);
@@ -164,18 +200,27 @@
     $('whats').hidden = !d.whatsapp;
     $('insta').hidden = !d.instagram;
     $('abas').hidden = !d.cripto || d.dias > 36500; // o permanente não precisa pagar mais nada
+    if (d.pixAuto && !(d.dias > 36500)) { pixAuto = true; mostrarAba(false); }
   }
 
   // ---- Pagar com cripto: o pedido sai do serviço de pagamento; o app confere sozinho até liberar
   let pixVisivel = true, conferindo = null, plano = 'mensal';
+  let pixAuto = false, manual = false; // com o Pix automático, o envio do comprovante fica num botão
   function mostrarAba(cripto) {
     $('abaPix').classList.toggle('on', !cripto);
     $('abaCripto').classList.toggle('on', cripto);
     $('passoCripto').hidden = !cripto;
-    $('passoPix').hidden = cripto || !pixVisivel;
+    const auto = pixAuto && !manual && !cripto;
+    $('passoAuto').hidden = !auto;
+    $('troca').hidden = !pixAuto || cripto;
+    $('trocarPix').textContent = manual ? 'Voltar para o Pix automático' : 'Falar com a gente ou enviar o comprovante';
+    $('passoPix').hidden = cripto || auto || !pixVisivel;
     document.querySelectorAll('.soPix').forEach(s => { s.hidden = cripto; });
+    if (auto) $('passoEnviar').hidden = true;
+    if (pixAuto) $('tituloKey').textContent = auto ? 'Já tem uma key? Cole aqui' : pixVisivel ? '3. Cole aqui a key que você receber' : '2. Cole aqui a key que você receber';
     clearInterval(conferindo);
     titulos();
+    if (auto) { $('sub').textContent = $('sub').textContent.replace('são 3 passos:', 'pague abaixo:').replace('São 3 passos:', 'Pague abaixo:'); abrirAuto(); }
     if (cripto) $('sub').textContent = $('sub').textContent.replace('são 3 passos:', 'pague abaixo:').replace('São 3 passos:', 'Pague abaixo:');
     if (cripto) abrirPedido();
   }
@@ -214,6 +259,57 @@
     $('verTx').onclick = () => api.criptoTransacao(r.assinatura);
     if (r.ok && !r.reabrindo) { d = await api.licDados(); titulos(); }
   }
+  // ---- Pix automático: gera o QR, confere sozinho e liga o Premium
+  function statusAuto(txt, classe) { $('autoStatus').textContent = txt; $('autoStatus').className = classe; }
+  function mostrarPix(p) {
+    const q = qrcode(0, 'M');
+    q.addData(p.qr);
+    q.make();
+    $('qrAuto').innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
+    $('valorAuto').textContent = `R$ ${p.preco.replace('.', ',')}`;
+    $('diasAuto').textContent = `${p.dias} dias de Premium`;
+    $('idAuto').textContent = p.id;
+    $('autoForm').hidden = true;
+    $('autoInfo').hidden = false;
+    statusAuto('Aguardando o pagamento. O app confere sozinho a cada poucos segundos.', '');
+    clearInterval(conferindo);
+    conferindo = setInterval(conferirPix, 6000);
+  }
+  // Já havia um Pix aberto (fechou a janela sem pagar, ou pagou agora): mostra o mesmo, ou confirma
+  async function abrirAuto() {
+    $('autoForm').hidden = false;
+    $('autoInfo').hidden = true;
+    statusAuto('', '');
+    const r = await api.pixConferir();
+    if ($('passoAuto').hidden || !$('autoInfo').hidden) return;
+    if (r.pago) return pixPago(r);
+    if (r.aberto) mostrarPix(r.aberto);
+  }
+  async function conferirPix() {
+    const r = await api.pixConferir();
+    if (r.pago) return pixPago(r);
+    if (r.expirado) { clearInterval(conferindo); $('autoForm').hidden = false; $('autoInfo').hidden = true; statusAuto('Este Pix venceu. Gere outro acima.', 'erro'); }
+  }
+  async function pixPago(r) {
+    clearInterval(conferindo);
+    $('autoForm').hidden = $('autoInfo').hidden = true;
+    if (!r.ok) return statusAuto(`Pix confirmado, mas a key não aplicou: ${r.erro} Fale com a gente e envie este número do pedido: ${r.id}`, 'erro');
+    statusAuto(r.reabrindo ? `Pix confirmado! Premium até ${r.ateTxt}. Reabrindo o app com as ferramentas ligadas...` : `Pix confirmado! Premium até ${r.ateTxt}.`, 'ok');
+    if (!r.reabrindo) { d = await api.licDados(); titulos(); }
+  }
+  $('autoForm').onsubmit = async ev => {
+    ev.preventDefault();
+    if (!$('email').value.trim() || !$('email').checkValidity()) return statusAuto('Digite um e-mail válido.', 'erro');
+    $('gerarPix').disabled = true;
+    statusAuto('Gerando o Pix...', '');
+    const p = await api.pixPedido($('email').value);
+    $('gerarPix').disabled = false;
+    if ($('passoAuto').hidden) return;
+    if (!p.ok) return statusAuto(p.erro, 'erro');
+    mostrarPix(p);
+  };
+  $('copiarAuto').onclick = () => { api.pixCopiar(); $('copiarAuto').textContent = 'Copiado'; setTimeout(() => { $('copiarAuto').textContent = 'Copiar Pix copia e cola'; }, 1500); };
+  $('trocarPix').onclick = () => { manual = !manual; mostrarAba(false); };
   $('abaPix').onclick = () => mostrarAba(false);
   $('abaCripto').onclick = () => mostrarAba(true);
   $('planoMensal').onclick = () => { if (plano !== 'mensal') { plano = 'mensal'; abrirPedido(); } };

@@ -1,6 +1,10 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.7.2', data: '22/12/2026', itens: [
+    ['💳 Pix que libera sozinho', 'Na tela do Premium, digite um e-mail, gere o Pix e pague pelo QR ou pelo copia e cola. O app confere sozinho e liga o Premium em segundos, sem precisar mandar comprovante. Pagou e fechou o app? Ele confere de novo ao abrir. O e-mail é uma exigência do Mercado Pago, e o app não guarda.'],
+    ['🔑 Renovar soma os dias', 'Renovando antes de vencer, os 30 dias entram depois do vencimento de hoje: nada se perde. O envio do comprovante continua valendo, no link "Falar com a gente ou enviar o comprovante".']
+  ] },
   { versao: '1.7.1', data: '22/12/2026', itens: [
     ['✨ Ficha dos shinies do servidor', 'No Início, clique num shiny da lista para ver a Nota, os atributos, os IVs, a potência e a qualidade dele. O botão "Abrir no jogo" mostra a ficha dele na tela do jogo.'],
     ['🏁 Forma final já calculada', 'A ficha mostra como o pokémon fica na última evolução, com os mesmos IVs, qualidade, potência e nível: a Nota e os atributos, lado a lado com os de agora. Se houver mais de uma evolução, ou uma Mega, clique no nome para trocar. Vale também para as capturas das suas contas.'],

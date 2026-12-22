@@ -3,6 +3,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   licDados: () => ipcRenderer.invoke('lic:dados'),
   licAplicar: txt => ipcRenderer.invoke('lic:aplicar', txt),
+  pixPedido: email => ipcRenderer.invoke('lic:pix:pedido', email),
+  pixConferir: () => ipcRenderer.invoke('lic:pix:conferir'),
+  pixCopiar: () => ipcRenderer.send('lic:pix:copiar'),
   criptoPedido: plano => ipcRenderer.invoke('lic:cripto:pedido', plano),
   criptoConferir: () => ipcRenderer.invoke('lic:cripto:conferir'),
   criptoCopiar: qual => ipcRenderer.send('lic:cripto:copiar', qual),
