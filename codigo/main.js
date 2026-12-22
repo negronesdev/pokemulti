@@ -3779,13 +3779,67 @@ async function shContaConectada(preferida) {
   }
   return -1;
 }
-function shNota(pk) {
+function shCat() {
   const d = jogoLer();
   if (!d?.especies) return null;
   if (shCatCache?.em !== d.em) shCatCache = { em: d.em, cat: PR.catalogo(d.especies) };
+  return shCatCache.cat;
+}
+// O que as contas do precificador pedem de um pokémon (null se faltar um IV, a qualidade ou a potência)
+function shGenes(pk) {
   const ivs = pk?.ivs && typeof pk.ivs === 'object' ? Object.fromEntries(IV_CHAVES.map(k => [k, Number(pk.ivs[k])])) : null;
-  if (!ivs || !IV_CHAVES.every(k => Number.isInteger(ivs[k]))) return null;
-  try { return shCatCache.cat.nota(Number(pk.speciesId), { ivs, quality: Number(pk.quality ?? pk.qualidade), potencia: Number(pk.potencia), shiny: !!pk.shiny }); } catch { return null; }
+  const quality = Number(pk?.quality ?? pk?.qualidade), potencia = Number(pk?.potencia);
+  if (!ivs || !IV_CHAVES.every(k => Number.isInteger(ivs[k])) || !(quality > 0) || !(potencia >= 1 && potencia <= 5)) return null;
+  return { ivs, quality, potencia, shiny: !!pk.shiny };
+}
+function shNota(pk) {
+  const cat = shCat(), g = shGenes(pk);
+  if (!cat || !g) return null;
+  try { return cat.nota(Number(pk.speciesId), g); } catch { return null; }
+}
+// 📈 A Nota média de cada shiny (22/12/2026, pedido do dono: a seta em quem está acima da média), entre os da mesma
+// espécie que o Monitor viu e guardou a ficha. Com menos de 5 não há média que valha: fica sem seta. Refeita a cada minuto.
+const SH_MEDIA_MIN = 5;
+let shMediaCache = null;
+function shMedia(sp) {
+  const cat = shCat();
+  if (!cat) return null;
+  if (!shMediaCache || Date.now() - shMediaCache.em > 60000 || shMediaCache.cat !== cat) {
+    const m = new Map();
+    for (const x of shLer().lista) {
+      if (x.f?.nota == null) continue;
+      const k = cat.numero(x.f.speciesId || x.sp), a = m.get(k) || { soma: 0, n: 0 };
+      a.soma += x.f.nota; a.n++;
+      m.set(k, a);
+    }
+    shMediaCache = { em: Date.now(), cat, m };
+  }
+  const a = shMediaCache.m.get(cat.numero(sp));
+  return a ? { n: a.n, media: a.n >= SH_MEDIA_MIN ? Math.round(a.soma / a.n * 1000) / 1000 : null } : { n: 0, media: null };
+}
+// Acima da média dos shinies dessa espécie? (true, false, ou null quando não dá para dizer)
+const shAcima = (sp, nota) => { const m = nota != null ? shMedia(sp)?.media : null; return m == null ? null : nota > m; };
+// Na ficha, o HP é o de combate (o hp × 12, o `maxHp` que o jogo mostra)
+const shStatus = st => ({ ...st, hp: Math.max(24, Math.round(st.hp * 12)) });
+// 🏁 A forma final já calculada (22/12/2026, pedido do dono): cada última evolução com os MESMOS IVs, qualidade, potência
+// e nível, com a Nota e os atributos do jogo; e as Megas dela. A 1ª é a mais forte para este pokémon (a do Poder no PvE).
+function shFinais(pk, nivel, refino) {
+  const cat = shCat(), g = shGenes(pk);
+  if (!cat || !g) return null;
+  const sp = cat.numero(pk.speciesId);
+  if (!cat.species.has(sp)) return null;
+  const forma = (id, mega) => { const e = cat.species.get(id); return { sp: id, nome: String(e.n), tipos: (e.t || []).map(String), mega, nota: cat.nota(id, g), stats: shStatus(cat.atributos(g, e, nivel, refino)) }; };
+  const melhor = cat.avaliar(g, sp)?.family, base = cat.megaBase.get(sp) ?? sp;
+  const fins = cat.megaBase.has(sp) ? [] : cat.finais(sp).filter(id => id !== sp).sort((a, b) => (b === melhor) - (a === melhor) || a - b);
+  const megas = [...cat.megaBase].filter(([m, b]) => m !== sp && !cat.megaBase.has(sp) && (b === base || fins.includes(b))).map(([m]) => m);
+  return [...fins.map(id => forma(id, false)), ...megas.map(id => forma(id, true))];
+}
+// O retrato shiny de verdade (o mesmo do Monitor de Shiny); o que faltar é pedido e aparece na próxima vez
+function shRetratoDe(ids) {
+  const d = shinyLer(), r = {};
+  shinyPedir(ids);
+  for (const id of ids) { const img = d.img[d.looks[id]]; if (img) r[id] = img; }
+  return r;
 }
 async function shFicha(nick, pk, conta) {
   if (typeof nick !== 'string' || !nick || !(Number(pk) > 0)) return { erro: 'Esse anúncio não trouxe o número do pokémon.' };
@@ -5384,7 +5438,7 @@ async function inicioDados() {
     const cap = Array.isArray(c.capHoje) ? c.capHoje : null;
     delete c.capHoje;
     if (cap) {
-      for (const p of cap) { const k = c.i + ':' + p.id; if (!inicioNotas.has(k)) inicioNotas.set(k, shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny })); p.nota = inicioNotas.get(k); delete p.ivs; }
+      for (const p of cap) { const k = c.i + ':' + p.id; if (!inicioNotas.has(k)) inicioNotas.set(k, shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny })); p.nota = inicioNotas.get(k); if (p.shiny) { p.acima = shAcima(p.sp, p.nota); p.media = shMedia(p.sp); } delete p.ivs; }
       cap.sort((x, y) => (y.shiny - x.shiny) || ((y.nota ?? -1) - (x.nota ?? -1)) || (y.pot - x.pot) || (y.nivel - x.nivel));
       c.capturas = { n: cap.length, melhores: cap.slice(0, 6) };
       for (const p of cap.slice(0, 12)) topHoje.push({ ...p, conta: c.i, dono: c.nome });
@@ -5399,7 +5453,8 @@ async function inicioDados() {
   for (const c of contas) { const r = pvp?.contas?.[c.nick]?.rank; c.pvp = r ? { rotulo: String(r.rotulo || ''), pontos: Number(r.pontos) || 0, posicao: Number(r.posicao) || 0 } : null; }
   // ✨ Os shinies que o Monitor viu hoje no servidor (todos os jogadores)
   const shHoje = sh.filter(s => s.em >= dia0.getTime());
-  const shServidor = { hoje: shHoje.length, raros: shHoje.filter(s => s.lend || s.mit).length, ultimos: shHoje.slice(-10).reverse().map(s => ({ sp: Number(s.sp) || 0, nome: String(s.nome || ''), nick: String(s.nick || ''), em: s.em, lend: !!(s.lend || s.mit) })) };
+  const shServidor = { hoje: shHoje.length, raros: shHoje.filter(s => s.lend || s.mit).length, ultimos: shHoje.slice(-10).reverse().map(s => ({ sp: Number(s.sp) || 0, nome: String(s.nome || ''), nick: String(s.nick || ''), em: s.em, lend: !!(s.lend || s.mit),
+    pk: Number(s.pk) || 0, nota: s.f?.nota ?? null, acima: shAcima(s.f?.speciesId || s.sp, s.f?.nota), media: shMedia(s.f?.speciesId || s.sp) })) };
   // As lives: cada canal, se está tocando, os pontos e o ganho de hoje
   const lives = [];
   const gd = twGanhoAnotar(), ganho = { twitch: gd.twitch, kick: gd.kick };
@@ -5473,15 +5528,40 @@ ipcMain.handle('inicio:pk', async (_e, i, id) => {
     let ref = p.refino; if (typeof ref === 'string') { try { ref = JSON.parse(ref); } catch (_) { ref = null; } }
     return { pk: { id, sp: Number(p.speciesId) || 0, nome: String(p.nome || ''), apelido: String(p.apelido || ''), nivel: Number(p.level) || 0, shiny: !!p.shiny, pot: Number(p.potencia) || 1,
       q: Number(p.quality ?? p.qualidade) || 0, ivs: so(p.ivs), stats: so(p.stats), hpMax: Number(p.maxHp) || 0, tipos: Array.isArray(p.tipos) ? p.tipos.map(String) : [], zmove: String(p.tmElemental || ''), aoe: !!(p.tmAoe ?? p.tm_aoe),
-      refino: ref && typeof ref === 'object' ? Object.values(ref).reduce((s, x) => s + (Number(x) || 0), 0) : 0, em: t(p.caughtAt ?? p.capturadoEm),
+      refino: ref && typeof ref === 'object' ? Object.values(ref).reduce((s, x) => s + (Number(x) || 0), 0) : 0, ref: ref && typeof ref === 'object' ? so(ref) : null, em: t(p.caughtAt ?? p.capturadoEm),
       onde: p.id === e.activeId ? 'Em campo' : p.slot != null ? 'Na equipe' : Array.isArray(col) ? (col.some(x => Number(x) === id) ? 'Coleção' : 'Depot') : '' } };
   })(${id})`).catch(() => null), espera(4000).then(() => null)]);
   if (!r) return { erro: 'A conta não respondeu agora. Tente de novo.' };
   if (!r.pk) return r;
   const p = r.pk, d = jogoLer();
   if (!p.tipos.length) p.tipos = (d?.especies?.[p.sp]?.t || []).map(String);
-  p.nota = shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny });
+  inicioAnalise(p);
   return r;
+});
+// A Nota, a média dos shinies dessa espécie e a forma final, para a ficha
+function inicioAnalise(p) {
+  const x = { speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny };
+  p.nota ??= shNota(x);
+  p.finais = shFinais(x, p.nivel, p.ref);
+  if (p.shiny) { p.media = shMedia(p.sp); p.acima = shAcima(p.sp, p.nota); p.retratos = shRetratoDe([p.sp, ...(p.finais || []).map(f => f.sp)]); }
+}
+// ✨ A ficha de um shiny do servidor (22/12/2026, pedido do dono: clicar nele no Início e ver os atributos): a que o Monitor
+// guardou logo depois da captura; só quando não há nenhuma é que uma conta aberta pede ao jogo.
+ipcMain.handle('inicio:shiny', async (_e, nick, id) => {
+  id = Number(id); nick = String(nick || '');
+  const acha = () => shLer().lista.find(y => y.pk === id && String(y.nick).toLowerCase() === nick.toLowerCase());
+  let x = id > 0 ? acha() : null;
+  if (!x) return { erro: 'Esse anúncio não trouxe o número do pokémon, então não dá para ver a ficha.' };
+  if (!x.f) { const r = await shFicha(x.nick, x.pk, x.conta).catch(() => null); if (!r?.pokemon) return { erro: r?.erro || 'O jogo não mandou a ficha agora. Tente de novo.' }; x = acha() || x; }
+  const f = x.f, cat = shCat();
+  if (!f) return { erro: 'O jogo não mandou a ficha agora. Tente de novo.' };
+  const sp = cat ? cat.numero(f.speciesId || x.sp) : Number(f.speciesId || x.sp), e = cat?.species.get(sp);
+  const p = { id, sp, nome: f.nome || x.nome, apelido: f.apelido || '', nivel: f.level, shiny: true, pot: f.potencia || 1, q: f.quality, ivs: f.ivs, hpMax: 0, tipos: (e?.t || []).map(String),
+    zmove: f.tmElemental || '', aoe: !!f.tmAoe, refino: 0, em: x.em, ovo: !!x.ovo, nick: x.nick, conta: x.conta, lidaEm: f.em, nota: f.nota ?? null };
+  const g = shGenes({ ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: true });
+  p.stats = e && g ? shStatus(cat.atributos(g, e, p.nivel)) : null;
+  inicioAnalise(p);
+  return { pk: p };
 });
 ipcMain.on('inicio:ferramenta', (_e, qual) => {
   const f = { hunts: () => abrirHunts(), previsao: () => abrirPrevisao(), topcatch: () => abrirTopCatch(), torre: () => abrirTorre(), equipes: () => abrirEquipes(), pokedex: () => abrirPokedex(),

@@ -1,6 +1,11 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.7.1', data: '22/12/2026', itens: [
+    ['✨ Ficha dos shinies do servidor', 'No Início, clique num shiny da lista para ver a Nota, os atributos, os IVs, a potência e a qualidade dele. O botão "Abrir no jogo" mostra a ficha dele na tela do jogo.'],
+    ['🏁 Forma final já calculada', 'A ficha mostra como o pokémon fica na última evolução, com os mesmos IVs, qualidade, potência e nível: a Nota e os atributos, lado a lado com os de agora. Se houver mais de uma evolução, ou uma Mega, clique no nome para trocar. Vale também para as capturas das suas contas.'],
+    ['📈 Nota com seta', 'Cada shiny da lista mostra a Nota, e a seta verde marca quem está acima da média daquela espécie, entre os que o seu Monitor de Shiny já viu. A média aparece a partir de 5 da mesma espécie.']
+  ] },
   { versao: '1.7.0', data: '22/12/2026', itens: [
     ['🎯 Sniper novo', 'Todos os itens do Mercado numa lista, em gemas e em coins, com o mais barato agora, a média de venda e o histórico das últimas duas semanas. Escolha o item, ponha o seu preço máximo e ligue. Seus alvos continuam lá.'],
     ['📋 Todos os itens de uma vez', 'Na aba "Todos os itens" do Sniper, cada item já vem com um preço sugerido: é só ajustar e ligar os que você quer.'],

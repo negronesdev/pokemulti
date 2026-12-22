@@ -143,18 +143,19 @@
   .topcap .tc.shy { border-color:#6a5618; background:linear-gradient(135deg, #2a2412, var(--card)); }
   .topcap .tc .pos { position:absolute; top:5px; left:7px; font-size:10px; font-weight:800; color:var(--mut); }
   .topcap .tc .sp { width:52px; height:52px; display:grid; place-items:center; flex:none; }
-  .topcap .tc .tx { min-width:0; line-height:1.3; padding-right:44px; }
-  .topcap .tc .tx b { display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .topcap .tc .tx { min-width:0; line-height:1.3; flex:1; }
+  .topcap .tc .tx b { display:block; padding-right:48px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .topcap .tc .tx span { display:block; font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .topcap .tc .nota { position:absolute; top:6px; right:8px; font-weight:800; font-size:13px; padding:1px 6px; border-radius:6px; background:#0d0e18; border:1px solid var(--linha2); font-variant-numeric:tabular-nums; color:#ffd24a; }
   .topcap .vazio { color:var(--mut); font-size:12px; }
-  [data-pk] { cursor:pointer; }
+  [data-pk], [data-sh] { cursor:pointer; }
+  .seta { font-style:normal; color:var(--ok); font-size:.8em; margin-left:3px; }
   .topcap .tc:hover { border-color:var(--azul2); background:var(--card2); }
   .melhores .pkh:hover { border-color:var(--azul2); }
   /* 🔎 A ficha do pokémon, por cima do Início */
   #ficha { position:fixed; inset:0; z-index:50; display:grid; place-items:center; background:rgba(5, 6, 12, .72); }
   #ficha[hidden] { display:none; }
-  #ficha .cx { width:min(440px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; background:var(--card); border:1px solid var(--linha2); border-radius:18px; box-shadow:0 24px 70px rgba(0, 0, 0, .6); position:relative; }
+  #ficha .cx { width:min(480px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; background:var(--card); border:1px solid var(--linha2); border-radius:18px; box-shadow:0 24px 70px rgba(0, 0, 0, .6); position:relative; }
   #ficha .cx.shy { border-color:#8a7020; }
   #ficha .fx { position:absolute; top:12px; right:12px; width:30px; height:30px; border-radius:9px; border:1px solid var(--linha2); background:#0d0e18; color:var(--fg); cursor:pointer; font-size:14px; }
   #ficha .fx:hover { background:var(--card3); }
@@ -177,6 +178,20 @@
   #ficha td.iv { width:44%; } #ficha td.iv span { display:flex; align-items:center; gap:9px; }
   #ficha td.iv i { flex:1; height:7px; border-radius:5px; background:#262a45; overflow:hidden; } #ficha td.iv i b { display:block; height:100%; border-radius:5px; }
   #ficha td.iv em { font-style:normal; width:40px; text-align:right; color:var(--mut); font-size:12px; } #ficha td.iv em b { color:var(--fg); }
+  #ficha td.f, #ficha th.f { color:var(--ouro2); }
+  #ficha td:first-child { white-space:nowrap; } #ficha .duas td.v { width:84px; } #ficha .duas td.iv { width:36%; }
+  #ficha .ret img { image-rendering:pixelated; object-fit:contain; }
+  #ficha .nums .mdia { display:block; font-size:10.5px; white-space:nowrap; }
+  #ficha .jafim { margin:10px 18px 0; color:var(--mut); font-size:12px; }
+  #ficha .fim { margin:10px 18px 2px; padding:10px 12px; border-radius:12px; border:1px solid var(--linha2); background:#0f111d; }
+  #ficha .fim .t { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin-bottom:8px; } #ficha .fim .t b { font-size:13px; }
+  #ficha .fim .l { display:flex; align-items:center; gap:12px; }
+  #ficha .fim .ret { width:64px; height:64px; border-radius:12px; }
+  #ficha .fim .n { flex:1; min-width:0; } #ficha .fim .n > b { font-size:16px; } #ficha .fim .tipos { margin-top:4px; }
+  #ficha .fim .nota { text-align:right; } #ficha .fim .nota small { display:block; color:var(--mut); font-size:10px; text-transform:uppercase; letter-spacing:.4px; font-weight:700; } #ficha .fim .nota b { font-size:22px; color:var(--ouro); font-variant-numeric:tabular-nums; }
+  #ficha .formas { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  #ficha .formas button { padding:4px 9px; border-radius:8px; border:1px solid var(--linha2); background:var(--card2); color:var(--fg); cursor:pointer; font:inherit; font-size:12px; font-weight:700; }
+  #ficha .formas button i { font-style:normal; font-weight:600; color:var(--mut); margin-left:5px; } #ficha .formas button.on { border-color:var(--ouro); background:#2a2412; } #ficha .formas button:hover { border-color:var(--azul2); }
   #ficha .pe { display:flex; align-items:center; gap:10px; padding:14px 18px 16px; } #ficha .pe .mut { flex:1; }
   #ficha .pe button { height:32px; padding:0 13px; border-radius:9px; border:1px solid var(--linha2); background:var(--card3); color:var(--fg); cursor:pointer; font:inherit; font-weight:700; flex:none; }
   #ficha .pe button:hover { border-color:var(--azul2); }
@@ -212,6 +227,8 @@
   .fs.raro { border-color:#6a5618; background:linear-gradient(90deg, rgba(255, 210, 63, .14), var(--card2)); }
   .fs .ret { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:radial-gradient(circle, #2a2f4d, #171a2c); flex:none; }
   .fs .tx { min-width:0; flex:1; } .fs .tx b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .fs .tx span { color:var(--mut); font-size:11px; }
+  .fs[data-sh]:hover { border-color:var(--azul2); }
+  .fs .nt { flex:none; font-weight:800; font-size:12.5px; padding:1px 6px; border-radius:6px; background:#0d0e18; border:1px solid var(--linha2); font-variant-numeric:tabular-nums; color:#ffd24a; white-space:nowrap; }
   .fs .h { color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
   .placar { display:flex; align-items:baseline; gap:8px; margin-bottom:10px; }
   .placar b { font-size:30px; font-weight:900; color:var(--ouro); letter-spacing:-.5px; text-shadow:0 0 20px rgba(255, 210, 63, .3); }
@@ -391,14 +408,14 @@
   function melhores(c) {
     const k = c.capturas;
     if (!k) return '';
-    const pks = k.melhores.map(p => `<span data-pk="${c.i}:${p.id}" class="pkh${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''} · clique para ver os status`)}">${spr(p.sp, 36, p.shiny)}${p.nota != null ? `<i class="nt">${p.nota.toFixed(1)}</i>` : ''}</span>`).join('');
+    const pks = k.melhores.map(p => `<span data-pk="${c.i}:${p.id}" class="pkh${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''} · clique para ver os status`)}">${spr(p.sp, 36, p.shiny)}${p.nota != null ? `<i class="nt">${p.nota.toFixed(1)}${p.acima ? '<i class="seta">▲</i>' : ''}</i>` : ''}</span>`).join('');
     return `<div class="melhores"><span class="rot" title="Pokémon que a conta capturou hoje">Capturas hoje<b>${num(k.n)}</b></span>${pks || '<span class="vazio">nenhuma ainda hoje</span>'}</div>`;
   }
   // 🏅 As melhores capturas de hoje, das contas todas juntas
   function topCapturas(d) {
     const t = d.melhoresHoje;
     if (!t) return '';
-    const cards = t.lista.map((p, n) => `<div data-pk="${p.conta}:${p.id}" class="tc${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · ${p.dono} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''} · clique para ver os status`)}"><span class="pos">${n + 1}</span><span class="sp">${spr(p.sp, 48, p.shiny)}</span><span class="tx"><b>${esc(p.nome)}</b><span>${esc(p.dono)}</span><span>Nv ${num(p.nivel)} · P${p.pot}</span></span>${p.nota != null ? `<span class="nota">${p.nota.toFixed(2)}</span>` : ''}</div>`).join('');
+    const cards = t.lista.map((p, n) => `<div data-pk="${p.conta}:${p.id}" class="tc${p.shiny ? ' shy' : ''}" title="${esc(`${p.shiny ? '✨ ' : ''}${p.nome} · ${p.dono} · Nv ${num(p.nivel)} · P${p.pot} · Q ${p.q ? p.q.toFixed(2) : '—'}${p.nota != null ? ` · nota ${p.nota.toFixed(2)}` : ''} · clique para ver os status`)}"><span class="pos">${n + 1}</span><span class="sp">${spr(p.sp, 48, p.shiny)}</span><span class="tx"><b>${esc(p.nome)}</b><span>${esc(p.dono)}</span><span>Nv ${num(p.nivel)} · P${p.pot}</span></span>${p.nota != null ? `<span class="nota"${p.acima ? ' title="Acima da média dos shinies dessa espécie"' : ''}>${p.nota.toFixed(2)}${p.acima ? '<i class="seta">▲</i>' : ''}</span>` : ''}</div>`).join('');
     return `<section class="secTop"><h2>${icone('medalha')} Melhores capturas de hoje <small>todas as contas · ${num(t.n)} capturas</small></h2><div class="topcap">${cards || '<span class="vazio">nenhuma captura ainda hoje</span>'}</div></section>`;
   }
   function linha(c) {
@@ -418,10 +435,16 @@
     </tr>`;
   }
 
+  // A Nota de um shiny contra a média dos shinies dessa espécie que o Monitor viu (a seta ▲ é de quem está acima)
+  function notaTit(x) {
+    if (x.nota == null) return `${x.nome} · ainda sem ficha · clique para pedir ao jogo`;
+    const m = x.media;
+    return `${x.nome} · nota ${x.nota.toFixed(2)}` + (m?.media == null ? '' : x.acima ? ` · acima da média de ${m.media.toFixed(2)} (${num(m.n)} vistos)` : ` · média de ${m.media.toFixed(2)} (${num(m.n)} vistos)`) + ' · clique para ver os atributos e a forma final';
+  }
   function shinyFeed(d) {
     const s = d.shServidor || { hoje: 0, raros: 0, ultimos: [] };
     return `<div class="placar"><b>${num(s.hoje)}</b><span class="mut">shinies vistos hoje no servidor${s.raros ? ` · <span style="color:var(--ouro2)">${s.raros} lendários ou míticos</span>` : ''}</span></div>
-      <div class="feed">${s.ultimos.length ? s.ultimos.map(x => `<div class="fs${x.lend ? ' raro' : ''}"><span class="ret">${spr(x.sp, 34, true)}</span><span class="tx"><b>${esc(x.nome)}</b><span>${esc(x.nick)}</span></span><span class="h">${hora(x.em)}</span></div>`).join('') : '<div class="mut">O Monitor de Shiny ainda não viu nenhum hoje.</div>'}</div>`;
+      <div class="feed">${s.ultimos.length ? s.ultimos.map(x => `<div class="fs${x.lend ? ' raro' : ''}"${x.pk ? ` data-sh="${x.pk}" data-nick="${esc(x.nick)}"` : ''} title="${esc(notaTit(x))}"><span class="ret">${spr(x.sp, 34, true)}</span><span class="tx"><b>${esc(x.nome)}</b><span>${esc(x.nick)}</span></span>${x.nota != null ? `<b class="nt">${x.nota.toFixed(2)}${x.acima ? '<i class="seta">▲</i>' : ''}</b>` : ''}<span class="h">${hora(x.em)}</span></div>`).join('') : '<div class="mut">O Monitor de Shiny ainda não viu nenhum hoje.</div>'}</div>`;
   }
   function monitor(d) {
     const m = d.monitor, p = m.parte, tot = Math.max(1, m.ram);
@@ -492,7 +515,7 @@
     $('status').innerHTML = `<span>CPU ${m.cpu.toFixed(1).replace('.', ',')}%</span><span>RAM ${gb(m.ram)} de ${gb(m.ramPc)}</span><span>PokeIdle ${memTxt(p.contas) || '0 MB'}</span><span>Lives ${memTxt((p.twitch || 0) + (p.kick || 0)) || '0 MB'}</span><span>Placa de vídeo ${memTxt(p.gpu) || '—'}</span><span class="sp">atualizado ${new Date(d.em).toLocaleTimeString('pt-BR')}</span>`;
   }
 
-  $('corpo').addEventListener('click', e => { const k = e.target.closest('[data-pk]'); if (k) return abrirFicha(...k.dataset.pk.split(':').map(Number)); const c = e.target.closest('[data-i]'); if (c) api.inicioConta(Number(c.dataset.i)); });
+  $('corpo').addEventListener('click', e => { const k = e.target.closest('[data-pk]'); if (k) return abrirFicha(...k.dataset.pk.split(':').map(Number)); const s = e.target.closest('[data-sh]'); if (s) return abrirShinyServ(s.dataset.nick, Number(s.dataset.sh)); const c = e.target.closest('[data-i]'); if (c) api.inicioConta(Number(c.dataset.i)); });
   $('layouts').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (!b) return; layout = b.dataset.l; try { localStorage.setItem('inicio-layout', layout); } catch {} if (ultimo) desenhar(ultimo); });
   document.querySelector('aside').addEventListener('click', e => {
     const it = e.target.closest('[data-f]'); if (it) return api.inicioFerramenta(it.dataset.f);
@@ -501,29 +524,50 @@
   // 🔎 A ficha de um pokémon: o que ele tem agora na conta. Fica fora do #corpo, que se redesenha a cada 5 s
   const TIPO_COR = { NORMAL:'#8a8a78', FIRE:'#e0662a', WATER:'#4a7de0', ELECTRIC:'#c9a21a', GRASS:'#5aa83e', ICE:'#58b0b0', FIGHTING:'#b5342c', POISON:'#93409a', GROUND:'#b8963f', FLYING:'#7d6fd6', PSYCHIC:'#e0487a', BUG:'#8a991c', ROCK:'#9c8734', GHOST:'#6a5491', DRAGON:'#6034e0', DARK:'#65503f', STEEL:'#8181a3', FAIRY:'#d06f88' };
   const STATS = [['hp', 'HP'], ['atk', 'Ataque'], ['def', 'Defesa'], ['spAtk', 'Ataque esp.'], ['spDef', 'Defesa esp.'], ['speed', 'Velocidade']];
-  let fichaDe = '';
-  const fecharFicha = () => { fichaDe = ''; $('ficha').hidden = true; };
-  async function abrirFicha(conta, id) {
-    const chave = fichaDe = `${conta}:${id}`, dono = ultimo?.contas?.find(c => c.i === conta)?.nome || '';
-    const caixa = (dentro, shy) => { $('ficha').innerHTML = `<div class="cx${shy ? ' shy' : ''}"><button class="fx" title="Fechar (Esc)">✕</button>${dentro}</div>`; $('ficha').hidden = false; };
-    caixa('<div class="msg">Lendo o pokémon na conta…</div>');
-    const r = await api.inicioPk(conta, id).catch(() => null);
+  let fichaDe = '', fichaP = null;
+  const fecharFicha = () => { fichaDe = ''; fichaP = null; $('ficha').hidden = true; };
+  const caixaFicha = (dentro, shy) => { $('ficha').innerHTML = `<div class="cx${shy ? ' shy' : ''}"><button class="fx" title="Fechar (Esc)">✕</button>${dentro}</div>`; $('ficha').hidden = false; };
+  const abrirFicha = (conta, id) => lerFicha(`${conta}:${id}`, 'Lendo o pokémon na conta…', () => api.inicioPk(conta, id), { dono: ultimo?.contas?.find(c => c.i === conta)?.nome || '', botao: `<button data-conta="${conta}">Ir para a conta</button>` });
+  // ✨ Um shiny do servidor: a ficha que o Monitor de Shiny guardou logo depois da captura
+  const abrirShinyServ = (nick, id) => lerFicha(`sh:${nick}:${id}`, 'Lendo a ficha do shiny…', () => api.inicioShiny(nick, id), { dono: nick, botao: '<button data-jogo title="Abre a ficha dele na tela do jogo, pela conta conectada">Abrir no jogo</button>' });
+  async function lerFicha(chave, lendo, ler, de) {
+    fichaDe = chave; fichaP = null;
+    caixaFicha(`<div class="msg">${lendo}</div>`);
+    const r = await ler().catch(() => null);
     if (fichaDe !== chave) return; // fechou ou clicou em outro enquanto lia
-    if (!r?.pk) return caixa(`<div class="msg">${esc(r?.erro || 'Não deu para ler o pokémon agora.')}</div>`);
-    const p = r.pk, ivT = p.ivs ? STATS.reduce((s, [k]) => s + p.ivs[k], 0) : null, dec = (v, n) => v.toLocaleString('pt-BR', { minimumFractionDigits: n, maximumFractionDigits: n });
+    if (!r?.pk) return caixaFicha(`<div class="msg">${esc(r?.erro || 'Não deu para ler o pokémon agora.')}</div>`);
+    fichaP = { p: r.pk, de, forma: 0 };
+    desenharFicha();
+  }
+  function desenharFicha() {
+    const { p, de, forma } = fichaP, dec = (v, n) => v.toLocaleString('pt-BR', { minimumFractionDigits: n, maximumFractionDigits: n });
+    const ivT = p.ivs ? STATS.reduce((s, [k]) => s + p.ivs[k], 0) : null;
     const temSt = p.stats && STATS.some(([k]) => p.stats[k] > 0), val = k => num(Math.round(k === 'hp' && p.hpMax ? p.hpMax : p.stats[k]));
     const cor = v => v >= 28 ? 'var(--ok)' : v >= 20 ? 'var(--azul2)' : v >= 10 ? 'var(--aviso)' : 'var(--ruim)';
     const extras = [p.zmove && `Z-Move ${p.zmove}`, p.aoe && 'TM AoE', p.refino > 0 && `refino +${num(p.refino)}`].filter(Boolean);
-    caixa(`<div class="topo"><span class="ret">${spr(p.sp, 92, p.shiny)}</span><div><h3>${p.shiny ? '✨ ' : ''}${esc(p.nome)}</h3>
-        <div class="mut">${p.apelido && p.apelido !== p.nome ? `${esc(p.apelido)} · ` : ''}${esc(dono)} · Nv ${num(p.nivel)}${p.onde ? ` · ${esc(p.onde)}` : ''}</div>
-        <div class="tipos">${p.tipos.map(t => `<span style="background:${TIPO_COR[t.toUpperCase()] || '#555'}">${esc(t.toUpperCase())}</span>`).join('')}</div></div></div>
-      <div class="nums"><div class="ouro"><small>Nota</small><b>${p.nota != null ? dec(p.nota, 2) : '—'}</b></div><div><small>Potência</small><b>P${p.pot}</b></div><div><small>Qualidade</small><b>${p.q ? dec(p.q, 3) : '—'}</b></div><div><small>IV total</small><b>${ivT != null ? ivT : '—'}</b><span class="mut"> /192</span></div></div>
-      ${p.ivs || temSt ? `<table><thead><tr><th>Status</th>${temSt ? '<th class="v">Agora</th>' : ''}<th>IV</th></tr></thead><tbody>${STATS.map(([k, n]) => `<tr><td>${n}</td>${temSt ? `<td class="v">${val(k)}</td>` : ''}<td class="iv">${p.ivs ? `<span><i><b style="width:${p.ivs[k] / 32 * 100}%;background:${cor(p.ivs[k])}"></b></i><em><b>${p.ivs[k]}</b>/32</em></span>` : '—'}</td></tr>`).join('')}</tbody></table>` : ''}
-      <div class="pe"><span class="mut">${p.em ? `Capturado em ${new Date(p.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}${extras.length ? `<br>${esc(extras.join(' · '))}` : ''}</span><button data-conta="${conta}">Ir para a conta</button></div>`, p.shiny);
+    const tipos = l => `<div class="tipos">${l.map(t => `<span style="background:${TIPO_COR[t.toUpperCase()] || '#555'}">${esc(t.toUpperCase())}</span>`).join('')}</div>`;
+    const foto = (sp, cx) => p.retratos?.[sp] ? `<img src="${p.retratos[sp]}" alt="" style="width:${cx}px;height:${cx}px">` : spr(sp, cx, p.shiny);
+    // 🏁 A forma final: as últimas evoluções (a 1ª é a mais forte para ele) e as Megas, com os mesmos IVs, qualidade, potência e nível
+    const fs = p.finais || [], f = fs[forma] || null, evolui = fs.some(x => !x.mega);
+    const m = p.media, medTxt = !p.shiny || !m ? '' : m.media != null ? `média ${dec(m.media, 2)}` : 'sem média ainda';
+    const medTit = !medTxt ? '' : m.media != null ? `A média da Nota dos ${num(m.n)} shinies dessa espécie que o Monitor de Shiny já viu` : `O Monitor de Shiny viu ${num(m.n)} dessa espécie com ficha; a média aparece a partir de 5`;
+    const final = !p.finais ? '' : !f ? '<div class="jafim">Já está na forma final.</div>' : `<div class="fim"><div class="t"><b>${f.mega ? 'Com a Mega' : 'Forma final'}</b><span class="mut">${evolui ? 'com os mesmos IVs, qualidade, potência e nível' : 'já está na última evolução'}</span></div>
+        <div class="l"><span class="ret">${foto(f.sp, 56)}</span><div class="n"><b>${esc(f.nome)}</b>${tipos(f.tipos)}</div><div class="nota"><small>Nota</small><b>${f.nota != null ? dec(f.nota, 2) : '—'}</b></div></div>
+        ${fs.length > 1 ? `<div class="formas"${evolui ? ' title="A primeira é a mais forte para este pokémon"' : ''}>${fs.map((x, n) => `<button data-forma="${n}"${n === forma ? ' class="on"' : ''}>${esc(x.nome)}<i>${x.nota != null ? dec(x.nota, 2) : '—'}</i></button>`).join('')}</div>` : ''}</div>`;
+    const colF = f?.stats && temSt;
+    caixaFicha(`<div class="topo"><span class="ret">${foto(p.sp, 92)}</span><div><h3>${p.shiny ? '✨ ' : ''}${esc(p.nome)}</h3>
+        <div class="mut">${p.apelido && p.apelido !== p.nome ? `${esc(p.apelido)} · ` : ''}${esc(de.dono)} · Nv ${num(p.nivel)}${p.onde ? ` · ${esc(p.onde)}` : ''}</div>
+        ${tipos(p.tipos)}</div></div>
+      <div class="nums"><div class="ouro"${medTit ? ` title="${esc(medTit)}"` : ''}><small>Nota</small><b>${p.nota != null ? dec(p.nota, 2) : '—'}</b>${p.acima ? '<i class="seta">▲</i>' : ''}${medTxt ? `<span class="mut mdia">${medTxt}</span>` : ''}</div><div><small>Potência</small><b>P${p.pot}</b></div><div><small>Qualidade</small><b>${p.q ? dec(p.q, 3) : '—'}</b></div><div><small>IV total</small><b>${ivT != null ? ivT : '—'}</b><span class="mut"> /192</span></div></div>
+      ${final}
+      ${p.ivs || temSt ? `<table${colF ? ' class="duas"' : ''}><thead><tr><th>Status</th>${temSt ? '<th class="v">Agora</th>' : ''}${colF ? `<th class="v f">${esc(f.nome)}</th>` : ''}<th>IV</th></tr></thead><tbody>${STATS.map(([k, n]) => `<tr><td>${n}</td>${temSt ? `<td class="v">${val(k)}</td>` : ''}${colF ? `<td class="v f">${num(f.stats[k])}</td>` : ''}<td class="iv">${p.ivs ? `<span><i><b style="width:${p.ivs[k] / 32 * 100}%;background:${cor(p.ivs[k])}"></b></i><em><b>${p.ivs[k]}</b>/32</em></span>` : '—'}</td></tr>`).join('')}</tbody></table>` : ''}
+      <div class="pe"><span class="mut">${p.em ? `${p.ovo ? 'Chocado' : 'Capturado'} em ${new Date(p.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}${extras.length ? `<br>${esc(extras.join(' · '))}` : ''}</span>${de.botao}</div>`, p.shiny);
   }
   $('ficha').addEventListener('click', e => {
-    const b = e.target.closest('[data-conta]');
+    const b = e.target.closest('[data-conta]'), fm = e.target.closest('[data-forma]');
     if (b) { fecharFicha(); return api.inicioConta(Number(b.dataset.conta)); }
+    if (fm && fichaP) { fichaP.forma = Number(fm.dataset.forma); const y = $('ficha').firstElementChild.scrollTop; desenharFicha(); $('ficha').firstElementChild.scrollTop = y; return; }
+    if (e.target.closest('[data-jogo]') && fichaP) { const { nick, id, conta } = fichaP.p; fecharFicha(); return api.shAbrirNoJogo(nick, id, conta); }
     if (e.target === $('ficha') || e.target.closest('.fx')) fecharFicha();
   });
   addEventListener('keydown', e => { if (e.key === 'Escape' && fichaDe) fecharFicha(); });

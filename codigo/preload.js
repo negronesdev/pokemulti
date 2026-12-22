@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('api', {
   inicioAbrir: () => ipcRenderer.send('inicio:abrir'),
   inicioConta: i => ipcRenderer.send('inicio:conta', i),
   inicioPk: (i, id) => ipcRenderer.invoke('inicio:pk', i, id),
+  inicioShiny: (nick, id) => ipcRenderer.invoke('inicio:shiny', nick, id),
   inicioFerramenta: q => ipcRenderer.send('inicio:ferramenta', q),
   onInicio: fn => ipcRenderer.on('inicio', (_e, d) => fn(d)),
   onInicioSpr: fn => ipcRenderer.on('iniciospr', (_e, d) => fn(d)),

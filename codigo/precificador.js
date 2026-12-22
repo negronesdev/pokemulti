@@ -96,12 +96,19 @@ function catalogo(especies) {
     return out;
   }
 
+  // Os 6 atributos no nível dado (statsNoNivel de shared/ginasios.mjs). `refino`: os pontos do refino, que somam na
+  // base; a Velocidade não se refina. O HP de combate é o hp × 12.
+  function atributos(p, e, nivel, refino) {
+    const mult = MULT_POTENCIA[p.potencia - 1] * (p.shiny ? 3 : 1) * (e.l ? 4 : 1), st = {};
+    STATS.forEach((k, i) => { st[k] = Math.round((e.b[i] + (k === 'speed' ? 0 : Number(refino?.[k]) || 0) + 2 * p.ivs[k]) * (nivel / 100) * Math.pow(p.quality, EXPO[i]) * mult); });
+    return st;
+  }
+
   // "Poder no PvE" do jogo (ratingNoNivel de shared/ginasios.mjs) no nível dado: o golpe que a IA escolheria entre
   // os aprendidos até o nível, dano por segundo × HP de combate × defesa média. Sem TM e sem refino.
   function poder(p, e, nivel = 100) {
     if (!e) return null;
-    const mult = MULT_POTENCIA[p.potencia - 1] * (p.shiny ? 3 : 1) * (e.l ? 4 : 1), st = {};
-    STATS.forEach((k, i) => { st[k] = Math.round((e.b[i] + 2 * p.ivs[k]) * (nivel / 100) * Math.pow(p.quality, EXPO[i]) * mult); });
+    const st = atributos(p, e, nivel);
     let golpe = { power: 30, cd: 2000 };
     const aprendidos = (e.g || []).filter(g => (g[4] || 1) <= nivel);
     if (aprendidos.length) {
@@ -184,7 +191,7 @@ function catalogo(especies) {
   // O número antigo de Hoenn (13xxx) é a mesma espécie de hoje (shared/hoenn-numero-antigo.mjs). Até 19/12/2026 essas
   // vendas ficavam de fora (3 mil em 45 dias: Camerupt, Numel, Ninjask, Shiftry…).
   const numero = id => (!species.has(Number(id)) && id >= 13000 && id < 14000 && species.has(id - 13000) ? id - 13000 : Number(id));
-  return { numero, species, megaBase, finais, poder, avaliar, nota, nivelDeHunt, tipos, profundidadeDe, kids };
+  return { numero, species, megaBase, finais, atributos, poder, avaliar, nota, nivelDeHunt, tipos, profundidadeDe, kids };
 }
 
 // ---------------------------------------------------------------- o preço dos fragmentos (Adicionais)
