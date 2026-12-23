@@ -275,8 +275,9 @@ function criarTradutor(dic) {
   let pacote = { l: 'pt', dic: {} };
   try { pacote = ipcRenderer.sendSync('idioma:dic') || pacote; } catch {}
   contextBridge.exposeInMainWorld('pmIdioma', { menu: () => ipcRenderer.send('idioma:menu'), atual: pacote.l });
-  if (pacote.l !== 'pt') {
-    const T = criarTradutor(pacote.dic);
+  if (pacote.l !== 'pt' || pacote.so) {
+    const T0 = criarTradutor(pacote.dic);
+    const T = pacote.so ? s => T0(s).replace(/\bWindows\b/g, pacote.so) : T0; // 🐧 "Avisar no Windows" → "Avisar no Linux"
     const ATR = ['title', 'placeholder', 'aria-label', 'alt', 'data-tip', 'label'];
     const PULA = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE']);
     const feito = new WeakMap(); // nó de texto -> o que eu escrevi nele (para não traduzir de novo)
@@ -314,7 +315,7 @@ function criarTradutor(dic) {
       }
     });
     const comecar = () => {
-      try { document.documentElement.lang = pacote.l; } catch {}
+      if (pacote.l !== 'pt') try { document.documentElement.lang = pacote.l; } catch {}
       arvore(document);
       obs.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...ATR, 'value'] });
     };

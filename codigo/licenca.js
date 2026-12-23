@@ -44,12 +44,21 @@ const DOMINIO_MAC = 'com.pokemulti.licenca';
 const rodarTxt = (cmd, args) => new Promise(res => {
   execFile(cmd, args, { timeout: 5000 }, (err, out) => res(err ? null : String(out)));
 });
+// 🐧 No Linux (23/12/2026), o id é o machine-id do sistema, e o 2º lugar do estado é um arquivo na pasta de ajustes da pessoa
+const LINUX = process.platform === 'linux';
+const arquivoLinux = () => path.join(app.getPath('appData'), 'pokemulti', 'estado');
+function idDoLinux() {
+  for (const f of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
+    try { const id = fs.readFileSync(f, 'utf8').trim(); if (/^[0-9a-f]{32}$/i.test(id)) return id; } catch {}
+  }
+  return '';
+}
 async function lerIdDoPc() {
-  const id = MAC
+  const id = LINUX ? idDoLinux() : MAC
     ? /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(await rodarTxt('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']) ?? '')?.[1]
     : /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(await reg('query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid') ?? '')?.[1];
   if (id) return id;
-  appLog(`licença: não consegui ler o id do ${MAC ? 'Mac' : 'Windows'}; usando nome do PC e do usuário`);
+  appLog(`licença: não consegui ler o id do ${LINUX ? 'Linux' : MAC ? 'Mac' : 'Windows'}; usando nome do PC e do usuário`);
   return `${os.hostname()}|${os.userInfo().username}`;
 }
 
@@ -67,6 +76,7 @@ function abrirSelo(txt) {
 }
 const lerArquivo = () => { try { return fs.readFileSync(arquivo(), 'utf8'); } catch { return null; } };
 async function lerRegistro() {
+  if (LINUX) { try { return fs.readFileSync(arquivoLinux(), 'utf8').trim() || null; } catch { return null; } }
   if (MAC) return (await rodarTxt('/usr/bin/defaults', ['read', DOMINIO_MAC, 'd']))?.trim() || null;
   const out = await reg('query', REG_CHAVE, '/v', 'd');
   return /\bd\s+REG_SZ\s+(\S+)/.exec(out ?? '')?.[1] ?? null;
@@ -100,7 +110,10 @@ function salvar() {
   st.visto = difRede != null ? agora() : Math.max(st.visto, Date.now());
   const s = selar(st);
   try { fs.writeFileSync(arquivo(), s); } catch (e) { appLog(`licença: não gravei o arquivo: ${e?.message}`); }
-  if (MAC) rodarTxt('/usr/bin/defaults', ['write', DOMINIO_MAC, 'd', '-string', s]);
+  if (LINUX) {
+    try { fs.mkdirSync(path.dirname(arquivoLinux()), { recursive: true }); fs.writeFileSync(arquivoLinux(), s); }
+    catch (e) { appLog(`licença: não gravei o 2º lugar: ${e?.message}`); }
+  } else if (MAC) rodarTxt('/usr/bin/defaults', ['write', DOMINIO_MAC, 'd', '-string', s]);
   else reg('add', REG_CHAVE, '/v', 'd', '/t', 'REG_SZ', '/d', s, '/f');
 }
 
@@ -174,20 +187,38 @@ function enviarBarra() {
 }
 // Versão nova: pergunta ao GitHub qual é a última e, se for maior que esta, a barra mostra um botão. O botão atualiza
 // pelo app, com a assinatura conferida (atualizar.js, desde 18/11/2026). Não vai nenhum dado no pedido.
-let novaVersao = '';
+// O Mac e o Linux podem sair num release à parte, que não é o "último" do Windows: neles, vale a versão mais nova que tenha
+// o arquivo do sistema. Antes, o Mac avisava de uma versão só do Windows (visto em 23/12/2026).
+let novaVersao = '', novaPagina = '';
+const PACOTE = { darwin: 'PokeMulti-Mac', linux: 'PokeMulti-Linux' }[process.platform];
 const partesVersao = v => String(v).replace(/^v/, '').split('.').map(n => Number(n) || 0);
 function versaoMaior(a, b) {
   const x = partesVersao(a), y = partesVersao(b);
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 }
+async function ultimaVersao() {
+  const r = await net.fetch(`https://api.github.com/repos/${REPO_PUBLICO}/releases${PACOTE ? '?per_page=50' : '/latest'}`, { headers: { accept: 'application/vnd.github+json' }, cache: 'no-store' });
+  if (!r.ok) throw new Error(`o GitHub respondeu ${r.status}`);
+  const j = await r.json();
+  if (!PACOTE) {
+    const tag = String(j.tag_name ?? '');
+    if (!/^v?\d+\.\d+\.\d+$/.test(tag)) throw new Error('resposta sem versão');
+    return { versao: tag.replace(/^v/, ''), pagina: '' };
+  }
+  let melhor = { versao: app.getVersion(), pagina: '' };
+  for (const x of Array.isArray(j) ? j : []) {
+    const versao = /(?:^|v)(\d+\.\d+\.\d+)$/.exec(String(x.tag_name ?? ''))?.[1];
+    if (!versao || !(x.assets || []).some(a => String(a.name).startsWith(PACOTE))) continue;
+    if (versaoMaior(versao, melhor.versao)) melhor = { versao, pagina: `https://github.com/${REPO_PUBLICO}/releases/tag/${x.tag_name}` };
+  }
+  return melhor;
+}
 async function conferirVersao() {
   try {
-    const r = await net.fetch(`https://api.github.com/repos/${REPO_PUBLICO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' }, cache: 'no-store' });
-    if (!r.ok) return;
-    const tag = String((await r.json()).tag_name ?? '');
-    if (!/^v?\d+\.\d+\.\d+$/.test(tag) || !versaoMaior(tag, app.getVersion())) return;
-    novaVersao = tag.replace(/^v/, '');
+    const u = await ultimaVersao();
+    if (!versaoMaior(u.versao, app.getVersion())) return;
+    novaVersao = u.versao; novaPagina = u.pagina;
     appLog(`licença: versão nova disponível, ${novaVersao}`);
     enviarBarra();
   } catch {}
@@ -197,19 +228,17 @@ async function conferirVersao() {
 async function verificarAgora() {
   const atual = app.getVersion();
   try {
-    const r = await net.fetch(`https://api.github.com/repos/${REPO_PUBLICO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' }, cache: 'no-store' });
-    if (!r.ok) return { ok: false, atual, erro: `o GitHub respondeu ${r.status}` };
-    const tag = String((await r.json()).tag_name ?? '');
-    if (!/^v?\d+\.\d+\.\d+$/.test(tag)) return { ok: false, atual, erro: 'resposta sem versão' };
-    if (versaoMaior(tag, atual)) {
-      if (novaVersao !== tag.replace(/^v/, '')) { novaVersao = tag.replace(/^v/, ''); appLog(`licença: versão nova disponível, ${novaVersao} (verificada pelo botão)`); enviarBarra(); }
+    const u = await ultimaVersao();
+    if (versaoMaior(u.versao, atual)) {
+      novaPagina = u.pagina;
+      if (novaVersao !== u.versao) { novaVersao = u.versao; appLog(`licença: versão nova disponível, ${novaVersao} (verificada pelo botão)`); enviarBarra(); }
       return { ok: true, atual, nova: novaVersao };
     }
     return { ok: true, atual, nova: '' };
-  } catch (e) { return { ok: false, atual, erro: 'sem conexão com o GitHub' }; }
+  } catch (e) { return { ok: false, atual, erro: /^(o GitHub respondeu|resposta sem)/.test(e?.message) ? e.message : 'sem conexão com o GitHub' }; }
 }
 function atualizarAgora() {
-  if (novaVersao) require('./atualizar.js').iniciar({ versao: novaVersao, janela: principal, barra, repo: REPO_PUBLICO, log: appLog });
+  if (novaVersao) require('./atualizar.js').iniciar({ versao: novaVersao, pagina: novaPagina, janela: principal, barra, repo: REPO_PUBLICO, log: appLog });
 }
 function reabrir() {
   app.relaunch();
@@ -355,7 +384,7 @@ function registrarIpc() {
   ipcMain.on('lic:abrir', () => { recursoPedido = ''; abrirJanela(); });
   // ⬆ Nova versão: atualiza pelo app (atualizar.js), no plano grátis também
   ipcMain.on('lic:atualizar', () => {
-    if (novaVersao) require('./atualizar.js').iniciar({ versao: novaVersao, janela: principal, barra, repo: REPO_PUBLICO, log: appLog });
+    atualizarAgora();
   });
 }
 

@@ -5,6 +5,7 @@
   "description": "Abre até 4 contas do jogo em abas internas, cada uma com sessão isolada",
   "author": "PokeMulti",
   "main": "main.js",
+  "desktopName": "pokemulti.desktop",
   "scripts": {
     "start": "electron ."
   },

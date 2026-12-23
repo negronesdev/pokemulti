@@ -3992,5 +3992,7 @@
  "🔑 Renovar soma os dias": "🔑 Renewing adds up the days",
  "Renovando antes de vencer, os 30 dias entram depois do vencimento de hoje: nada se perde. O envio do comprovante continua valendo, no link \"Falar com a gente ou enviar o comprovante\".": "If you renew before it expires, the 30 days are added after your current expiry date: nothing is lost. Sending the receipt still works, through the \"Contact us or send the receipt\" link.",
  "alarme valendo": "active alarm",
- "alarmes valendo": "active alarms"
+ "alarmes valendo": "active alarms",
+ "A página da versão abre no navegador. Baixe o arquivo do Linux, saia do PokeMulti e instale por cima do antigo. Seus logins e ajustes continuam guardados.": "The version page opens in your browser. Download the Linux file, quit PokeMulti and install it over the old one. Your logins and settings stay saved.",
+ "Linux": "Linux"
 }

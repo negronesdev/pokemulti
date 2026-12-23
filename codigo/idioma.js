@@ -8,6 +8,10 @@ const criarTradutor = require('./idioma-nucleo.js');
 
 const NOMES = { pt: 'Português', en: 'English', es: 'Español' };
 let atual = null, tradutor = null, dicAtual = {};
+// 🐧 No Linux (23/12/2026), os textos que dizem "Windows" passam a dizer "Linux", nos três idiomas; e a dica do ícone é outra
+const SO = process.platform === 'linux' ? 'Linux' : '';
+const SO_FRASES = SO ? require('./idioma-linux.json') : {};
+const doSO = s => (SO && typeof s === 'string' ? s.replace(/\bWindows\b/g, SO) : s);
 const avisar = [];
 
 function arquivo() { return path.join(app.getPath('userData'), 'idioma.json'); }
@@ -35,19 +39,20 @@ function dic() {
   if (tradutor && tradutor.l === l) return dicAtual;
   dicAtual = {};
   if (l !== 'pt') try { dicAtual = JSON.parse(fs.readFileSync(path.join(__dirname, `idioma-${l}.json`), 'utf8')); } catch {}
+  Object.assign(dicAtual, SO_FRASES[l]);
   tradutor = criarTradutor(dicAtual);
   tradutor.l = l;
   return dicAtual;
 }
 function t(s) {
-  if (idioma() === 'pt') return s;
+  if (idioma() === 'pt') return doSO(s);
   dic();
-  return tradutor(s);
+  return doSO(tradutor(s));
 }
 
 // ---- o que o processo principal mostra
 const tOpc = o => {
-  if (!o || typeof o !== 'object' || idioma() === 'pt') return o;
+  if (!o || typeof o !== 'object' || (idioma() === 'pt' && !SO)) return o;
   const r = { ...o };
   for (const k of ['title', 'message', 'detail', 'checkboxLabel', 'buttonLabel', 'body', 'subtitle', 'nameFieldLabel']) if (typeof r[k] === 'string') r[k] = t(r[k]);
   if (Array.isArray(r.buttons)) r.buttons = r.buttons.map(t);
@@ -87,7 +92,7 @@ for (const k of ['showMessageBox', 'showMessageBoxSync', 'showOpenDialog', 'show
 
 // ---- as telas pedem o dicionário ao abrir (o preload não lê arquivo)
 ipcMain.on('idioma:dic', e => {
-  try { e.returnValue = { l: idioma(), dic: idioma() === 'pt' ? {} : dic() }; } catch { e.returnValue = { l: 'pt', dic: {} }; }
+  try { e.returnValue = { l: idioma(), dic: idioma() === 'pt' ? SO_FRASES.pt || {} : dic(), so: SO }; } catch { e.returnValue = { l: 'pt', dic: {} }; }
 });
 function escolher(l) {
   if (!NOMES[l] || l === idioma()) return;

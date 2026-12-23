@@ -1,8 +1,8 @@
 # PokeMulti
 
-Programa para Windows (e Mac, em teste) que abre até 4 contas do pokeidle.io em uma janela, com Sniper do Mercado, histórico de preços, Precificador de pokémon e a hunt que mais rende para o seu pokémon. Em português, inglês e espanhol.
+Programa para Windows, com versões beta para Linux, Mac e Android, que abre até 4 contas do pokeidle.io em uma janela, com Sniper do Mercado, histórico de preços, Precificador de pokémon e a hunt que mais rende para o seu pokémon. Em português, inglês e espanhol.
 
-**[Baixar a última versão](https://github.com/negronesdev/pokemulti/releases/latest/download/PokeMulti-Setup.exe)** · [Site](https://pokemulti.app) · [Código do programa](codigo) · [Todas as versões](https://github.com/negronesdev/pokemulti/releases) · [Termos de uso](https://pokemulti.app/termos.html)
+**[Baixar para Windows](https://github.com/negronesdev/pokemulti/releases/latest/download/PokeMulti-Setup.exe)** · [Linux](#linux-beta) · [Site](https://pokemulti.app) · [Código do programa](codigo) · [Todas as versões](https://github.com/negronesdev/pokemulti/releases) · [Termos de uso](https://pokemulti.app/termos.html)
 
 ## Como funciona
 
@@ -23,6 +23,28 @@ O instalador é feito a partir desse código, com os comentários retirados e o 
 Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.2 é esta (maiúsculas ou minúsculas, tanto faz):
 
 `67c9e07c2a03390b3ac88eb222ebda6f3772b7438fb234c443c8fca55fc92717`
+
+## Linux (beta)
+
+A mesma versão 1.7.2 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.2)** e escolha o arquivo do seu sistema:
+
+- Ubuntu, Debian e os baseados neles (Linux Mint, Pop!_OS, Zorin): `PokeMulti-Linux-amd64.deb`. Abra com dois cliques ou rode, na pasta do download:
+
+```
+sudo apt install ./PokeMulti-Linux-amd64.deb
+```
+
+- Fedora, Arch e outros: `PokeMulti-Linux-x64.tar.xz`. Na pasta do download, rode:
+
+```
+tar -xf PokeMulti-Linux-x64.tar.xz
+cd PokeMulti-1.7.2
+./instalar.sh
+```
+
+Verificado no Ubuntu 22.04 e 24.04, Debian 12, Fedora e Arch, em máquinas virtuais. Falta ver em computadores de verdade, com placa de vídeo: se algo não funcionar no seu, conte para a gente. As impressões digitais estão na página da versão.
+
+O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.7.2 está na [marca `v1.7.2`](https://github.com/negronesdev/pokemulti/tree/v1.7.2/codigo).
 
 ## Mac (versão de teste)
 
@@ -55,7 +77,7 @@ O instalador ainda não tem certificado pago. Se aparecer "O Windows protegeu o 
 
 ## Requisitos
 
-- Windows 10 ou 11, 64 bits
+- Windows 10 ou 11, 64 bits, ou Linux de 64 bits (beta)
 - 8 GB de memória ou mais
 
 ## Antes de usar

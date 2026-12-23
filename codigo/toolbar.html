@@ -187,7 +187,8 @@
   // Primeiro o compacto (sem os rótulos); se ainda não couber (telas de 1280 a 1500 px, como notebooks e Macs de 13"), os
   // botões do fim da barra saem um a um para o menu do ⋯. A Ajuda, a versão nova e o plano ficam sempre à vista.
   const FIXOS = new Set(['mais', 'idioma', 'ajuda', 'nova', 'lic']);
-  function ajustar() {
+  function ajustar() { queueMicrotask(medirBarra); }
+  function medirBarra() {
     const bar = document.getElementById('bar'), mais = document.getElementById('mais');
     document.body.classList.remove('compacto');
     for (const b of bar.querySelectorAll('button.sobra')) b.classList.remove('sobra');

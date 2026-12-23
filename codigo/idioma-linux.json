@@ -1,0 +1,14 @@
+{
+ "pt": {
+  "Se não achar o ícone, clique na setinha perto do relógio: o Windows costuma esconder os ícones novos ali.": "Se o seu Linux não tem bandeja (o GNOME precisa da extensão AppIndicator), minimizar deixa o app na barra e o X fecha o app.",
+  "Saiu a versão {0}. Clique para atualizar: o app baixa, confere, instala e abre de novo sozinho. Seus logins e ajustes continuam guardados.": "Saiu a versão {0}. Clique para abrir a página dela e baixar. Seus logins e ajustes continuam guardados."
+ },
+ "en": {
+  "Se não achar o ícone, clique na setinha perto do relógio: o Windows costuma esconder os ícones novos ali.": "If your Linux has no tray (GNOME needs the AppIndicator extension), minimizing keeps the app on the taskbar and the X closes it.",
+  "Saiu a versão {0}. Clique para atualizar: o app baixa, confere, instala e abre de novo sozinho. Seus logins e ajustes continuam guardados.": "Version {0} is out. Click to open its page and download it. Your logins and settings stay saved."
+ },
+ "es": {
+  "Se não achar o ícone, clique na setinha perto do relógio: o Windows costuma esconder os ícones novos ali.": "Si tu Linux no tiene bandeja (GNOME necesita la extensión AppIndicator), minimizar deja la app en la barra y la X la cierra.",
+  "Saiu a versão {0}. Clique para atualizar: o app baixa, confere, instala e abre de novo sozinho. Seus logins e ajustes continuam guardados.": "Salió la versión {0}. Haz clic para abrir su página y descargarla. Tus inicios de sesión y ajustes siguen guardados."
+ }
+}

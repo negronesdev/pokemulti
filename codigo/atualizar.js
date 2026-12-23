@@ -45,15 +45,19 @@ async function baixar(url, destino, aoAvancar) {
 }
 
 // versao: a do último release (sem o "v"). janela: a principal. barra: o webContents da barra. repo: dono/nome no GitHub.
-async function iniciar({ versao, janela, barra, repo, log = () => {}, publicaB64 }) {
+async function iniciar({ versao, pagina, janela, barra, repo, log = () => {}, publicaB64 }) {
   if (rodando || !/^\d+\.\d+\.\d+$/.test(String(versao))) return;
-  const paginaDaVersao = `https://github.com/${repo}/releases/tag/v${versao}`;
+  const paginaDaVersao = pagina || `https://github.com/${repo}/releases/tag/v${versao}`;
   // 🍎 No Mac (11/12/2026), por enquanto, a versão nova é baixada pela página dela: o app ainda não troca a si mesmo lá
-  if (process.platform === 'darwin') {
+  // 🐧 No Linux (23/12/2026) também: o .deb só instala com a senha da pessoa
+  if (process.platform !== 'win32') {
+    const linux = process.platform === 'linux';
     const m = await dialog.showMessageBox(janela, {
       type: 'question', title: 'PokeMulti', buttons: ['Baixar a versão nova', 'Depois'], defaultId: 0, cancelId: 1,
       message: `Saiu a versão ${versao} do PokeMulti.`,
-      detail: 'A página da versão abre no navegador. Baixe o arquivo do Mac, feche o PokeMulti e troque o app antigo pelo novo na pasta Aplicativos. Seus logins e ajustes continuam guardados.'
+      detail: linux
+        ? 'A página da versão abre no navegador. Baixe o arquivo do Linux, saia do PokeMulti e instale por cima do antigo. Seus logins e ajustes continuam guardados.'
+        : 'A página da versão abre no navegador. Baixe o arquivo do Mac, feche o PokeMulti e troque o app antigo pelo novo na pasta Aplicativos. Seus logins e ajustes continuam guardados.'
     });
     if (m.response === 0) shell.openExternal(paginaDaVersao);
     return;
