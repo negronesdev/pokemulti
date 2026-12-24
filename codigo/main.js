@@ -8437,7 +8437,7 @@ function createWindow() {
 
   // Uso de memória (por conta) a cada 5s na barra (minimizado, ninguém vê a barra)
   const metricsTimer = setInterval(() => {
-    if (!bar || bar.webContents.isDestroyed() || win.isMinimized() || !win.isVisible()) return;
+    if (!bar || bar.webContents.isDestroyed() || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return; // ao sair, a janela pode já ter ido
     const metrics = app.getAppMetrics();
     const proc = v => {
       if (v.webContents.isDestroyed()) return null;

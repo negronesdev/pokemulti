@@ -92,7 +92,7 @@ async function carregar() {
   const abertos = brutos.map(abrirSelo).filter(Boolean);
   if (!abertos.length) {
     // Nada guardado é a primeira vez. Guardado e ilegível é arquivo mexido ou trazido de outro PC: sem novo teste.
-    st = { inicio: brutos.length ? 0 : null, visto: 0, key: '', oferta: 0, pedido: '', pix: '' };
+    st = { inicio: brutos.length ? 0 : null, visto: 0, key: '', oferta: 0, pedido: '', pix: '', ind: '', indDe: '' };
     if (brutos.length) appLog('licença: estado ilegível (mexido ou de outro PC); sem novo teste');
     return;
   }
@@ -103,7 +103,9 @@ async function carregar() {
     key: keys[0]?.key ?? '',
     oferta: Math.max(...abertos.map(o => o.oferta ?? 0)), // o dia em que a tela do Premium abriu sozinha pela última vez
     pedido: abertos.find(o => o.pedido)?.pedido ?? '', // os pedidos em cripto ainda abertos (ids separados por vírgula)
-    pix: abertos.find(o => o.pix)?.pix ?? ''           // e os do Pix automático
+    pix: abertos.find(o => o.pix)?.pix ?? '',          // e os do Pix automático
+    ind: abertos.find(o => o.ind)?.ind ?? '',          // o código de indicação deste PC, se a pessoa pegou um
+    indDe: abertos.find(o => o.indDe)?.indDe ?? ''     // e o de quem indicou esta pessoa
   };
 }
 function salvar() {
@@ -163,7 +165,7 @@ function pixCopiaCola() {
     tlv('62', tlv('05', codigo.replace(/-/g, ''))) + '6304';
   return corpo + crc16(corpo);
 }
-const mensagem = () => `Olá! Quero ${keyDestePc(st.key) ? 'renovar' : 'ativar'} o Premium do PokeMulti. Segue o comprovante do Pix.\nCódigo do PC: ${codigo}`;
+const mensagem = () => `Olá! Quero ${keyDestePc(st.key) ? 'renovar' : 'ativar'} o Premium do PokeMulti. Segue o comprovante do Pix.\nCódigo do PC: ${codigo}${st.indDe && !keyDestePc(st.key) ? `\nQuem me indicou: ${st.indDe}` : ''}`;
 
 // ---- A janela do Premium: pagamento e key, por cima do app (o app nunca fica bloqueado)
 function abrirJanela() {
@@ -270,7 +272,7 @@ const WORKER = String(CFG.cripto?.worker ?? '').replace(/\/+$/, '');
 async function chamarWorker(metodo, rota, corpo, base = WORKER) {
   const r = await net.fetch(base + rota, { method: metodo, cache: 'no-store', headers: { 'content-type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.erro || `o serviço respondeu ${r.status}`), { http: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.erro || `o serviço respondeu ${r.status}`), { http: r.status, motivo: j.motivo });
   return j;
 }
 // Dois planos (20/11/2026, pedido do dono): mensal e permanente. Cada plano tem o seu pedido; os dois ficam guardados,
@@ -351,7 +353,54 @@ async function pixConferir() {
   if (aberto) pedidoPix = aberto;
   return { pago: false, expirado, aberto };
 }
+// ---- Indique e ganhe (23/12/2026, pedido do dono: Natal e fim de ano). Quem indica ganha o mesmo que a pessoa comprar. Só
+// participa quem clica em "Pegar meu código": até lá, nada daqui sai para o serviço. Quem participa pergunta pelos prêmios
+// ao abrir e a cada 6 horas; o serviço (cripto-worker/indicacao.js) confere o pagamento e manda a key já somada.
+// Sem "indicacao" em venda-config.json, ou passado o prazo, a tela não mostra nada.
+const IND_ATE = Date.parse(CFG.indicacao?.ate ?? '') || 0, IND_WORKER = PIX_WORKER || WORKER;
+const IND_DE_NOVO_MS = 6 * 3600e3, IND_SOBRA_MS = 30 * DIA; // um Pix do último dia pode ser confirmado dias depois
+const indLigada = () => !!IND_WORKER && agora() <= IND_ATE;
+const indPrazo = () => F.dataDoDia(F.diaDe(IND_ATE));
+async function indConferir() {
+  if (!IND_WORKER) return { ok: false };
+  try {
+    const r = await chamarWorker('POST', '/indicacao', { codigo, key: keyDestePc(st.key)?.key || '' }, IND_WORKER);
+    if (st.ind !== r.curto) { st.ind = r.curto; salvar(); appLog('licença: código de indicação criado'); }
+    const a = r.key ? await aplicar(r.key) : null;
+    if (a?.ok && !a.repetida) appLog(`licença: indicação premiada, ${r.perm ? 'Premium permanente' : `Premium até ${a.ateTxt}`}`);
+    else if (a && !a.ok) appLog(`licença: a key da indicação não aplicou: ${a.erro}`);
+    return { ok: true, curto: r.curto, total: r.total, perm: r.perm, ganhou: !!a?.ok && !a.repetida, ateTxt: a?.ateTxt, reabrindo: !!a?.reabrindo };
+  } catch (e) {
+    appLog(`licença: indicação: ${e?.message}`);
+    return { ok: false, erro: e?.http === 410 ? 'A promoção terminou.' : e?.http === 429 ? 'Muitos pedidos seguidos. Espere alguns minutos e tente de novo.' : 'Não consegui falar com o serviço. Confira a internet e tente de novo.' };
+  }
+}
+async function indUsar(txt) {
+  try {
+    const r = await chamarWorker('POST', '/indicacao/usar', { codigo, indicacao: String(txt ?? '').slice(0, 40), key: keyDestePc(st.key)?.key || '' }, IND_WORKER);
+    st.indDe = r.curto; salvar();
+    appLog('licença: indicação registrada');
+    return { ok: true, curto: r.curto };
+  } catch (e) {
+    return { ok: false, erro: { codigo: 'Não encontrei esse código. Confira com quem te indicou.', proprio: 'Este é o seu próprio código. Use o de quem te indicou.', cliente: 'A indicação vale só para a primeira compra, e este PC já teve uma.', fim: 'A promoção terminou.' }[e?.motivo]
+      ?? (e?.http === 429 ? 'Muitos pedidos seguidos. Espere alguns minutos e tente de novo.' : 'Não consegui falar com o serviço. Confira a internet e tente de novo.') };
+  }
+}
+// Sozinho, com o app aberto: só para quem pegou um código, até um mês depois do prazo
+async function indVigiar() {
+  if (!st.ind || agora() > IND_ATE + IND_SOBRA_MS || estado().dias > 36500) return;
+  const r = await indConferir();
+  if (r.ganhou && Notification.isSupported()) new Notification({ title: 'PokeMulti', body: `Quem você indicou comprou o Premium, e você ganhou também. ${r.perm ? 'Premium permanente' : `Premium até ${r.ateTxt}`}.${r.reabrindo ? ' O app vai reabrir com as ferramentas ligadas.' : ''}` }).show();
+}
 function registrarIpc() {
+  ipcMain.handle('lic:ind', () => indConferir());
+  ipcMain.handle('lic:ind:usar', (_e, txt) => indUsar(txt));
+  // O convite sai da tela, já no idioma da pessoa
+  ipcMain.on('lic:ind:convite', (_e, onde, txt) => {
+    const t = String(txt ?? '').slice(0, 600);
+    if (onde === 'whatsapp') shell.openExternal(`https://wa.me/?text=${encodeURIComponent(t)}`);
+    else if (t) clipboard.writeText(t);
+  });
   ipcMain.handle('lic:pix:pedido', (_e, email) => pixPedido(email));
   ipcMain.handle('lic:pix:conferir', () => pixConferir());
   ipcMain.on('lic:pix:copiar', () => { if (pedidoPix?.qr) clipboard.writeText(pedidoPix.qr); });
@@ -366,7 +415,8 @@ function registrarIpc() {
   });
   ipcMain.handle('lic:dados', () => ({
     ...estado(), gratis: !premiumAoAbrir, recurso: recursoPedido, testeDias: TESTE_DIAS, codigo, preco: preco(), periodo: CFG.periodo ?? 'por mês',
-    pix: pixCopiaCola(), whatsapp: !!CFG.whatsapp, instagram: CFG.instagram ?? '', cripto: !!WORKER, pixAuto: !!PIX_WORKER
+    pix: pixCopiaCola(), whatsapp: !!CFG.whatsapp, instagram: CFG.instagram ?? '', cripto: !!WORKER, pixAuto: !!PIX_WORKER,
+    ind: indLigada() ? { ate: indPrazo(), curto: st.ind, de: st.indDe, novo: !keyDestePc(st.key) } : null
   }));
   ipcMain.handle('lic:aplicar', (_e, txt) => aplicar(txt));
   ipcMain.on('lic:copiar', (_e, qual) => {
@@ -459,6 +509,7 @@ async function iniciar({ log }) {
     const r = await pixConferir();
     if (r.pago && r.ok && !r.repetida && Notification.isSupported()) new Notification({ title: 'PokeMulti', body: `Pix confirmado. Premium até ${r.ateTxt}.${r.reabrindo ? ' O app vai reabrir com as ferramentas ligadas.' : ''}` }).show();
   }, CRIPTO_ESPERA_MS);
+  if (IND_ATE) { setTimeout(indVigiar, CRIPTO_ESPERA_MS); setInterval(indVigiar, IND_DE_NOVO_MS); }
   return true;
 }
 // Os recursos ficam ligados só se o app abriu com o Premium (o grátis tem só o jogo nas 4 contas)

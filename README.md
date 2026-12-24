@@ -16,17 +16,17 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 - Você entra na própria página do jogo, dentro do programa. O programa não pede e não guarda a sua senha.
 - Os logins e os ajustes ficam na pasta `Documentos\PokeMulti-dados`, no seu PC. Nada disso é enviado para nós.
-- Ele se conecta com o jogo; com a Twitch e a Kick, se você usar as lives; com o IdleHub, se usar o aviso de voto; com o Discord, se ligar os avisos no Discord; com o GitHub, para saber se saiu versão nova; com `pokeidle.io` e `cloudflare.com`, só para conferir a data; com a rede Solana, só se você ligar o monitor do caixa; e com o nosso serviço de pagamento (`pokemulti-cripto.pokemulti-cripto.workers.dev`), só se você pagar pelo programa. Para o pagamento vão o código do PC, a key atual, se for renovar, e, no Pix, o e-mail que você digitar, que o Mercado Pago exige.
+- Ele se conecta com o jogo; com a Twitch e a Kick, se você usar as lives; com o IdleHub, se usar o aviso de voto; com o Discord, se ligar os avisos no Discord; com o GitHub, para saber se saiu versão nova; com `pokeidle.io` e `cloudflare.com`, só para conferir a data; com a rede Solana, só se você ligar o monitor do caixa; e com o nosso serviço de pagamento (`pokemulti-cripto.pokemulti-cripto.workers.dev`), só se você pagar pelo programa ou participar do Indique e ganhe. Vão o código do PC, a key atual, se você já tiver uma, e, no Pix, o e-mail que você digitar, que o Mercado Pago exige.
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.2 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.3 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`67c9e07c2a03390b3ac88eb222ebda6f3772b7438fb234c443c8fca55fc92717`
+`28f339918fc2868a7acd47c43e81a70fe716b502e90bb2f25f56feea1a4ef37f`
 
 ## Linux (beta)
 
-A mesma versão 1.7.2 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.2)** e escolha o arquivo do seu sistema:
+A versão 1.7.2, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.2)** e escolha o arquivo do seu sistema:
 
 - Ubuntu, Debian e os baseados neles (Linux Mint, Pop!_OS, Zorin): `PokeMulti-Linux-amd64.deb`. Abra com dois cliques ou rode, na pasta do download:
 
@@ -44,7 +44,7 @@ cd PokeMulti-1.7.2
 
 Verificado no Ubuntu 22.04 e 24.04, Debian 12, Fedora e Arch, em máquinas virtuais. Falta ver em computadores de verdade, com placa de vídeo: se algo não funcionar no seu, conte para a gente. As impressões digitais estão na página da versão.
 
-O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.7.2 está na [marca `v1.7.2`](https://github.com/negronesdev/pokemulti/tree/v1.7.2/codigo).
+O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.7.3 está na [marca `v1.7.3`](https://github.com/negronesdev/pokemulti/tree/v1.7.3/codigo).
 
 ## Mac (versão de teste)
 

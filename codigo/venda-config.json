@@ -9,6 +9,9 @@
   "pixAuto": {
     "worker": "https://pokemulti-cripto.pokemulti-cripto.workers.dev"
   },
+  "indicacao": {
+    "ate": "2026-12-31T23:59:59-03:00"
+  },
   "cripto": {
     "worker": "https://pokemulti-cripto.pokemulti-cripto.workers.dev"
   }

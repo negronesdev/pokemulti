@@ -1,6 +1,11 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.7.3', data: '23/12/2026', itens: [
+    ['🎁 Indique e ganhe até 31/12', 'Promoção de Natal e fim de ano: quando a pessoa que você indicou comprar, você ganha o mesmo. Ela comprou 1 mês, você ganha 1 mês; ela comprou o permanente, você fica permanente. Clique no botão do plano, no fim da barra, pegue o seu código e mande o convite. O app confere sozinho e avisa quando você ganhar.'],
+    ['🤝 Alguém te indicou?', 'Antes da sua primeira compra, ponha o código dessa pessoa na tela do Premium. O seu preço não muda.'],
+    ['🌐 Barra em inglês e espanhol', 'O botão do plano não sai mais cortado no fim da barra.']
+  ] },
   { versao: '1.7.2', data: '22/12/2026', itens: [
     ['💳 Pix que libera sozinho', 'Na tela do Premium, digite um e-mail, gere o Pix e pague pelo QR ou pelo copia e cola. O app confere sozinho e liga o Premium em segundos, sem precisar mandar comprovante. Pagou e fechou o app? Ele confere de novo ao abrir. O e-mail é uma exigência do Mercado Pago, e o app não guarda.'],
     ['🔑 Renovar soma os dias', 'Renovando antes de vencer, os 30 dias entram depois do vencimento de hoje: nada se perde. O envio do comprovante continua valendo, no link "Falar com a gente ou enviar o comprovante".']
