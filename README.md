@@ -26,7 +26,7 @@ Para conferir se o instalador que você baixou é o original, compare a impress�
 
 ## Linux (beta)
 
-A versão 1.7.2, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.2)** e escolha o arquivo do seu sistema:
+A mesma versão 1.7.3 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.3)** e escolha o arquivo do seu sistema:
 
 - Ubuntu, Debian e os baseados neles (Linux Mint, Pop!_OS, Zorin): `PokeMulti-Linux-amd64.deb`. Abra com dois cliques ou rode, na pasta do download:
 
@@ -38,7 +38,7 @@ sudo apt install ./PokeMulti-Linux-amd64.deb
 
 ```
 tar -xf PokeMulti-Linux-x64.tar.xz
-cd PokeMulti-1.7.2
+cd PokeMulti-1.7.3
 ./instalar.sh
 ```
 
