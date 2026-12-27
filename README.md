@@ -20,13 +20,13 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.3 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.7.4 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`28f339918fc2868a7acd47c43e81a70fe716b502e90bb2f25f56feea1a4ef37f`
+`27ed9c0afc7377a815029d78b676c2d52b588dcee98568a72aecd55a1fee4543`
 
 ## Linux (beta)
 
-A mesma versão 1.7.3 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.3)** e escolha o arquivo do seu sistema:
+A mesma versão 1.7.4 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.7.4)** e escolha o arquivo do seu sistema:
 
 - Ubuntu, Debian e os baseados neles (Linux Mint, Pop!_OS, Zorin): `PokeMulti-Linux-amd64.deb`. Abra com dois cliques ou rode, na pasta do download:
 
@@ -38,13 +38,13 @@ sudo apt install ./PokeMulti-Linux-amd64.deb
 
 ```
 tar -xf PokeMulti-Linux-x64.tar.xz
-cd PokeMulti-1.7.3
+cd PokeMulti-1.7.4
 ./instalar.sh
 ```
 
 Verificado no Ubuntu 22.04 e 24.04, Debian 12, Fedora e Arch, em máquinas virtuais. Falta ver em computadores de verdade, com placa de vídeo: se algo não funcionar no seu, conte para a gente. As impressões digitais estão na página da versão.
 
-O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.7.3 está na [marca `v1.7.3`](https://github.com/negronesdev/pokemulti/tree/v1.7.3/codigo).
+O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.7.4 está na [marca `v1.7.4`](https://github.com/negronesdev/pokemulti/tree/v1.7.4/codigo).
 
 ## Mac (versão de teste)
 

@@ -59,6 +59,25 @@ function mostrar() {
 }
 let focarOriginal = () => {};
 
+// Outro programa mostrou a janela com o app na bandeja (26/12/2026: o controle de tela do Claude esconde as janelas dos outros
+// e depois as devolve). O Electron não fica sabendo: a janela aparecia, mas para as páginas ela seguia escondida, e a tela ficava
+// parada na última imagem. Confere uma vez por segundo, só enquanto está na bandeja, e assume que voltou, sem tomar o foco.
+let vigia = null;
+function vigiar() {
+  clearInterval(vigia);
+  if (process.platform !== 'win32') return;
+  vigia = setInterval(() => {
+    if (!viva(win) || !naBandeja) return clearInterval(vigia);
+    if (!win.isVisible() || win.isMinimized()) return;
+    clearInterval(vigia);
+    naBandeja = false;
+    win.showInactive();
+    for (const w of escondidas) if (viva(w)) w.showInactive();
+    escondidas = [];
+    log('bandeja: outro programa mostrou a janela; voltei a desenhar');
+  }, 1000);
+}
+
 // No Windows, o minimizar não dá para cancelar: a janela já chega aqui minimizada (e o Electron diz que ela não está
 // visível). Por isso quem marca "está na bandeja" é o naBandeja, e não o isVisible().
 function esconder() {
@@ -69,6 +88,7 @@ function esconder() {
   escondidas = BrowserWindow.getAllWindows().filter(w => w !== win && (w.isVisible() || (LINUX && w.isMinimized())) && w.getParentWindow() === win);
   for (const w of escondidas) w.hide();
   win.hide();
+  vigiar();
   log('bandeja: app escondido na bandeja');
   const o = opcoes();
   if (!o.avisou && Notification.isSupported()) {
@@ -170,7 +190,7 @@ function ligar(janela, { config, salvarConfig, appLog }) {
   if (MAC) app.on('activate', mostrar); // clique no ícone do Dock traz de volta
   app.on('before-quit', () => { saindo = true; });
   win.on('session-end', () => { saindo = true; }); // desligando o Windows: fecha de verdade, sem segurar
-  win.on('closed', () => { if (tray && !tray.isDestroyed()) tray.destroy(); tray = null; });
+  win.on('closed', () => { clearInterval(vigia); if (tray && !tray.isDestroyed()) tray.destroy(); tray = null; });
 }
 
 // Chamado no começo do win.on('close') do main.js: com "O X manda para a bandeja" ligado, segura o fechamento (e o

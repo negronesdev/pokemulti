@@ -1,6 +1,13 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.7.4', data: '27/12/2026', itens: [
+    ['🔌 Conta que sumia do Início', 'Com o PC cheio na hora de abrir, uma conta podia aparecer como "Sem o jogo" mesmo jogando, e ficava sem Sniper, Reposição e contagem de abates. Agora o app lê todas desde o começo e, se perder a leitura de uma, recarrega essa conta sozinho.'],
+    ['🏟️ PvP ranqueado corrigido', 'Em Equipes de torneio, quem tem mais de 3.000 pontos via 0% de vitórias. Agora a janela compara o seu time com quem a sua conta enfrentou de verdade e, à parte, com o topo do ranking.'],
+    ['🔎 Sugestão de time melhor', 'A busca agora parte de vários times, inclusive o que você usa hoje, e fica com o que vence mais lutas.'],
+    ['🎯 Capturas do dia no Início', 'A conta de capturas de hoje agora vem do contador do jogo. Assim entram também os pokémon que a venda automática vende na hora.'],
+    ['🖥️ Tela congelada', 'Com o app perto do relógio, se outro programa mostrava a janela, a imagem não se mexia mais. Agora o app percebe e volta a desenhar sozinho.']
+  ] },
   { versao: '1.7.3', data: '23/12/2026', itens: [
     ['🎁 Indique e ganhe até 31/12', 'Promoção de Natal e fim de ano: quando a pessoa que você indicou comprar, você ganha o mesmo. Ela comprou 1 mês, você ganha 1 mês; ela comprou o permanente, você fica permanente. Clique no botão do plano, no fim da barra, pegue o seu código e mande o convite. O app confere sozinho e avisa quando você ganhar.'],
     ['🤝 Alguém te indicou?', 'Antes da sua primeira compra, ponha o código dessa pessoa na tela do Premium. O seu preço não muda.'],

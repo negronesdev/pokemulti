@@ -358,7 +358,7 @@
       <text x="50" y="55" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">${esc(rotulo)}</text></svg>`;
   }
 
-  const estadoDe = c => c.con ? ['on', 'Conectada'] : c.carregando ? ['load', 'Carregando…'] : c.nivel ? ['ruim', 'Desconectada'] : ['', 'Sem o jogo'];
+  const estadoDe = c => c.con ? ['on', 'Conectada'] : c.carregando ? ['load', 'Carregando…'] : c.semLeitura ? ['load', 'Jogo aberto, sem leitura'] : c.nivel ? ['ruim', 'Desconectada'] : ['', 'Sem o jogo'];
   // O cartão do treinador
   function cartao(c, d) {
     const [dot, estado] = estadoDe(c), sub = c.nick && c.nick.toLowerCase() !== c.nome.toLowerCase() ? c.nick : '';
@@ -476,7 +476,8 @@
     const pil = $('pilula');
     pil.hidden = !pk.length;
     pil.className = 'pilula' + (on === pk.length ? '' : on ? ' meio' : ' ruim');
-    pil.textContent = on === pk.length ? 'tudo certo' : `${pk.length - on} parada${pk.length - on === 1 ? '' : 's'}`;
+    const cegas = pk.filter(c => c.semLeitura).length, paradas = pk.length - on - cegas; // a conta sem leitura está jogando
+    pil.textContent = on === pk.length ? 'tudo certo' : [paradas && `${paradas} parada${paradas === 1 ? '' : 's'}`, cegas && `${cegas} sem leitura`].filter(Boolean).join(' · ');
     $('subtitulo').textContent = `${num(total)} pokémon nas ${pk.length} contas · ${num(shConta)} shinies · ${tocando.length} ${tocando.length === 1 ? 'live tocando' : 'lives tocando'}${d.pausado ? ' (pausadas)' : ''}${d.ultra ? ' · Ultra leve' : ''}`;
     // A vitrine: o pokémon em campo de cada conta
     $('vitrine').innerHTML = SPR ? pk.filter(c => c.pk).map(c => `<span title="${esc(c.nome)}: ${esc(c.pk.nome)} Nv ${num(c.pk.nivel)}">${spr(c.pk.sp, 64, c.pk.shiny)}</span>`).join('') : '';

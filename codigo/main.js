@@ -860,8 +860,12 @@ const HUNT_ESCUTA = `(() => {
   if (window.__pkmEstadoMsg) return;
   let mesclar = null, fila = [];
   const aplicar = parte => { try { const eu = mesclar(parte); if (eu) window.__pkmEu = eu; } catch {} };
-  import('/shared/estado-delta.mjs').then(mod => { mesclar = mod.criarMescladorDeEstado(); for (const p of fila.splice(0)) aplicar(p); fila = null; })
-    .catch(() => { fila = null; });
+  // Se a peça do jogo não baixar, tenta de novo em 2, 5 e 15 s (o ?pkm= porque o navegador guarda a falha); até 27/12/2026
+  // era uma vez só, e a conta ficava sem leitura até recarregar. Se nem assim, o vigia recarrega (ver vigiaLeitura)
+  const baixar = n => import('/shared/estado-delta.mjs' + (n ? '?pkm=' + n : ''))
+    .then(mod => { mesclar = mod.criarMescladorDeEstado(); for (const p of fila.splice(0)) aplicar(p); fila = null; })
+    .catch(() => { if (n < 3) setTimeout(baixar, [2000, 5000, 15000][n], n + 1); else fila = null; });
+  baixar(0);
   window.__pkmEstadoMsg = m => {
     const parte = m.t === 'welcome' ? { ...m.estado, cheio: true } : m.estado;
     if (mesclar) aplicar(parte);
@@ -5372,7 +5376,7 @@ let inicioView = null, inicioTimer = null;
 const INICIO_RAROS = [[70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'], [70018, 'Osso do Sacrifício']];
 const INICIO_JS = `(() => {
   const e = window.__pkmEu;
-  if (!e) return null;
+  if (!e) { const a = document.querySelector('#app'); return a && !a.classList.contains('hidden') ? { semLeitura: true } : null; } // o jogo está aberto, o app é que não lê
   const n = v => Number(v) || 0, p = (e.pokemons || []).find(x => x.id === e.activeId), h = (window.__pkmHuntBase?.hunts || []).find(x => x.slug === e.huntSlug);
   const xb = Number(e.xpNivel), xp = Number(e.xpProximo), xa = Number(e.xp), pct = xp > xb && Number.isFinite(xa) ? Math.max(0, Math.min(100, (xa - xb) / (xp - xb) * 100)) : null;
   return { con: window.__pkmSock?.readyState === 1, nick: String(e.nick || ''), nivel: n(e.level), pct, coins: n(e.gold), gemas: n(e.orbs), diamantes: n(e.diamonds),
@@ -5440,7 +5444,7 @@ async function inicioDados() {
     if (cap) {
       for (const p of cap) { const k = c.i + ':' + p.id; if (!inicioNotas.has(k)) inicioNotas.set(k, shNota({ speciesId: p.sp, ivs: p.ivs, quality: p.q, potencia: p.pot, shiny: p.shiny })); p.nota = inicioNotas.get(k); if (p.shiny) { p.acima = shAcima(p.sp, p.nota); p.media = shMedia(p.sp); } delete p.ivs; }
       cap.sort((x, y) => (y.shiny - x.shiny) || ((y.nota ?? -1) - (x.nota ?? -1)) || (y.pot - x.pot) || (y.nivel - x.nivel));
-      c.capturas = { n: cap.length, melhores: cap.slice(0, 6) };
+      c.capturas = { n: abCapHoje(a, c.dex?.capturas, hoje) ?? cap.length, melhores: cap.slice(0, 6) };
       for (const p of cap.slice(0, 12)) topHoje.push({ ...p, conta: c.i, dono: c.nome });
     }
   }
@@ -5650,12 +5654,12 @@ function abAnotar(d, i, r, agora = Date.now()) {
   return true;
 }
 // Derrotados de `ini` (dia, incluso) até `fim` (exclusivo); parcial = o app começou a anotar dentro do período
-function abEntre(c, ini, fim = '9999') {
+function abEntre(c, ini, fim = '9999', q = 'k') { // q: 'k' = derrotados, 'c' = capturas
   const dias = Object.keys(c?.dias || {}).sort();
   const ate = dias.filter(x => x < fim).pop(), antes = dias.filter(x => x < ini).pop(), dentro = dias.find(x => x >= ini && x < fim);
   if (!ate || !dentro) return { n: null, parcial: false }; // sem leitura dentro do período (app fechado): não sabe
-  const base = antes ? c.dias[antes].fim.k : c.dias[dentro].ini.k;
-  return { n: c.dias[ate].fim.k - base, parcial: !antes, desde: antes ? null : dentro };
+  const base = antes ? c.dias[antes].fim[q] : c.dias[dentro].ini[q];
+  return { n: c.dias[ate].fim[q] - base, parcial: !antes, desde: antes ? null : dentro };
 }
 // 👀 Shinies vistos e capturados hoje (15/12/2026): o total de agora menos o da última leitura de um dia anterior; sem ela,
 // o da 1ª leitura de hoje (e aí "desde hh:mm"). null = ainda sem base (o app acabou de abrir com a versão nova).
@@ -5666,6 +5670,22 @@ function abShHoje(c, atual, hoje = abDia()) {
   if (!base && h) { base = h.ini.sv != null ? h.ini : h.sv0 || null; desde = base?.em || null; }
   if (!base) return null;
   return { vistos: Math.max(0, atual.sv - base.sv), pegos: Math.max(0, (atual.sc || 0) - (base.sc || 0)), desde };
+}
+// 🎯 Capturas de hoje (24/12/2026): pelo contador da Pokédex, como os shinies acima. Contar os pokémon da coleção não serve
+// mais: com a venda automática do jogo, a captura é vendida na hora e não chega a entrar nela.
+function abCapHoje(c, total, hoje = abDia()) {
+  if (!c || !Number.isFinite(total)) return null;
+  const antes = Object.keys(c.dias || {}).filter(x => x < hoje).sort().pop(), base = antes ? c.dias[antes].fim : c.dias?.[hoje]?.ini;
+  return base ? Math.max(0, total - base.c) : null;
+}
+// As capturas de cada conta nos 30 dias antes de hoje: { dia: [conta 1, ...] } (null = sem leitura naquele dia)
+function abCapDias(agora = Date.now()) {
+  const d = abLer(), o = {};
+  for (let k = 1; k <= 30; k++) {
+    const v = Array.from({ length: TOTAL }, (_, i) => abEntre(d.contas[i], abDia(agora - k * 864e5), abDia(agora - (k - 1) * 864e5), 'c').n);
+    if (v.some(x => x !== null)) o[abDia(agora - k * 864e5)] = v;
+  }
+  return o;
 }
 function abResumo(agora = Date.now()) {
   const d = abLer(), hoje = abDia(agora), ontem = abDia(agora - 864e5), mes = hoje.slice(0, 7);
@@ -8217,6 +8237,7 @@ function changeGridZoom(delta) {
   pushState();
 }
 
+ipcMain.on('jogo:escuta', e => { e.returnValue = WS_ESCUTA + HUNT_ESCUTA; }); // pedida pelo jogo-preload.js
 function createGameView(i) {
   const part = `persist:conta${i + 1}`; // sessão separada e salva em disco
   const ses = session.fromPartition(part);
@@ -8231,7 +8252,8 @@ function createGameView(i) {
       backgroundThrottling: false,
       spellcheck: false,
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      preload: path.join(__dirname, 'jogo-preload.js') // a escuta entra antes do jogo (ver lá)
     }
   });
   v.setBackgroundColor('#111111');
@@ -8663,6 +8685,41 @@ async function vigiaAbertura(i, wc) {
     if (!wc.isDestroyed()) wc.reloadIgnoringCache();
   } else wc.reload();
 }
+// ---- A conta que joga sem o app ler (27/12/2026): o jogo está na tela e conectado, mas a escuta não pegou o socket (entrou
+// tarde) ou não remontou o estado. Para os outros vigias parecia "tela de login" ou "conectada", e ninguém mexia. Agora, 1
+// min assim e a conta é recarregada; se continuar, de novo depois de 3, 10, 30 e 60 min. Não mexe com um aviso do jogo à vista.
+const LEITURA_MS = VIGIA_TESTE ? 1500 : 60000;
+const LEITURA_ESPERAS_MS = VIGIA_TESTE ? [1500, 3000, 6000] : [3, 10, 30, 60].map(m => m * 60000);
+const LEITURA_JS = `(() => {
+  const a = document.querySelector('#app'), s = window.__pkmSock;
+  return { cega: !!a && !a.classList.contains('hidden') && !document.querySelector('[role=alertdialog]:not(.hidden)') && (!s || (s.readyState === 1 && !window.__pkmEu)), porque: s ? 'sem o estado' : 'sem o socket' };
+})()`;
+const leituraNovo = () => ({ desde: 0, tentativas: 0, proxima: 0 });
+const leitura = Array.from({ length: TOTAL }, leituraNovo);
+async function vigiaLeitura(i, wc) {
+  const l = leitura[i];
+  if (!/^https:\/\/pokeidle\.io\//.test(wc.getURL())) return false;
+  let r = null;
+  try { r = await Promise.race([wc.executeJavaScript(LEITURA_JS), new Promise(res => setTimeout(res, 5000, null))]); } catch {}
+  if (!r) return false; // não respondeu: não dá para saber
+  const agora = Date.now();
+  if (!r.cega) {
+    l.desde = 0;
+    if (l.tentativas && vigia[i].jaConectou && !vigia[i].foraDesde) {
+      appLog(`vigia: ${cfg.names[i]} voltou a ser lida depois de ${l.tentativas} recarga(s)`);
+      Object.assign(l, leituraNovo());
+    }
+    return false;
+  }
+  if (!l.desde) { l.desde = agora; return false; }
+  if (agora - l.desde < LEITURA_MS || agora < l.proxima) return false;
+  l.tentativas++;
+  l.proxima = agora + LEITURA_ESPERAS_MS[Math.min(l.tentativas, LEITURA_ESPERAS_MS.length) - 1];
+  appLog(`vigia: ${cfg.names[i]} está jogando, mas o app não consegue ler a conta (${r.porque}); recarreguei (tentativa ${l.tentativas})`);
+  l.desde = 0;
+  wc.reload();
+  return true;
+}
 function vigiaAvisar(i, corpo) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title: `PokeMulti: ${cfg.names[i]}`, body: corpo });
@@ -8681,6 +8738,7 @@ async function vigiaTick() {
       // Conta que ainda não conectou nesta abertura do app: confere se o jogo abriu
       if (!v.jaConectou) await vigiaAbertura(i, wc);
       if (wc.isDestroyed() || wc.isLoading()) continue;
+      if (await vigiaLeitura(i, wc) || wc.isDestroyed()) continue;
       let r = null;
       try {
         r = await Promise.race([
@@ -9139,6 +9197,7 @@ ipcMain.on('clearSession', async (_e, i) => {
   await session.fromPartition(`persist:conta${i + 1}`).clearStorageData();
   Object.assign(vigia[i], vigiaNovo());
   Object.assign(abrir[i], abrirNovo());
+  Object.assign(leitura[i], leituraNovo());
   if (licenca.contaLiberada(i)) views[i].webContents.loadURL(GAME_URL);
 });
 
