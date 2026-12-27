@@ -202,7 +202,7 @@
   .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:8px; background:var(--card3); border:1px solid var(--linha2); font-size:11.5px; white-space:nowrap; }
   .chip b { font-variant-numeric:tabular-nums; }
   .chip.sh { border-color:#6a5618; background:#2a2310; color:var(--ouro2); }
-  .chip.voto { border-color:#3b3f8f; background:#191b3a; }
+  .chip.fora { border-color:#7a5a1c; background:#2c2110; }
   .chip.pvp { border-color:#6a2a3a; background:#2a1420; }
   .pe { display:flex; gap:12px; align-items:center; margin-top:10px; padding:8px 14px 10px; border-top:1px solid var(--linha); background:rgba(10, 11, 18, .35); color:#cfd2ea; font-size:12px; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
   .pe .mem { margin-left:auto; color:var(--mut); }
@@ -275,7 +275,6 @@
         <div class="gr">Caçar e lutar</div>
         <div class="item" data-f="hunts"><span class="ic"><i data-ic="hu"></i></span>Melhor hunt</div>
         <div class="item" data-f="previsao"><span class="ic"><i data-ic="nv"></i></span>Previsão de nível</div>
-        <div class="item" data-f="topcatch"><span class="ic"><i data-ic="tc"></i></span>Caça do Top Catch</div>
         <div class="item" data-f="torre"><span class="ic"><i data-ic="to"></i></span>Torre Eterna</div>
         <div class="item" data-f="equipes"><span class="ic"><i data-ic="eq"></i></span>Equipes de torneio</div>
         <div class="item" data-f="abates"><span class="ic"><i data-ic="ab"></i></span>Abates</div>
@@ -288,10 +287,8 @@
         <div class="item" data-f="precificar"><span class="ic"><i data-ic="pr"></i></span>Precificador</div>
         <div class="item" data-f="economia"><span class="ic"><i data-ic="ec"></i></span>Economia do RMT</div>
         <div class="item" data-f="gastos"><span class="ic"><i data-ic="gt"></i></span>Gastos dos jogadores</div>
-        <div class="item" data-f="sniper"><span class="ic"><i data-ic="sn"></i></span>Sniper do Mercado</div>
         <div class="item" data-f="caixa"><span class="ic"><i data-ic="cx"></i></span>Caixa do projeto</div>
         <div class="gr">Contas</div>
-        <div class="item" data-f="reposicao"><span class="ic"><i data-ic="rep"></i></span>Reposição automática</div>
         <div class="item" data-f="temas"><span class="ic"><i data-ic="tema"></i></span>Temas do jogo</div>
         <div class="item" data-f="avisos"><span class="ic"><i data-ic="dc"></i></span>Avisos no Discord</div>
       </div>
@@ -392,7 +389,7 @@
         ${c.topCatch != null ? `<span class="chip" title="Capturas no Top Catch desta semana">${icone('tc')} Top Catch <b>${num(c.topCatch)}</b></span>` : ''}
         ${c.pvp ? `<span class="chip pvp" title="PvP ranqueado (do tracker, lido pela janela de Equipes)">${icone('eq')} ${esc(maiusc(c.pvp.rotulo))} <b>${num(c.pvp.pontos)}</b>${c.pvp.posicao ? ` · ${num(c.pvp.posicao)}º` : ''}</span>` : ''}
         ${col?.p5 ? `<span class="chip" title="Pokémon com potência 5">⭐ <b>${num(col.p5)}</b> P5</span>` : ''}
-        ${c.voto ? '<span class="chip voto">🗳 voto liberado</span>' : ''}${raros}
+        ${c.fora ? `<span class="chip fora">🛟 ${esc(c.fora)}</span>` : ''}${raros}
       </div>
       ${c.con ? `<div class="pe"><span><i class="moeda"></i>${curto(c.coins)}</span><span>💎 ${num(c.gemas)}</span><span>🔷 ${num(c.diamantes)}</span><span class="mem" title="Memória desta conta">${memTxt(c.mem)}</span></div>` : ''}
     </div>`;
@@ -437,7 +434,7 @@
 
   // A Nota de um shiny contra a média dos shinies dessa espécie que o Monitor viu (a seta ▲ é de quem está acima)
   function notaTit(x) {
-    if (x.nota == null) return `${x.nome} · ainda sem ficha · clique para pedir ao jogo`;
+    if (x.nota == null) return `${x.nome} · ainda sem ficha · aparece quando você abre a ficha dele no jogo`;
     const m = x.media;
     return `${x.nome} · nota ${x.nota.toFixed(2)}` + (m?.media == null ? '' : x.acima ? ` · acima da média de ${m.media.toFixed(2)} (${num(m.n)} vistos)` : ` · média de ${m.media.toFixed(2)} (${num(m.n)} vistos)`) + ' · clique para ver os atributos e a forma final';
   }
@@ -530,7 +527,7 @@
   const caixaFicha = (dentro, shy) => { $('ficha').innerHTML = `<div class="cx${shy ? ' shy' : ''}"><button class="fx" title="Fechar (Esc)">✕</button>${dentro}</div>`; $('ficha').hidden = false; };
   const abrirFicha = (conta, id) => lerFicha(`${conta}:${id}`, 'Lendo o pokémon na conta…', () => api.inicioPk(conta, id), { dono: ultimo?.contas?.find(c => c.i === conta)?.nome || '', botao: `<button data-conta="${conta}">Ir para a conta</button>` });
   // ✨ Um shiny do servidor: a ficha que o Monitor de Shiny guardou logo depois da captura
-  const abrirShinyServ = (nick, id) => lerFicha(`sh:${nick}:${id}`, 'Lendo a ficha do shiny…', () => api.inicioShiny(nick, id), { dono: nick, botao: '<button data-jogo title="Abre a ficha dele na tela do jogo, pela conta conectada">Abrir no jogo</button>' });
+  const abrirShinyServ = (nick, id) => lerFicha(`sh:${nick}:${id}`, 'Lendo a ficha do shiny…', () => api.inicioShiny(nick, id), { dono: nick, botao: '' });
   async function lerFicha(chave, lendo, ler, de) {
     fichaDe = chave; fichaP = null;
     caixaFicha(`<div class="msg">${lendo}</div>`);
@@ -568,7 +565,6 @@
     const b = e.target.closest('[data-conta]'), fm = e.target.closest('[data-forma]');
     if (b) { fecharFicha(); return api.inicioConta(Number(b.dataset.conta)); }
     if (fm && fichaP) { fichaP.forma = Number(fm.dataset.forma); const y = $('ficha').firstElementChild.scrollTop; desenharFicha(); $('ficha').firstElementChild.scrollTop = y; return; }
-    if (e.target.closest('[data-jogo]') && fichaP) { const { nick, id, conta } = fichaP.p; fecharFicha(); return api.shAbrirNoJogo(nick, id, conta); }
     if (e.target === $('ficha') || e.target.closest('.fx')) fecharFicha();
   });
   addEventListener('keydown', e => { if (e.key === 'Escape' && fichaDe) fecharFicha(); });

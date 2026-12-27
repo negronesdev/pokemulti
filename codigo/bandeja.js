@@ -17,7 +17,7 @@ if (LINUX) app.on('browser-window-created', (_e, w) => { try { w.setIcon(path.jo
 
 let tray = null, win = null, cfg = null, salvar = () => {}, log = () => {};
 let saindo = false, naBandeja = false;
-let escondidas = []; // janelas de ferramentas (Sniper, Preços...) que estavam abertas ao ir para a bandeja
+let escondidas = []; // janelas de ferramentas (Radar, Preços...) que estavam abertas ao ir para a bandeja
 
 const opcoes = () => (cfg.bandeja = { minimizar: true, fechar: true, avisou: false, ...(cfg.bandeja || {}) });
 const viva = w => w && !w.isDestroyed();

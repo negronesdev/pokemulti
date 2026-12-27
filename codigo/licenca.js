@@ -17,6 +17,7 @@ const CFG = require('./venda-config.json');
 const DIA = F.DIA;
 const TESTE_DIAS = 7;
 const AVISO_DIAS = 3;              // a partir daqui, um aviso do Windows por dia
+const ID_DE_NOVO_MS = 60000;      // com o id do PC sem ler, de quanto em quanto tenta de novo
 const VIGIA_MS = 10 * 60000;       // de quanto em quanto confere se venceu, com o app aberto
 const HORA_REDE_MS = 60 * 60000;   // e acerta a hora pela internet e guarda o estado
 const REG_CHAVE = 'HKCU\\Software\\PokeMulti';
@@ -28,21 +29,22 @@ const SEGREDO_ESTADO = 'pm-estado-v1'; // não é segredo de verdade: só impede
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 let appLog = () => {};
-let codigo = '', st = null, difRede = null;
+let codigo = '', reserva = '', st = null, difRede = null;
 let janela = null, principal = null, barra = null;
 let premiumAoAbrir = false, recursoPedido = '';
 
 // ---- O código deste PC
 const REG_EXE = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'reg.exe') : 'reg';
-const reg = (...args) => new Promise(res => {
-  execFile(REG_EXE, args, { windowsHide: true, timeout: 5000 }, (err, out) => res(err ? null : String(out)));
+const regEm = (ms, ...args) => new Promise(res => {
+  execFile(REG_EXE, args, { windowsHide: true, timeout: ms }, (err, out) => res(err ? null : String(out)));
 });
+const reg = (...args) => regEm(5000, ...args);
 // 🍎 No Mac (11/12/2026), o id é o IOPlatformUUID do próprio Mac, e o 2º lugar do estado são as preferências do macOS
 // (o "defaults", no domínio com.pokemulti.licenca), no papel do registro do Windows
 const MAC = process.platform === 'darwin';
 const DOMINIO_MAC = 'com.pokemulti.licenca';
-const rodarTxt = (cmd, args) => new Promise(res => {
-  execFile(cmd, args, { timeout: 5000 }, (err, out) => res(err ? null : String(out)));
+const rodarTxt = (cmd, args, ms = 5000) => new Promise(res => {
+  execFile(cmd, args, { timeout: ms }, (err, out) => res(err ? null : String(out)));
 });
 // 🐧 No Linux (23/12/2026), o id é o machine-id do sistema, e o 2º lugar do estado é um arquivo na pasta de ajustes da pessoa
 const LINUX = process.platform === 'linux';
@@ -53,25 +55,35 @@ function idDoLinux() {
   }
   return '';
 }
+const lerIdUmaVez = async ms => (LINUX ? idDoLinux() : MAC
+  ? /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(await rodarTxt('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], ms) ?? '')?.[1]
+  : /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(await regEm(ms, 'query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid') ?? '')?.[1]) || '';
+// Com o PC cheio, a leitura pode passar de 5 s (27/12/2026). Desistir na primeira trocava o código do PC, e o Premium de quem
+// já tinha pago sumia. Agora tenta mais vezes e com mais tempo; `semId` diz que o código em uso é o de reserva.
+let semId = false;
+const idReserva = () => `${os.hostname()}|${os.userInfo().username}`;
 async function lerIdDoPc() {
-  const id = LINUX ? idDoLinux() : MAC
-    ? /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(await rodarTxt('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']) ?? '')?.[1]
-    : /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(await reg('query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid') ?? '')?.[1];
-  if (id) return id;
+  for (const ms of [5000, 10000, 20000, 30000]) {
+    const id = await lerIdUmaVez(ms);
+    if (id) { semId = false; return id; }
+    await espera(300);
+  }
+  semId = true;
   appLog(`licença: não consegui ler o id do ${LINUX ? 'Linux' : MAC ? 'Mac' : 'Windows'}; usando nome do PC e do usuário`);
-  return `${os.hostname()}|${os.userInfo().username}`;
+  return idReserva();
 }
 
 // ---- O estado: { inicio do teste, visto (a maior data já vista), key }, selado com o código do PC, em 2 lugares
 const arquivo = () => path.join(app.getPath('userData'), 'licenca.dat');
-const selo = b => crypto.createHmac('sha256', SEGREDO_ESTADO + codigo).update(b).digest('base64').slice(0, 22);
+const selo = (b, c = codigo) => crypto.createHmac('sha256', SEGREDO_ESTADO + c).update(b).digest('base64').slice(0, 22);
 function selar(o) {
   const b = Buffer.from(JSON.stringify(o)).toString('base64');
   return `${b}.${selo(b)}`;
 }
 function abrirSelo(txt) {
   const [b, m] = String(txt ?? '').trim().split('.');
-  if (!b || selo(b) !== m) return null;
+  // O código de reserva também é deste PC: a primeira abertura pode ter sido com o PC cheio
+  if (!b || (selo(b) !== m && selo(b, reserva) !== m)) return null;
   try { return JSON.parse(Buffer.from(b, 'base64').toString()); } catch { return null; }
 }
 const lerArquivo = () => { try { return fs.readFileSync(arquivo(), 'utf8'); } catch { return null; } };
@@ -81,19 +93,25 @@ async function lerRegistro() {
   const out = await reg('query', REG_CHAVE, '/v', 'd');
   return /\bd\s+REG_SZ\s+(\S+)/.exec(out ?? '')?.[1] ?? null;
 }
+const destePc = c => c === F.normalizarCodigo(codigo) || c === F.normalizarCodigo(reserva);
 // A key que serve: assinada, deste PC. O vencimento é conferido à parte.
 function keyDestePc(k) {
   const l = k ? F.lerKeyAceita(k) : null;
-  return l?.ok && l.codigo === F.normalizarCodigo(codigo) ? l : null;
+  return l?.ok && destePc(l.codigo) ? l : null;
 }
+// Guardado, mas ilegível só porque o id do PC não foi lido agora: não grava por cima, para o Premium voltar na próxima leitura
+let naoGravar = false;
 async function carregar() {
   codigo = F.codigoDoPc(await lerIdDoPc());
+  reserva = F.codigoDoPc(idReserva());
   const brutos = [lerArquivo(), await lerRegistro()].filter(Boolean);
   const abertos = brutos.map(abrirSelo).filter(Boolean);
   if (!abertos.length) {
     // Nada guardado é a primeira vez. Guardado e ilegível é arquivo mexido ou trazido de outro PC: sem novo teste.
     st = { inicio: brutos.length ? 0 : null, visto: 0, key: '', oferta: 0, pedido: '', pix: '', ind: '', indDe: '' };
-    if (brutos.length) appLog('licença: estado ilegível (mexido ou de outro PC); sem novo teste');
+    naoGravar = semId && brutos.length > 0;
+    if (naoGravar) appLog('licença: estado guardado e intacto, à espera do id do PC');
+    else if (brutos.length) appLog('licença: estado ilegível (mexido ou de outro PC); sem novo teste');
     return;
   }
   const keys = abertos.map(o => keyDestePc(o.key)).filter(Boolean).sort((a, b) => b.ateDia - a.ateDia);
@@ -109,6 +127,7 @@ async function carregar() {
   };
 }
 function salvar() {
+  if (naoGravar) return;
   st.visto = difRede != null ? agora() : Math.max(st.visto, Date.now());
   const s = selar(st);
   try { fs.writeFileSync(arquivo(), s); } catch (e) { appLog(`licença: não gravei o arquivo: ${e?.message}`); }
@@ -248,10 +267,12 @@ function reabrir() {
   // Se alguma janela segurar o fechamento, sai mesmo assim: os dados já foram gravados no fechar da principal
   setTimeout(() => app.exit(0), 5000);
 }
+const SEM_ID = 'Ainda não consegui identificar este PC, que está muito ocupado. Espere um minuto: o app reabre sozinho, com o seu plano.';
 async function aplicar(txt) {
+  if (naoGravar) return { ok: false, erro: SEM_ID };
   const k = F.lerKeyAceita(txt);
   if (!k.ok) return { ok: false, erro: k.erro === 'incompleta' ? 'A key está incompleta. Copie a mensagem inteira e cole de novo.' : 'Esta key não é válida. Confira se copiou certo.' };
-  if (k.codigo !== F.normalizarCodigo(codigo)) return { ok: false, erro: 'Esta key é de outro PC. Envie o código deste PC para receber a certa.' };
+  if (!destePc(k.codigo)) return { ok: false, erro: 'Esta key é de outro PC. Envie o código deste PC para receber a certa.' };
   await Promise.race([acertarHora(), espera(3000)]);
   if (F.fimDoDia(k.ateDia) <= agora()) return { ok: false, erro: `Esta key venceu em ${F.dataDoDia(k.ateDia)}. Peça uma nova.` };
   const atual = keyDestePc(st.key);
@@ -281,6 +302,7 @@ let pedidoCripto = null;
 const pedidosGuardados = (campo = 'pedido') => String(st[campo] || '').split(',').filter(Boolean);
 function guardarPedidos(ids, campo = 'pedido') { const t = [...new Set(ids)].slice(-4).join(','); if (t !== st[campo]) { st[campo] = t; salvar(); } }
 async function criptoPedido(plano) {
+  if (naoGravar) return { ok: false, erro: SEM_ID };
   if (!WORKER) return { ok: false, erro: 'O pagamento em cripto não está disponível nesta versão.' };
   try {
     pedidoCripto = await chamarWorker('POST', '/pedido', { codigo, plano: plano === 'perm' ? 'perm' : 'mensal', key: keyDestePc(st.key)?.key || '' });
@@ -319,6 +341,7 @@ async function criptoConferir() {
 const PIX_WORKER = String(CFG.pixAuto?.worker ?? '').replace(/\/+$/, '');
 let pedidoPix = null;
 async function pixPedido(email) {
+  if (naoGravar) return { ok: false, erro: SEM_ID };
   if (!PIX_WORKER) return { ok: false, erro: 'O Pix automático não está disponível nesta versão.' };
   try {
     pedidoPix = await chamarWorker('POST', '/pix/pedido', { codigo, email: String(email ?? '').trim(), key: keyDestePc(st.key)?.key || '' }, PIX_WORKER);
@@ -470,6 +493,14 @@ function vigiar() {
   }, VIGIA_MS);
 }
 
+// O id do PC não foi lido ao abrir: tenta de novo a cada minuto e, quando lê, reabre com o plano guardado
+async function esperarId() {
+  while (naoGravar) {
+    await espera(ID_DE_NOVO_MS);
+    if (await lerIdUmaVez(30000)) { appLog('licença: li o id do PC; reabrindo com o plano guardado'); return reabrir(); }
+  }
+}
+
 // Confere o plano. O app sempre abre: com o Premium (4 contas), ou no plano grátis (1 conta, com todos os recursos).
 async function iniciar({ log }) {
   appLog = log;
@@ -487,12 +518,13 @@ async function iniciar({ log }) {
   const e = estado();
   premiumAoAbrir = e.premium;
   vigiar();
+  esperarId();
   if (e.premium) setTimeout(() => avisar(estado()), 60000);
   else {
     appLog(`licença: plano grátis (${e.motivo === 'vencida' ? 'a key venceu' : 'o Premium grátis terminou'}); recursos desligados`);
     // A tela do Premium abre sozinha uma vez por dia, por cima do jogo, e fecha no X
     const hoje = F.diaDe(agora());
-    if (st.oferta !== hoje) {
+    if (st.oferta !== hoje && !naoGravar) {
       st.oferta = hoje;
       salvar();
       setTimeout(() => { recursoPedido = ''; abrirJanela(); }, 4000);

@@ -201,8 +201,7 @@
     if (!S) return;
     if (S.erro) { $('info').textContent = S.erro; return; }
     const partes = [`${fmt(S.vendas)} vendas em gemas` + (S.primeira ? ` de ${dia(S.primeira)} a ${quando(S.ultima)}` : '')];
-    const c = S.completar || {};
-    if (S.aprox) partes.push(c.desligado ? `${fmt(S.aprox)} com IVs aproximados` : `${fmt(S.aprox)} com IVs aproximados (o app está completando as fichas: ${fmt(c.feitas)} prontas)`);
+    if (S.aprox) partes.push(`${fmt(S.aprox)} com IVs aproximados`);
     if (S.calibrando) partes.push(S.calibProg === 'testando' || S.calibProg === 'aprendendo' || S.calib?.modelo ? `aprendendo com as vendas (alguns minutos)…` : `calibrando a confiança${S.calibProg ? ` (${S.calibProg})` : ''}…`);
     else if (S.calib?.modelo) partes.push(`aprendeu com as vendas em ${quando(S.calib.em)}`);
     else if (S.calib?.pronto) partes.push(`confiança calibrada em ${quando(S.calib.em)}`);
@@ -530,9 +529,9 @@
       <p><b>Referência do mercado.</b> Todas as vendas do mesmo tipo (shiny ou não) formam uma curva de quanto o mercado paga por Poder, Nota e nível. De cada venda entra só o quanto ela saiu acima ou abaixo dessa curva, e não o preço: é assim que outra espécie ajuda sem copiar o preço dela.</p>
       <p><b>Pesos.</b> Uma venda de duas semanas atrás vale metade de uma de hoje. Uma venda com Poder 19% diferente, ou com Nota 0,35 diferente, também vale metade.</p>` +
       (cal ? `<p><b>Correção.</b> Nas vendas dos últimos ${cal.dias} dias, o cálculo saía ${pct(Math.abs(Math.exp(cal.bias) - 1))} ${cal.bias > 0 ? 'acima' : 'abaixo'} do valor pago (na mediana). Esse desvio já vem descontado dos três números.</p>` : '') +
-      `<p><b>Adicionais.</b> Cada um conta 10 unidades do item (fragmentos de Z-Move ou de AoE, pedras Mega) pela mediana do menor anúncio do dia, lida pelo Monitor de Preços. O valor sai de cada venda antes da comparação e volta no fim, pelo preço de hoje.</p>
-      <p><b>Adicional incerto.</b> A Tabela de preços do jogo mostra o Z-Move e o AoE de quando se lê, não os da venda. O app lê as vendas a cada 20 minutos; a lida mais de 2 horas depois fica incerta, e o valor dos Adicionais dela não é descontado.${r.uncertain?.family ? ` Aqui, ${fmt(r.uncertain.family)} das ${fmt(r.familyCount)} vendas da cadeia estão nesse caso.` : ''}</p>
-      <p><b>IVs aproximados.</b> As vendas guardadas por versões anteriores do app têm só a soma dos IVs: nelas, o Poder usa os IVs espalhados por igual. Elas saem da conta depois de 30 dias.</p>
+      `<p><b>Adicionais.</b> Cada um conta 10 unidades do item (fragmentos de Z-Move ou de AoE, pedras Mega) pela mediana do menor anúncio do dia, lida pelo Monitor de Preços quando você abre a aba de itens do Mercado. O valor sai de cada venda antes da comparação e volta no fim, pelo preço de hoje.</p>
+      <p><b>Adicional incerto.</b> A Tabela de preços do jogo mostra o Z-Move e o AoE de quando se lê, não os da venda. O app lê as vendas quando você abre a Tabela de preços no jogo; a lida mais de 2 horas depois fica incerta, e o valor dos Adicionais dela não é descontado.${r.uncertain?.family ? ` Aqui, ${fmt(r.uncertain.family)} das ${fmt(r.familyCount)} vendas da cadeia estão nesse caso.` : ''}</p>
+      <p><b>IVs aproximados.</b> As vendas guardadas antes de 06/11/2026 têm só a soma dos IVs; nelas, o Poder usa os IVs espalhados por igual.</p>
       <p><b>Refino.</b> Não entra no Poder: vendas refinadas contam como se não tivessem refino.</p>`;
     if (cal?.teste) {
       const t = cal.teste;

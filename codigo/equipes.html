@@ -34,6 +34,7 @@
   th, td { text-align:left; padding:5px 7px; border-bottom:1px solid var(--linha); } th { color:var(--mut); font-weight:500; font-size:12px; }
   td.r, th.r { text-align:right; }
   .nota { background:#2d2412; border:1px solid #5a4620; border-radius:8px; padding:7px 12px; margin-top:12px; color:#ffdf9a; line-height:1.5; }
+  .novaregra { background:#2d2412; border:1px solid #5a4620; color:#ffdf9a; border-radius:8px; padding:8px 12px; margin-bottom:8px; line-height:1.5; }
   .barra { height:6px; background:#282c44; border-radius:3px; overflow:hidden; margin:8px 0; } .barra b { display:block; height:100%; background:#6b3fd6; }
 </style>
 <link rel="stylesheet" href="app.css">
@@ -43,11 +44,11 @@
 <header>
   <b class="tit"><i data-ic="eq"></i> Equipes de torneio</b><span id="contas"></span>
   <select id="torneio" style="max-width:360px"></select>
-  <span class="sp"></span><button id="atualizar">Atualizar</button><button class="forte" id="montar">Com os meus</button><button class="forte" id="ideal">A melhor possível</button><button class="forte" id="venda" title="Monta a melhor equipe só com pokémon à venda AGORA no Mercado: busca os anúncios das espécies mais fortes que as regras aceitam">🛒 Só à venda</button>
+  <span class="sp"></span><button id="atualizar">Atualizar</button><button class="forte" id="montar">Com os meus</button><button class="forte" id="ideal">A melhor possível</button><button class="forte" id="venda" title="Monta a melhor equipe só com os anúncios que você viu no Mercado do jogo nas últimas 3 horas">🛒 Só à venda</button>
 </header>
 <main>
+  <div class="novaregra">⚠ O jogo mudou o PvP em 27/12/2026: alcance dos golpes, escolha do alvo e veneno. A luta simulada aqui ainda usa a regra antiga, então confira o time no jogo antes de comprar qualquer pokémon.</div>
   <div class="regras"><div id="resumo"></div><details id="det"><summary class="mut" style="cursor:pointer;margin-top:6px">Mudar as regras à mão</summary><div class="l" id="editor"></div><div class="l" id="tipos"></div></details></div>
-  <details class="regras" style="margin-top:8px"><summary style="cursor:pointer">📚 Torneios que já acabaram</summary><p class="mut">Guarda no PC os times e as lutas de verdade, para estudar. Os replays ficam abertos por um dia depois do fim. É um pedido a cada 2 segundos, então um torneio grande leva uns 20 minutos.</p><div id="et-andamento"></div><div id="et-lista"></div></details>
   <div id="saida"><p class="mut">Lendo as contas…</p></div>
 </main>
 <script>
@@ -61,7 +62,7 @@
   const PADRAO = { shiny: 'livre', lendario: 'livre', outland: 'livre', mega: 'livre', zmove: 'livre', tmAoe: 'livre', refino: 'livre', tipos: [], potMin: 1, potMax: 5, notaMin: 0,
     qualidadeMin: 0, ivMin: {}, nivelPkMin: 1, nivelPkTeto: null, bstMax: null, repetirEspecie: true };
   const K = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
-  let vendaMoeda = '', vendaTeto = 0, vendaCache = null; // 🛒 Só à venda: moeda ('' = as duas), teto por pokémon (0 = sem) e os anúncios buscados
+  let vendaMoeda = '', vendaTeto = 0; // 🛒 Só à venda: moeda ('' = as duas) e teto por pokémon (0 = sem)
   let PV = null, pvpTxt = ''; // 🏟 PvP ranqueado: o que veio do tracker para a conta escolhida (main.js: pvpDados)
   let modo = 'meus', D = null, conta = 0, regras = { ...PADRAO }, escolhido = '', rodada = 0, orcamento = 300, moeda = 'orb', ultimo = null;
 
@@ -363,24 +364,8 @@
   const semRepetir = (eq, l, r) => r.repetirEspecie || !eq.some(x => D.flags[x.p.sp][3] === D.flags[l.p.sp][3]);
   const pausa = () => new Promise(f => setTimeout(f));
 
-  // 🛒 Os anúncios à venda agora das espécies mais fortes que as regras aceitam (mais os que o Radar viu nas últimas 3 h)
-  async function buscarVenda(eu, r, nivel) {
-    const chave = JSON.stringify([r, nivel]);
-    if (vendaCache && vendaCache.chave === chave && Date.now() - vendaCache.em < 15 * 60e3) return vendaCache;
-    const alvos = especiesBoas(r, nivel, true).slice(0, 40).map(l => l.p.sp), achados = new Map(), erros = [];
-    for (const a of D.anuncios) achados.set(a.id, a);
-    for (let k = 0; k < alvos.length; k++) {
-      if (eu !== rodada) return null;
-      $('saida').innerHTML = `<p class="mut">Buscando no Mercado o que está à venda: ${esc(D.especies[alvos[k]].n)} (${k + 1} de ${alvos.length})…</p><div class="barra"><b style="width:${k / alvos.length * 100}%"></b></div><p class="mut">Uma espécie a cada 1,2 s, pela ${esc(D.nomes[0])}. Leva menos de 1 minuto.</p>`;
-      const x = await api.eqVendaDe(alvos[k], { potMin: r.potMin, potMax: r.potMax, soShiny: r.shiny === 'so' }).catch(e => ({ erro: e.message }));
-      if (x?.erro) { erros.push(x.erro); if (k === 0 || erros.length >= 3) break; continue; }
-      for (const a of x.lista) achados.set(a.id, a);
-    }
-    if (eu !== rodada) return null;
-    const c = { chave, em: Date.now(), lista: [...achados.values()], buscadas: alvos.length, erro: erros[0] || '' };
-    if (!erros.length || c.lista.length) vendaCache = c;
-    return c;
-  }
+  // 🛒 Os anúncios que a pessoa viu no Mercado do jogo nas últimas 3 h (o app não procura nada lá)
+  const buscarVenda = () => ({ lista: D.anuncios });
 
   async function recomendar() {
     const eu = ++rodada, c = D.contas[conta], r = regras;
@@ -392,13 +377,12 @@
       const meus = cabem.map(p => lutador(p, r)).sort((a, b) => b.forca - a.forca);
       let podem = modo === 'meus' ? meus : modo === 'ideal' ? especiesBoas(r, nivel, true) : null, venda = null;
       if (modo === 'venda') {
-        venda = await buscarVenda(eu, r, nivel);
-        if (!venda) return;
+        venda = buscarVenda();
         // Os 3 melhores anúncios de cada espécie, na moeda e no teto escolhidos
         const porEsp = {};
         podem = venda.lista.filter(a => (!vendaMoeda || a.moeda === vendaMoeda) && (!vendaTeto || a.preco <= vendaTeto) && !recusa(a, r)).map(a => lutador(a, r))
           .sort((a, b) => peso(b) - peso(a)).filter(l => (porEsp[l.p.sp] = (porEsp[l.p.sp] || 0) + 1) <= 3);
-        if (!podem.length) { ultimo = null; $('saida').innerHTML = `<h2>Nada à venda cabe nestas regras${vendaMoeda || vendaTeto ? ' e no preço escolhido' : ''}</h2>${venda.erro ? `<p class="ruim">${esc(venda.erro)}</p>` : ''}${filtroVenda()}`; ligarFiltroVenda(); return; }
+        if (!podem.length) { ultimo = null; $('saida').innerHTML = `<h2>Nada à venda cabe nestas regras${vendaMoeda || vendaTeto ? ' e no preço escolhido' : ''}</h2><p class="mut">Só entram os anúncios que você viu no Mercado do jogo nas últimas 3 horas. Abra as páginas que interessam lá e clique em Atualizar aqui.</p>${filtroVenda()}`; ligarFiltroVenda(); return; }
       }
       if (!podem.length) { ultimo = null; $('saida').innerHTML = `<h2>Nenhum pokémon ${modo === 'meus' ? `da ${esc(D.nomes[conta])} ` : ''}cabe nestas regras</h2>${motivos(c.lista, r)}`; return; }
       const cp = campo(r, nivel), busca = cp.busca;
@@ -474,13 +458,12 @@
     } finally { if (eu === rodada) travar(false); }
   }
   const travar = v => { $('montar').disabled = $('ideal').disabled = $('venda').disabled = v; };
-  // A moeda e o teto por pokémon do 🛒 Só à venda (montar de novo não busca outra vez por 15 min)
+  // A moeda e o teto por pokémon do 🛒 Só à venda 
   const filtroVenda = () => `<div class="regras" style="margin:8px 0">Pagar em <select id="vMoe"><option value="">gemas ou coins</option><option value="orb"${vendaMoeda === 'orb' ? ' selected' : ''}>só gemas</option><option value="gold"${vendaMoeda === 'gold' ? ' selected' : ''}>só coins</option></select>
-    até <input type="number" id="vTeto" min="0" value="${vendaTeto || ''}" placeholder="sem teto"> por pokémon <button id="vDe">Montar de novo</button> <button id="vBusca">Buscar de novo no Mercado</button></div>`;
+    até <input type="number" id="vTeto" min="0" value="${vendaTeto || ''}" placeholder="sem teto"> por pokémon <button id="vDe">Montar de novo</button></div>`;
   const ligarFiltroVenda = () => {
     const ler = () => { vendaMoeda = $('vMoe').value; vendaTeto = Math.max(0, Number($('vTeto').value) || 0); };
     $('vDe').onclick = () => { ler(); ir('venda'); };
-    $('vBusca').onclick = () => { ler(); vendaCache = null; ir('venda'); };
   };
 
   // Os anúncios que o Radar viu nas últimas 3 horas: quanto cada um melhora a equipe no lugar do pior
@@ -536,21 +519,20 @@
       <span class="mut">Nv ${num(l.p.lv)} · P${l.p.pot} · qualidade ${num(l.p.q, 2)} · IV ${ivTxt(l.p)} · ${l.alc > 1 ? `alcance ${l.alc}` : 'corpo a corpo'}</span></div><div>${esc(pvTxt(l.pv)) || '<span class="mut">sem passiva</span>'}</div></div>`).join('');
     const comp = u.compras == null ? '<p class="mut">Testando os anúncios do Radar…</p>' : !u.compras.length ? `<p class="mut">${u.vistos ? `O Radar viu ${num(u.vistos)} anúncios que cabem nas regras e no orçamento, e nenhum melhora a equipe.` : 'O Radar não viu nenhum anúncio que caiba nas regras e no orçamento nas últimas 3 horas.'}</p>`
       : `<table><thead><tr><th>Comprar</th><th>No lugar de</th><th class="r">Preço</th><th class="r">Comuns</th><th class="r">Fortes</th><th></th></tr></thead><tbody>${u.compras.map(x => `<tr><td><b>${nomePk(x.l)}</b> <span class="mut">Nv ${num(x.l.p.lv)} P${x.l.p.pot} IV ${ivTxt(x.l.p)} · ${esc(pvTxt(x.l.pv)) || 'sem passiva'}</span></td><td>${x.sai ? nomePk(x.sai) : 'vaga'}</td>
-        <td class="r gema">${num(x.l.p.preco)}</td><td class="r bom">${Math.round(x.n.c * 100)}%</td><td class="r bom">${Math.round(x.n.f * 100)}%</td><td><button data-ab="${x.l.p.id}">Abrir no jogo</button></td></tr>`).join('')}</tbody></table>`;
+        <td class="r gema">${num(x.l.p.preco)}</td><td class="r bom">${Math.round(x.n.c * 100)}%</td><td class="r bom">${Math.round(x.n.f * 100)}%</td></tr>`).join('')}</tbody></table>`;
     const custo = { orb: 0, gold: 0 };
     if (u.modo === 'venda') for (const l of u.eq) custo[l.p.moeda] += l.p.preco;
     const custoTxt = [custo.orb ? `<span class="gema">${num(custo.orb)} gemas</span>` : '', custo.gold ? `<span class="gema">${num(custo.gold)} coins</span>` : ''].filter(Boolean).join(' + ');
-    const subVenda = u.modo === 'venda' ? `${num(u.venda.lista.length)} anúncios vistos (as ${u.venda.buscadas} espécies mais fortes permitidas, buscadas agora, e o que o Radar viu em 3 h); ${u.podem} cabem nas regras e no preço. Comprar a equipe toda: ${custoTxt}.` : '';
+    const subVenda = u.modo === 'venda' ? `${num(u.venda.lista.length)} anúncios vistos por você no Mercado do jogo nas últimas 3 horas; ${u.podem} cabem nas regras e no preço. Comprar a equipe toda: ${custoTxt}.` : '';
     $('saida').innerHTML = `<h2>${u.modo === 'venda' ? '🛒 Melhor equipe só com pokémon à venda' : u.modo === 'meus' ? `Melhor equipe com os pokémon da ${esc(D.nomes[conta])}` : 'A melhor equipe possível nestas regras'}</h2>
       <p>Vence <b class="${u.melhor.c >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.c * 100)}%</b> contra ${escolhido === 'pvp' ? 'os times do seu nível' : u.real ? 'times reais comuns' : 'equipes comuns'} e <b class="${u.melhor.f >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.melhor.f * 100)}%</b> contra ${escolhido === 'pvp' ? 'os times do topo' : u.real ? 'times reais fortes' : 'equipes fortes'}, nas lutas simuladas. <span class="mut">${u.modo === 'venda' ? subVenda : u.modo === 'meus' ? `${u.podem} pokémon seus cabem nas regras.` : `Escolhida entre ${u.podem} espécies, todas com um exemplar bom: P${u.eq[0].p.pot}, qualidade ${num(u.eq[0].p.q, 2)} e IV ${u.eq[0].p.ivs.hp} em cada stat.`}</span></p>
       ${u.atualNota ? `<p>O seu time de agora (${u.atual.map(nomePk).join(', ')}) vence <b class="${u.atualNota.c >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.atualNota.c * 100)}%</b> contra os do seu nível e <b class="${u.atualNota.f >= 0.5 ? 'bom' : 'ruim'}">${Math.round(u.atualNota.f * 100)}%</b> contra o topo, nas mesmas lutas simuladas.</p>` : u.atualFalta ? `<p class="mut">Não achei na conta: ${esc(u.atualFalta.join(', '))} (do time da última luta ranqueada).</p>` : ''}
       <div class="res"><div>${linhas}${u.eq.length < 5 ? `<p class="ruim">Faltam ${5 - u.eq.length} pokémon que caibam nas regras.</p>` : ''}</div><div><div class="tab">${tab.join('')}</div><p class="mut">Em cima é a frente. Monte igual no jogo em Editar tabuleiro.</p></div></div>
-      ${u.modo === 'venda' ? `${filtroVenda()}${u.venda.erro ? `<p class="ruim">A busca parou antes do fim: ${esc(u.venda.erro)}</p>` : ''}<p class="mut">Os anúncios podem ter sido vendidos desde a busca (${new Date(u.venda.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}). Os retidos só podem ser comprados quando a retenção acaba.</p>` : u.modo === 'ideal' ? '' : `<h2>O que comprar para melhorar</h2><div class="regras" style="margin-bottom:8px">Até <input type="number" id="orc" value="${orcamento}" min="1"> <select id="moe"><option value="orb"${moeda === 'orb' ? ' selected' : ''}>gemas</option><option value="gold"${moeda === 'gold' ? ' selected' : ''}>coins</option></select> <button id="recomp">Procurar</button> <span class="mut">nos anúncios que o Radar viu nas últimas 3 horas</span></div>${comp}`}
+      ${u.modo === 'venda' ? `${filtroVenda()}<p class="mut">Os anúncios podem ter sido vendidos desde que você os viu. Os retidos só podem ser comprados quando a retenção acaba.</p>` : u.modo === 'ideal' ? '' : `<h2>O que comprar para melhorar</h2><div class="regras" style="margin-bottom:8px">Até <input type="number" id="orc" value="${orcamento}" min="1"> <select id="moe"><option value="orb"${moeda === 'orb' ? ' selected' : ''}>gemas</option><option value="gold"${moeda === 'gold' ? ' selected' : ''}>coins</option></select> <button id="recomp">Procurar</button> <span class="mut">nos anúncios que você viu no Mercado do jogo nas últimas 3 horas</span></div>${comp}`}
       ${motivos(D.contas[conta].lista, u.r)}
       <div class="nota"><b>É uma estimativa.</b> ${u.real && escolhido === 'pvp' ? `Os adversários são ${num(u.totalReal)} times de verdade do PvP ranqueado, tirados do tracker do jogo: os do seu nível são os que você enfrentou nas últimas lutas, e os do topo são os 30 primeiros do ranking e quem jogou contra eles. O tracker não diz os IVs, então os adversários entram com IV 22; a vida e o Z-Move saem das lutas. A porcentagem é para comparar equipes: subindo de rank, os adversários ficam mais fortes.` : u.real ? `Os adversários são times de verdade: ${num(u.totalReal)} que jogaram torneios com regras parecidas. Forte é quem ganhou 4 lutas ou mais.` : 'Ainda não há times reais suficientes para estas regras, então os adversários são inventados com as espécies mais fortes permitidas. Confie menos neste número.'} A luta simulada acertou 82% dos vencedores em 340 lutas reais da Copa D2K. Use o número para comparar equipes e teste a escolhida no Treinamento.</div>${aprendido(u.r)}`;
     if (u.modo === 'venda') ligarFiltroVenda();
     if (u.modo === 'meus') $('recomp').onclick = async () => { orcamento = Math.max(1, Number($('orc').value) || 1); moeda = $('moe').value; u.compras = null; mostrar(); await compras(rodada); };
-    for (const b of document.querySelectorAll('[data-ab]')) b.onclick = () => api.pkAbrirAnuncio(Number(b.dataset.ab));
   }
 
   // ---- As regras na tela
@@ -616,13 +598,13 @@
     ultimo = null;
     if (escolhido === 'pvp') {
       const c = D?.contas[conta];
-      $('saida').innerHTML = painelPvp() + (c?.lista ? `<p><b>Com os meus</b> monta o melhor time com os pokémon da ${esc(D.nomes[conta])} contra os times de verdade do ranqueado; <b>A melhor possível</b> diz qual seria o time ideal; <b>🛒 Só à venda</b> monta com o que está à venda agora.</p>` : `<p class="mut">${esc(c?.erro || 'A conta ainda não entrou no jogo.')}</p>`);
+      $('saida').innerHTML = painelPvp() + (c?.lista ? `<p><b>Com os meus</b> monta o melhor time com os pokémon da ${esc(D.nomes[conta])} contra os times de verdade do ranqueado; <b>A melhor possível</b> diz qual seria o time ideal; <b>🛒 Só à venda</b> monta com os anúncios que você viu no Mercado do jogo nas últimas 3 horas.</p>` : `<p class="mut">${esc(c?.erro || 'A conta ainda não entrou no jogo.')}</p>`);
       if ($('pvpDeNovo')) $('pvpDeNovo').onclick = () => carregarPvp(true);
       return;
     }
     const c = D?.contas[conta];
     $('saida').innerHTML = !c?.lista ? `<p class="mut">${esc(c?.erro || 'A conta ainda não entrou no jogo.')}</p>`
-      : `<p>${c.lista.filter(p => !recusa(p, regras)).length} de ${c.lista.length} pokémon da ${esc(D.nomes[conta])} cabem nas regras. <b>Com os meus</b> monta com eles; <b>A melhor possível</b> escolhe entre todas as espécies permitidas e diz o que falta; <b>🛒 Só à venda</b> monta só com o que está à venda agora no Mercado.</p>`;
+      : `<p>${c.lista.filter(p => !recusa(p, regras)).length} de ${c.lista.length} pokémon da ${esc(D.nomes[conta])} cabem nas regras. <b>Com os meus</b> monta com eles; <b>A melhor possível</b> escolhe entre todas as espécies permitidas e diz o que falta; <b>🛒 Só à venda</b> monta só com os anúncios que você viu no Mercado do jogo nas últimas 3 horas.</p>`;
   }
   function escolher(id) {
     rodada++; travar(false);
@@ -639,18 +621,6 @@
     if (escolhido !== 'pvp' && !ts.some(t => t.id === escolhido)) escolhido = '';
     $('torneio').value = escolhido;
   }
-  function desenharEstudo() {
-    $('et-lista').innerHTML = (D?.passados || []).length ? `<table><tbody>${D.passados.map(t => `<tr><td><b>${esc(t.nome)}</b><br><span class="mut">${new Date(t.lutasEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${num(t.inscritos)} inscritos</span></td><td>${t.guardadas ? `${num(t.guardadas)} lutas guardadas` : ''}</td><td class="r"><button data-et="${esc(t.id)}"${ET ? ' disabled' : ''}>${t.replays ? 'Baixar as lutas' : 'Baixar os times do pódio'}</button></td></tr>`).join('')}</tbody></table>` : '<p class="mut">Nenhum torneio terminado na lista do jogo.</p>';
-  }
-  let ET = null;
-  api.onEt(s => {
-    ET = s && !s.acabou ? s : null;
-    $('et-andamento').innerHTML = !s ? '' : `<p>${esc(s.txt)}${s.total ? ` · ${num(s.feito)} de ${num(s.total)}` : ''} ${ET ? '<button id="et-parar">Parar</button>' : ''}</p>${s.total ? `<div class="barra"><b style="width:${s.feito / s.total * 100}%"></b></div>` : ''}`;
-    if ($('et-parar')) $('et-parar').onclick = () => api.etParar();
-    if (!ET && s && D) { const t = (D.passados || []).find(x => x.id === s.id); if (t) t.guardadas = s.feito; }
-    desenharEstudo();
-  });
-  $('et-lista').onclick = e => { const id = e.target.dataset.et; if (id && !ET) api.etBaixar(id); };
   $('contas').onclick = e => { const i = e.target.dataset.i; if (i == null) return; rodada++; conta = Number(i); PV = null; desenharTopo(); escolher(escolhido || D.contas[conta]?.torneios?.[0]?.id || ''); $('torneio').value = escolhido; };
   $('torneio').onchange = e => escolher(e.target.value);
   const ir = m => { modo = m; recomendar().catch(e => { $('saida').innerHTML = `<p class="ruim">Deu erro: ${esc(e.message)}</p>`; travar(false); }); };
@@ -665,7 +635,6 @@
       D = d; efCache.clear();
       if (!D.matriz) { $('saida').innerHTML = `<p class="mut">${esc(D.erro || D.contas[0]?.erro || 'Nenhuma conta no jogo.')}</p>`; return; }
       desenharTopo();
-      desenharEstudo();
       escolher(escolhido || (primeira ? D.contas[conta]?.torneios?.[0]?.id || 'pvp' : '') || ''); // sem torneio marcado, abre no 🏟 PvP ranqueado
       $('torneio').value = escolhido;
       travar(false);

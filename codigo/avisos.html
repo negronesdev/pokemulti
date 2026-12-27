@@ -53,7 +53,7 @@
   <section class="box">
     <h2>2. Escolha os avisos</h2>
     <div class="tipos" id="tipos"></div>
-    <p class="mut" style="margin:10px 0 0">Mercado, shinies do servidor, Torre, Prey, Top Catch e Caixa seguem a opção de aviso de cada ferramenta: se ela não avisa no Windows, também não manda para o Discord.</p>
+    <p class="mut" style="margin:10px 0 0">Mercado, shinies do servidor, Torre, Prey e Caixa seguem a opção de aviso de cada ferramenta: se ela não avisa no Windows, também não manda para o Discord.</p>
   </section>
   <section class="box">
     <h2>Últimos envios</h2>
@@ -84,7 +84,7 @@
     if (S.erro) { est.className = 'estado ruim'; est.textContent = S.erro; }
     else if (S.valido) { est.className = 'estado ok'; est.textContent = '✔ Ligado. Use "Mandar um teste" para ver chegar no canal.'; }
     else { est.className = 'estado mut'; est.textContent = 'Desligado: falta o link do webhook.'; }
-    $('tipos').innerHTML = S.lista.map(t => `<label><input type="checkbox" data-k="${esc(t.k)}"${S.tipos[t.k] ? ' checked' : ''}>${icone({ shinyMeu: 'sy', sniper: 'sn', parou: 'vigia', lembretes: 'to', mercado: 'rd', shiny: 'shServ', caixa: 'cx' }[t.k] || t.k)}<span>${esc(t.nome.replace(/^[^\wÀ-ú]+ /, ''))}</span></label>`).join('');
+    $('tipos').innerHTML = S.lista.map(t => `<label><input type="checkbox" data-k="${esc(t.k)}"${S.tipos[t.k] ? ' checked' : ''}>${icone({ shinyMeu: 'sy', parou: 'vigia', lembretes: 'to', mercado: 'rd', shiny: 'shServ', caixa: 'cx' }[t.k] || t.k)}<span>${esc(t.nome.replace(/^[^\wÀ-ú]+ /, ''))}</span></label>`).join('');
     $('log').innerHTML = S.log.length ? S.log.map(l => `<div><span class="h">${hora(l.em)}</span><span class="${l.ok ? 'ok' : 'ruim'}">${l.ok ? '✔' : '✖'}</span><span>${esc(l.titulo)}${l.erro ? ` <span class="ruim">(${esc(l.erro)})</span>` : ''}</span></div>`).join('') : '<div class="mut">Nada enviado ainda.</div>';
   }
   api.onDcState(s => { S = s; desenhar(); });

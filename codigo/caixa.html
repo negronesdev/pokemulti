@@ -279,9 +279,8 @@
       // O "Em caixa" do jogo não é o saldo da rede: ele já tira as taxas do Mercado que ainda estão em USDT
       (emUsdt ? `<p class="mut">Por que o "em caixa" do jogo é menor que o saldo da rede: o jogo conta à parte as taxas do Mercado (a comissão queimada nas vendas em gemas). ` +
         `O que delas ainda está em USDT (${usd(emUsdt)}) fica na carteira, mas sai do "em caixa" dele. Segundo o próprio jogo, essas taxas viram SOL para pagar as taxas da rede nos depósitos e saques.</p>` : '') +
-      `<p class="mut">Conferido ${ha(p.em)} pela Conta 1${p.carteira && p.carteira !== s.carteira ? ` · <b style="color:#ffc58f">o jogo mostra OUTRA carteira: ${enderecos(p.carteira)}</b>` : ''}` +
-      `${s.painelErro ? ` · última tentativa: ${esc(s.painelErro)}` : ''}.</p>`
-      : `<div class="vazio">A Conta 1 ainda não leu o painel de Gemas do jogo. Ela confere de hora em hora, quando a tela de gemas e a loja estão fechadas.${s.painelErro ? ` Última tentativa: ${esc(s.painelErro)}.` : ''}</div>`;
+      `<p class="mut">Lido ${ha(p.em)}, quando você abriu a tela de Gemas do jogo${p.carteira && p.carteira !== s.carteira ? ` · <b style="color:#ffc58f">o jogo mostra OUTRA carteira: ${enderecos(p.carteira)}</b>` : ''}.</p>`
+      : `<div class="vazio">Ainda sem os números do jogo. Abra a tela de Gemas (depósito) em qualquer conta e eles entram aqui.</div>`;
 
     const TIPO = { manual: 'Saída manual', troca: 'Troca por SOL', permissao: 'Permissão da conta de USDT' };
     $('eventos').innerHTML = s.eventos.length ? '<tr><th>Quando</th><th>O quê</th><th style="text-align:right">Valor</th><th>De / para</th><th>Observação</th><th></th></tr>' + s.eventos.map(e => {

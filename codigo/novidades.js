@@ -1,6 +1,15 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.8.0', data: '27/12/2026', itens: [
+    ['⚖️ Regra nova do PokeIdle', 'Os Termos do jogo, de 27/12/2026, proíbem automação de fora do jogo. No mesmo dia, a equipe do PokeIdle avisou no chat que troca de hunt e resgates na Twitch e na Kick continuam permitidos, e que Mercado, PvP e Torre não. Esta versão segue isso.'],
+    ['🚫 O que saiu', 'O Sniper, a Reposição automática, a Caça do Top Catch, a Beast Ball da Torre, o resgate do Passe de Batalha, o aviso de voto e as buscas do Radar e dos Monitores no Mercado. As suas listas antigas continuam guardadas no PC, sem uso.'],
+    ['🗺️ O que continua', 'A Melhor hunt, com o botão "Ir" e a ida sozinha, e as lives, com o baú, os bônus e a caixa do dia. A ida sozinha e os resgates começam desligados.'],
+    ['📖 Mercado só para ler', 'Os Monitores, o Radar, o Precificador, a Economia e os Gastos agora usam as páginas do Mercado que você abre no jogo, em qualquer conta. O app não consulta nada sozinho: quanto mais você abre a Tabela de preços, mais firme fica o valor.'],
+    ['🛟 Conta que caiu', 'O app avisa no Windows e marca a aba da conta. Quem recarrega é você, com F5.'],
+    ['🏟️ PvP mudou no jogo', 'O alcance dos golpes, a escolha do alvo e o veneno são outros. A luta simulada das Equipes ainda usa a regra antiga e avisa isso na tela: confira o time no jogo antes de comprar.'],
+    ['🔐 Premium com o PC cheio', 'Com o PC muito ocupado na hora de abrir, o app podia não reconhecer o próprio PC e abrir sem o Premium. Agora ele tenta de novo e nunca apaga o plano guardado.']
+  ] },
   { versao: '1.7.4', data: '27/12/2026', itens: [
     ['🔌 Conta que sumia do Início', 'Com o PC cheio na hora de abrir, uma conta podia aparecer como "Sem o jogo" mesmo jogando, e ficava sem Sniper, Reposição e contagem de abates. Agora o app lê todas desde o começo e, se perder a leitura de uma, recarrega essa conta sozinho.'],
     ['🏟️ PvP ranqueado corrigido', 'Em Equipes de torneio, quem tem mais de 3.000 pontos via 0% de vitórias. Agora a janela compara o seu time com quem a sua conta enfrentou de verdade e, à parte, com o topo do ranking.'],

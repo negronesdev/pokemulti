@@ -97,7 +97,7 @@
   <button id="como">Como funciona</button>
 </header>
 <div class="ajuda" id="ajuda" hidden>
-  <p><b>De onde vem:</b> da Tabela de preços do jogo, que mostra o comprador, o vendedor e o valor de cada venda do Mercado. O app já lê essa tabela para os monitores de preço; aqui ele guarda quem comprou.</p>
+  <p><b>De onde vem:</b> da Tabela de preços do jogo, que mostra o comprador, o vendedor e o valor de cada venda do Mercado. Entram as páginas dela que você abre no jogo; o app não consulta a tabela sozinho. Quanto mais você abre, mais completa fica a lista.</p>
   <p><b>O que não entra:</b> compra na loja do jogo, depósito e troca direta entre jogadores. O jogo não mostra isso a ninguém.</p>
   <p><b>Transferência:</b> venda entre contas que parecem ser da mesma pessoa (Fulano e Fulano2, ou quem só compra do mesmo vendedor). Fica fora dos totais, porque não é gasto; marque a caixa para contar.</p>
   <p id="cobre"></p>
@@ -206,8 +206,8 @@
     $('cG2').textContent = $('cC2').textContent = p.txt;
     $('cJ2').textContent = t.jogadores ? `média de ${gemas(t.gemas / t.jogadores)} gemas por jogador` : '';
     $('cN2').textContent = r.linhas[0] && op.ordem !== 'ult' ? `${{ gemas: 'quem mais gastou gemas', coins: 'quem mais gastou coins', n: 'quem mais comprou' }[op.ordem]}: ${r.linhas[0][0]}` : '';
-    $('info').textContent = g?.n ? `${n0(g.n)} compras guardadas · ${n0(g.jogadores)} jogadores · a última ${faz(g.ate)}` : 'As compras ainda estão sendo lidas. Volte em alguns minutos.';
-    $('cobre').innerHTML = `<b>Desde quando:</b> pokémon desde ${g?.pkDe ? quando(g.pkDe) : '–'}; itens, todas as compras desde ${g?.itensDesde ? quando(g.itensDesde / 1000) : 'quando você ligar "Contar os vendidos" no 📈 Monitor de Preços do RMT'}. Antes disso, só as compras de item que o jogo ainda mostra${g?.fila ? ` (faltam ${g.fila} listas para ler)` : ''}. O detalhe fica guardado 90 dias para pokémon e 30 para itens; o total de cada dia, 1 ano.`;
+    $('info').textContent = g?.n ? `${n0(g.n)} compras guardadas · ${n0(g.jogadores)} jogadores · a última ${faz(g.ate)}` : 'Ainda sem compras. Abra a Tabela de preços no jogo: as que aparecerem lá entram aqui.';
+    $('cobre').innerHTML = `<b>Desde quando:</b> pokémon desde ${g?.pkDe ? quando(g.pkDe) : '–'}. De item, só as compras que aparecem nas páginas que você abre. O detalhe fica guardado 90 dias para pokémon e 30 para itens; o total de cada dia, 1 ano.`;
     const y = $('lista').scrollTop, mesma = ultimaLista === aba;
     if (aba === 'jogadores') pintarJogadores(r); else pintarCompras(Array.isArray(l) ? l : []);
     $('lista').scrollTop = mesma ? y : 0;

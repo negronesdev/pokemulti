@@ -57,14 +57,6 @@
   <select id="alertaMin" title="O veredito mínimo para avisar">
     <option value="bom">BOM ou melhor</option><option value="otimo">ÓTIMO ou melhor</option><option value="excepcional">só EXCEPCIONAL</option>
   </select>
-  <label class="liga" title="Favorita sozinho, no Mercado do jogo, o anúncio com esse veredito ou melhor: depois é só abrir a aba Favoritos do Mercado e decidir o que comprar. O jogo guarda até 60 favoritos por conta."><input type="checkbox" id="favAuto"> ⭐ Favoritar</label>
-  <select id="favMin" title="O veredito mínimo para favoritar">
-    <option value="otimo">ÓTIMO ou melhor</option><option value="excepcional">só EXCEPCIONAL</option>
-  </select>
-  <span class="mut">na</span> <select id="favConta" title="A conta que guarda os favoritos"></select>
-  <label class="liga" title="Pela Conta 1, pergunta os 48 anúncios mais recentes do Mercado (2 pedidos) a cada tantos minutos"><input type="checkbox" id="varrer"> Procurar anúncios novos a cada</label>
-  <input type="number" id="varrerMin" min="2" max="30"> <span class="mut">min</span>
-  <button id="agora" title="Procura os anúncios novos agora, pela Conta 1">Procurar agora</button>
   <span class="sp"></span>
   <span class="mut" id="status"></span>
 </header>
@@ -75,7 +67,7 @@
   <label class="liga"><input type="checkbox" id="soShiny"> Só shiny</label>
   <label class="liga" title="Esconde os pokémon de Outland da lista, dos avisos e das etiquetas no Mercado do jogo"><input type="checkbox" id="semOutland"> Sem Outland</label>
   <label class="liga" title="Só as espécies com passiva de PvP (BST até 500, ou que evoluem para uma), na lista e nos avisos"><input type="checkbox" id="soPassiva"> Só com passiva de PvP</label>
-  <span class="pots" id="pots" title="Só as potências marcadas, na lista, nos avisos e no favoritar. Nenhuma marcada mostra todas."><span class="mut">Potência</span><button type="button" data-p="1">P1</button><button type="button" data-p="2">P2</button><button type="button" data-p="3">P3</button><button type="button" data-p="4">P4</button><button type="button" data-p="5">P5</button></span>
+  <span class="pots" id="pots" title="Só as potências marcadas, na lista, e nos avisos. Nenhuma marcada mostra todas."><span class="mut">Potência</span><button type="button" data-p="1">P1</button><button type="button" data-p="2">P2</button><button type="button" data-p="3">P3</button><button type="button" data-p="4">P4</button><button type="button" data-p="5">P5</button></span>
   <span class="mut">Até</span> <input type="number" id="teto" min="0" placeholder="preço">
   <span class="mut" title="Quantas vendas parecidas, no mínimo, para o valor não ser 'aproximado' (abaixo disso o veredito vai no máximo até BOM)">Vendas mín.</span> <input type="number" id="minVendas" min="2" max="20">
   <span class="sp"></span>
@@ -83,18 +75,17 @@
   <button id="limpar" title="Esvazia a lista (as avaliações voltam quando os anúncios passarem de novo)">Limpar lista</button>
 </div>
 <main>
-  <div id="aviso"></div>
   <details class="como">
     <summary>Como o Radar avalia cada anúncio</summary>
     <dl>
-      <dt>De onde vêm os anúncios</dt><dd>De toda vitrine de pokémon que passa pelas suas contas: quando você navega no Mercado, quando o Sniper ou o Monitor de Pokémons perguntam, e da procura de anúncios novos (pela Conta 1). Nada vai para servidor nenhum além do próprio jogo.</dd>
+      <dt>De onde vêm os anúncios</dt><dd>Só das páginas do Mercado que você abre no jogo, em qualquer uma das suas contas. O app não procura nada sozinho e não manda nada ao jogo.</dd>
       <dt>Valor de mercado</dt><dd>Em gemas, o Preço justo do 💲 Precificador (vendas parecidas pela força, com Z-Move, AoE e Mega somados). Em coins, ou sem os 6 IVs, a mediana das vendas mais parecidas que o Monitor guardou (mesma espécie e shiny, nota, nível, potência e TM perto). O lucro é quanto sobraria revendendo por esse valor, já sem a taxa do jogo (em gemas, 13% até 500, 10% até 5.000 e 7,5% acima; em coins, 15%).</dd>
       <dt>Oportunidade (0 a 100)</dt><dd>Junta o tamanho do desconto, quantas vendas confirmam o valor, se a espécie vende rápido, a força na régua do mercado e o quanto os preços parecidos variam.</dd>
       <dt>Vereditos</dt><dd><b>EXCEPCIONAL</b>: 40%+ abaixo, oportunidade 75+ e 8+ vendas parecidas. <b>ÓTIMO</b>: 25%+ abaixo e oportunidade 55+. <b>BOM</b>: 10%+ abaixo. <b>JUSTO</b>: até 10% para cima ou para baixo. <b>CARO</b>: mais de 10% acima. <b>POUCAS REFERÊNCIAS</b>: faltam vendas parecidas. Com poucas vendas, o veredito vai no máximo até BOM.</dd>
       <dt>Cautela</dt><dd>O ÓTIMO e o EXCEPCIONAL caem um degrau a cada motivo: outro igual à venda quase pelo mesmo preço, a espécie em queda (os 3 últimos dias 20% abaixo), o anúncio parado há mais de 2 dias, um parecido vendido nas últimas 24 h por um preço próximo, ou um pokémon barato (menos de 60 gemas), numa faixa que oscila muito.</dd>
       <dt>Força</dt><dd><b>⚔ Nv100</b> é o Poder do Precificador no nível 100; <b>Régua</b> é onde ele fica entre tudo o que foi vendido em gemas (100 = o mais forte); <b>Preço/⚔</b> é quanto você paga por ponto de força; <b>top %</b> é onde a nota fica entre as vendidas da espécie; <b>IV útil</b> é só o IV do ataque que a espécie usa.</dd>
     </dl>
-    <div class="mut">Estimativas pelas vendas guardadas no seu PC: quanto mais tempo o app fica aberto, mais vendas e mais firme o valor. Não é garantia de lucro.</div>
+    <div class="mut">Estimativas pelas vendas guardadas no seu PC: quanto mais você abre a Tabela de preços no jogo, mais vendas e mais firme o valor. Não é garantia de lucro.</div>
   </details>
   <table>
     <thead><tr id="cab"></tr></thead>
@@ -124,8 +115,7 @@
     ['vs', 'vs merc.', '', a => a.vs],
     ['lucro', 'Lucro', '', a => a.lucro],
     ['op', 'Oport.', '', a => a.op],
-    ['desde', 'Visto', '', a => a.desde],
-    ['', '', '', null]
+    ['desde', 'Visto', '', a => a.desde]
   ];
   function cabecalho() {
     $('cab').innerHTML = COLS.map(([k, t, c]) => `<th class="${c} ${k === ordem.k ? 'on' : ''}" data-k="${k}">${t}${k === ordem.k ? (ordem.desc ? ' ▾' : ' ▴') : ''}</th>`).join('');
@@ -164,7 +154,7 @@
     const cautela = (a.motivos || []).length ? `<span class="cautela" title="Rebaixado por cautela (clique para ver)">⚠${a.motivos.length}</span>` : '';
     return `<tr class="lin" data-id="${a.id}">
       <td class="l"><span class="vd ${a.v}">${esc(S.rotulos[a.v] || a.v)}</span>${cautela}</td>
-      <td class="l">${a.fav ? '<span title="Favoritado pelo Radar no Mercado do jogo">⭐</span> ' : ''}${a.shiny ? '✨ ' : ''}<b>${esc(a.nome || 'pokémon')}</b>${a.tm ? ' <span class="sub">' + (a.z ? 'Z' : '') + (a.aoe ? (a.z ? '+' : '') + 'AoE' : '') + '</span>' : ''}${seloPassiva(a)}
+      <td class="l">${a.shiny ? '✨ ' : ''}<b>${esc(a.nome || 'pokémon')}</b>${a.tm ? ' <span class="sub">' + (a.z ? 'Z' : '') + (a.aoe ? (a.z ? '+' : '') + 'AoE' : '') + '</span>' : ''}${seloPassiva(a)}
         <div class="sub">Nv ${fmt(a.nivel)} · P${a.potencia} · Q ${dec(a.qualidade, 2)} · IV ${a.ivTotal ?? '—'}${a.iu != null ? ' · útil ' + a.iu + '%' : ''} · de ${esc(a.vendedor || '?')}</div></td>
       <td>${dec(a.nota, 2)}${a.rar != null ? `<div class="sub">top ${a.rar}%</div>` : ''}</td>
       <td>${fmt(a.f)}</td>
@@ -176,13 +166,12 @@
       <td>${a.lucro == null ? '—' : `<span class="${a.lucro > 0 ? 'neg' : 'pos'}">${a.lucro > 0 ? '+' : ''}${fmt(a.lucro)}</span>`}</td>
       <td><b>${a.op}</b></td>
       <td class="sub">${ha(S.agora - a.desde)}</td>
-      <td><button data-abrir="${a.id}" title="Abre o anúncio no Mercado da Conta 1">Abrir</button></td>
     </tr>` + (aberto === a.id ? detalhe(a) : '');
   }
   function detalhe(a) {
     const partes = [];
     if (a.med) partes.push(`Valor de mercado <b>${fmt(a.med)} ${moedaTxt(a.moeda)}</b>${a.conf != null ? ` (confiança do Precificador ${a.conf}%)` : ''}, com <b>${a.n}</b> venda(s) parecida(s) nos 30 dias${a.aprox ? ': referência aproximada, o veredito vai no máximo até BOM' : ''}.`);
-    else partes.push('Ainda sem vendas parecidas o bastante para dar um valor. O Radar reavalia quando chegam vendas novas (o Monitor de Pokémons lê as vendas pela Conta 1).');
+    else partes.push('Ainda sem vendas parecidas o bastante para dar um valor. O Radar reavalia quando chegam vendas novas (abra a Tabela de preços no jogo).');
     if (a.lucro != null) partes.push(`Revendendo pelo valor de mercado, sobram <b>${fmt(a.lucro)} ${moedaTxt(a.moeda)}</b>, já sem a taxa do jogo.`);
     partes.push(`A espécie teve ${a.v7} venda(s) ${a.shiny ? 'shiny ' : ''}em ${moedaTxt(a.moeda)} nos últimos 7 dias.`);
     if ((a.motivos || []).length) partes.push('<b>Rebaixado por cautela:</b> ' + a.motivos.map(k => esc(S.motivos[k] || k)).join(' '));
@@ -198,11 +187,10 @@
     $('vazio').style.display = lista.length ? 'none' : '';
     $('vazio').innerHTML = S.anuncios.length
       ? 'Nenhum anúncio com esses filtros.'
-      : 'Ainda não passou nenhum anúncio de pokémon.<br>Abra o Mercado da Comunidade em qualquer conta, ou espere a procura de anúncios novos (pela Conta 1).'
-        + (S.vendas < 200 ? `<br><br>O app guardou ${fmt(S.vendas)} vendas até agora. Com poucas vendas, a maioria dos anúncios fica em POUCAS REFERÊNCIAS: o valor firma com o app aberto por alguns dias.` : '');
-    for (const tr of document.querySelectorAll('tr.lin')) tr.onclick = ev => {
+      : 'Ainda não passou nenhum anúncio de pokémon.<br>Abra o Mercado da Comunidade em qualquer conta: cada página que você vê entra aqui avaliada.'
+        + (S.vendas < 200 ? `<br><br>O app guardou ${fmt(S.vendas)} vendas até agora. Com poucas vendas, a maioria dos anúncios fica em POUCAS REFERÊNCIAS: o valor firma conforme você abre a Tabela de preços no jogo.` : '');
+    for (const tr of document.querySelectorAll('tr.lin')) tr.onclick = () => {
       const id = Number(tr.dataset.id);
-      if (ev.target.dataset.abrir) { api.pkAbrirAnuncio(id); return; }
       aberto = aberto === id ? null : id;
       desenhar();
     };
@@ -210,10 +198,7 @@
 
   function status() {
     const t = [`${fmt(S.anuncios.length)} anúncios`, `${fmt(S.vendas)} vendas guardadas`];
-    if (S.varrendo) t.push('procurando…');
-    else if (S.ultVarredura) t.push(`última procura há ${ha(S.agora - S.ultVarredura)}`);
     $('status').textContent = t.join(' · ');
-    $('aviso').innerHTML = S.aviso ? `<div class="aviso">${esc(S.aviso)}</div>` : '';
   }
 
   let primeira = true;
@@ -224,24 +209,16 @@
       $('etiquetas').checked = s.opcoes.etiquetas;
       $('alertas').checked = s.opcoes.alertas;
       $('alertaMin').value = s.opcoes.alertaMin;
-      $('varrer').checked = s.opcoes.varrer;
-      $('varrerMin').value = s.opcoes.varrerMin;
       $('minVendas').value = s.opcoes.minVendas;
       $('semOutland').checked = s.opcoes.semOutland;
       $('soPassiva').checked = s.opcoes.soPassiva;
-      $('favAuto').checked = s.opcoes.favAuto;
-      $('favMin').value = s.opcoes.favMin;
-      $('favConta').innerHTML = (s.nomes || []).map((n, i) => `<option value="${i}">${esc(n || 'Conta ' + (i + 1))}</option>`).join('');
-      $('favConta').value = String(s.opcoes.favConta);
     }
     potsMarcar(s.opcoes.pots || []);
     status();
     desenhar();
   });
-  for (const id of ['etiquetas', 'alertas', 'varrer', 'semOutland', 'soPassiva', 'favAuto']) $(id).onchange = () => api.rdOpcoes({ [id]: $(id).checked });
-  $('favMin').onchange = () => api.rdOpcoes({ favMin: $('favMin').value });
-  $('favConta').onchange = () => api.rdOpcoes({ favConta: Number($('favConta').value) });
-  // 💪 Potência: liga e desliga cada P; a escolha fica salva e vale também para os avisos e o favoritar
+  for (const id of ['etiquetas', 'alertas', 'semOutland', 'soPassiva']) $(id).onchange = () => api.rdOpcoes({ [id]: $(id).checked });
+  // 💪 Potência: liga e desliga cada P; a escolha fica salva e vale também para os avisos
   const potsMarcar = l => document.querySelectorAll('#pots button').forEach(b => b.classList.toggle('on', l.includes(Number(b.dataset.p))));
   document.querySelectorAll('#pots button').forEach(b => b.onclick = () => {
     b.classList.toggle('on');
@@ -249,9 +226,7 @@
   });
   $('passivas').onclick = () => api.pvAbrir();
   $('alertaMin').onchange = () => api.rdOpcoes({ alertaMin: $('alertaMin').value });
-  $('varrerMin').onchange = () => api.rdOpcoes({ varrerMin: Number($('varrerMin').value) });
   $('minVendas').onchange = () => api.rdOpcoes({ minVendas: Number($('minVendas').value) });
-  $('agora').onclick = () => api.rdAgora();
   $('limpar').onclick = () => api.rdLimpar();
   for (const id of ['moeda', 'minimo', 'soShiny', 'teto']) $(id).onchange = desenhar;
   $('busca').oninput = desenhar;

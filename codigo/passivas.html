@@ -108,7 +108,7 @@
       <td>${fmt(l.nAntes)}</td><td class="gema">${fmt(l.medAntes)}</td><td>${fmt(l.nDepois)}</td><td class="gema">${fmt(l.medDepois)}</td><td>${vr(l.varia)}</td>
       <td>${l.menor ? `<span class="gema">${fmt(l.menor.preco)}</span> <span class="mut">Nv ${fmt(l.menor.nivel)} · N${fmt(l.menor.nota)}</span>` : '—'}</td></tr>`).join('');
     $('vazio').hidden = L.length > 0;
-    $('vazio').textContent = D.linhas.length ? 'Nenhuma espécie com esses filtros.' : 'Ainda não há vendas guardadas dessas espécies. O 🐉 Monitor de Pokémons guarda as vendas enquanto o app está aberto.';
+    $('vazio').textContent = D.linhas.length ? 'Nenhuma espécie com esses filtros.' : 'Ainda não há vendas guardadas dessas espécies. O 🐉 Monitor de Pokémons guarda as vendas quando você abre a Tabela de preços no jogo.';
   }
   document.addEventListener('click', e => {
     const c = e.target.closest('.card');

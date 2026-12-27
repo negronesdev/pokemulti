@@ -138,11 +138,10 @@
       O jogo anuncia no chat Mundo todo shiny capturado (e os chocados de ovo). As contas abertas no app guardam esses
       anúncios aqui, no seu PC, com o jogador e a hora; o mesmo anúncio visto por várias contas entra uma vez só. Ao abrir
       o jogo, entram também os anúncios das últimas mensagens do chat. O que saiu com o app fechado não aparece.
-      Clique num shiny para ver a ficha dele: o app pede ao jogo pela conta conectada, como o clique no chat do jogo.
-      A ficha é a de agora: o pokémon pode ter subido de nível, sido vendido ou solto.<br>
+      Clique num shiny para ver a ficha guardada dele. O app não pede ficha ao jogo: ela entra aqui quando você abre o cartão
+      do pokémon no chat do jogo. O pokémon pode ter subido de nível, sido vendido ou solto depois disso.<br>
       <b>Classificar:</b> em 📜 Últimos, clique no título de uma coluna (Nota, Potência, Qualidade, IV total ou Nível) ou use
-      Ordenar. Clicar de novo inverte. Os números são os da ficha guardada logo depois da captura; quem não tem ficha
-      guardada fica no fim da lista.<br>
+      Ordenar. Clicar de novo inverte. Os números são os da ficha guardada; quem não tem ficha guardada fica no fim da lista.<br>
       <b>Três jeitos de ver</b>, sempre no período e no filtro escolhidos acima: <b>📜 Últimos</b>, um por linha, do mais novo
       ao mais velho; <b>👥 Jogadores</b>, cada jogador com todos os shinies que pegou (o número em dourado é quantos daquele);
       e <b>🐾 Pokémon</b>, cada espécie com quantos saíram e quem pegou. Clique num pokémon para ver a ficha e num jogador para
@@ -315,18 +314,17 @@
   });
 
   const grande = sp => retrato(sp).replace('<img', '<img style="width:160px;height:160px"');
-  const ACOES = `<div class="acoes"><button id="fAtual">Atualizar</button><button id="fJogo">Abrir no jogo</button></div>`;
   function cabecalho(x, p) {
     const apelido = p?.apelido && p.apelido !== p.nome ? ` <span class="mut">(${esc(p.apelido)})</span>` : '';
     return `<div class="ficha"><div class="grande">${grande(Number(p?.speciesId) || x.sp)}</div>
       <h2>✨ ${esc(p?.nome || x.nome)}${apelido}</h2><div class="mut">${x.ovo ? 'Chocado de ovo' : 'Capturado'} por <span class="nick">${esc(x.nick)}</span> em ${quando(x.em)}</div>`;
   }
-  // A ficha: a de agora (pedida ao jogo) ou a guardada logo depois da captura (x.f), que fica mesmo se ele sumir
-  function desenharFicha(x, p, nota, rodape, erro = '') {
+  // A ficha guardada (x.f), que fica mesmo se ele sumir
+  function desenharFicha(x, p, nota, rodape) {
     const q = Number(p.quality ?? p.qualidade), pot = Number(p.potencia) || 0;
     const ivs = p.ivs && typeof p.ivs === 'object' ? p.ivs : null;
     const ivTotal = ivs ? IVK.reduce((s, [k]) => s + (Number(ivs[k]) || 0), 0) : Number(p.ivTotal) || null;
-    $('lado').innerHTML = cabecalho(x, p) + (erro ? `<p class="erro">${esc(erro)}</p>` : '') + `
+    $('lado').innerHTML = cabecalho(x, p) + `
       <dl>
         <dt>Nível</dt><dd>${nv(p.level)}</dd>
         <dt>Nota</dt><dd>${nota != null ? `<b>${Number(nota).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}</b> / 10` : '—'}</dd>
@@ -337,32 +335,11 @@
         ${p.tmAoe || p.tm_aoe ? '<dt>TM</dt><dd>AoE</dd>' : ''}
       </dl>
       ${ivs ? IVK.map(([k, n]) => { const v = Number(ivs[k]) || 0; return `<div class="iv"><span>${n}</span><i><b style="width:${(v / 32 * 100).toFixed(0)}%"></b></i><span>${v}</span></div>`; }).join('') : ''}
-      <p class="mut">${rodape}</p>${ACOES}</div>`;
-    ligar(x);
+      <p class="mut">${rodape}</p></div>`;
   }
-  async function verFicha(x) {
-    if (!x.pk) { $('lado').innerHTML = cabecalho(x) + '<p class="erro">Esse anúncio não trouxe o número do pokémon, então não dá para pedir a ficha.</p></div>'; return; }
-    const guardada = x.f ? `Ficha guardada em ${quando(x.f.em)}` : '';
-    if (x.f) desenharFicha(x, x.f, x.f.nota, `${guardada}. Pedindo a de agora ao jogo…`);
-    else $('lado').innerHTML = cabecalho(x) + '<p class="mut">Pedindo a ficha ao jogo…</p></div>';
-    const r = await api.shFicha(x.nick, x.pk, x.conta);
-    if (sel !== chave(x)) return; // clicou em outro enquanto esperava
-    if (!r || r.erro) {
-      if (x.f) return desenharFicha(x, x.f, x.f.nota, `Como ele era: ${guardada.toLowerCase()}, logo depois da captura.`, r?.erro || 'Não deu para pedir a ficha de agora.');
-      $('lado').innerHTML = cabecalho(x) + `<p class="erro">${esc(r?.erro || 'Não deu para pedir a ficha.')}</p>
-        <p class="mut">Os shinies capturados com o app aberto têm a ficha guardada logo depois da captura; este entrou antes disso.</p>${ACOES}</div>`;
-      return ligar(x);
-    }
-    if (r.guardada) x.f = r.guardada;
-    desenharFicha(x, r.pokemon || {}, r.nota, `Ficha de agora, pedida pela conta ${esc(S.nomes?.[r.conta] || `Conta ${r.conta + 1}`)}.`);
-  }
-  function ligar(x) {
-    if ($('fAtual')) $('fAtual').onclick = () => verFicha(x);
-    if ($('fJogo')) $('fJogo').onclick = async () => {
-      $('fJogo').disabled = true;
-      const ok = await api.shAbrirNoJogo(x.nick, x.pk, x.conta);
-      $('fJogo').textContent = ok ? 'Aberto na conta' : 'Nenhuma conta conectada';
-    };
+  function verFicha(x) {
+    if (x.f) desenharFicha(x, x.f, x.f.nota, `Como ele era em ${quando(x.f.em)}, quando a ficha passou pelo jogo.`);
+    else $('lado').innerHTML = cabecalho(x) + '<p class="mut">Ainda sem ficha. O app não pede nada ao jogo: abra o cartão dele no chat do jogo e a ficha entra aqui.</p></div>';
   }
 
   ['busca', 'periodo', 'tipo'].forEach(id => $(id).addEventListener('input', () => { mostrar = 300; render(); }));

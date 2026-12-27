@@ -1,15 +1,14 @@
 // 🧾 Gastos dos jogadores (20/12/2026, pedido do dono): quanto cada jogador gasta no Mercado, em gemas e em coins, com a lista
-// deles e cada compra. De onde vem: a Tabela de preços do jogo, que mostra comprador e vendedor de cada venda. Nenhum pedido a
-// mais: aproveita as páginas que o Monitor de Pokémons e o Monitor de Preços já leem. Só o histórico dos itens (de antes
-// desta ferramenta existir) é pedido à parte, uma vez, uma página a cada 5 s e com os monitores parados.
+// deles e cada compra. De onde vem: a Tabela de preços do jogo, que mostra comprador e vendedor de cada venda. SÓ LEITURA
+// (27/12/2026): entram as páginas dela que a pessoa abre no jogo (mkColher, no main.js); o app não pede nada.
 // O que NÃO dá para ver: compra na loja do jogo, depósito e troca direta. Aqui é só o Mercado.
 // O banco fica numa thread à parte (gastos-db.js).
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { Worker } = require('node:worker_threads');
 const fs = require('fs'), path = require('path');
 
-const LOTE = 4000, HIST_PAGINAS = 20, HIST_ESPERA_MS = 5000;
-let X = null, w = null, seq = 0, janela = null, pronto = null, ultAviso = 0, histRodando = false;
+const LOTE = 4000;
+let X = null, w = null, seq = 0, janela = null, pronto = null, ultAviso = 0;
 const espera = new Map();
 const dorme = ms => new Promise(r => setTimeout(r, ms));
 
@@ -44,13 +43,12 @@ async function pokemons(p, novas, mudaram) {
   await registrar(novas.filter(v => v[13] != null).map(v => linhaPk(p, v)));
   if (mudaram?.length) await pedir('transferencias', mudaram).catch(() => {});
 }
-// As vendas de item, como vieram do jogo: { l, ref }. `completo`: é a leitura que não pula nenhuma
-async function itens(lista, completo) {
+// As vendas de item, como vieram do jogo: { l, ref, qtd }
+async function itens(lista) {
   const linhas = lista.filter(x => x.l.comprador).map(({ l, ref, qtd }) => [l.id, l.em, 1, ref || 0, qtd, Number(l.bruto) || 0, l.moeda === 'orb' ? 1 : 0, l.vendedor, l.comprador,
     X.mesmaPessoa(l.vendedor, l.comprador) ? 1 : 0, ref ? null : String(l.descricao ?? '').slice(0, 60)]);
   if (!linhas.length) return;
   await registrar(linhas);
-  if (completo && !(await pedir('meta', 'itensDesde').catch(() => 1))) await pedir('meta', 'itensDesde', Math.min(...linhas.map(l => l[1]))).catch(() => {});
 }
 
 // Ao abrir o app: traz do Monitor de Pokémons o que o banco ainda não tem (na 1ª vez, os 90 dias)
@@ -66,36 +64,6 @@ async function importar() {
   const fora = await pedir('limpar');
   if (fora) X.appLog(`gastos: ${fora} compras antigas tiradas do detalhe`);
   avisarJanela(true);
-}
-
-// O HISTÓRICO DOS ITENS: as compras de antes da ferramenta existir. O jogo mostra até 41 páginas por item e moeda; aqui são
-// as 20 primeiras (600 compras) de cada item que não é pedra, do que mais movimenta para o que menos movimenta. Uma vez só.
-async function historico() {
-  if (histRodando || !X.podeHistorico()) return;
-  histRodando = true;
-  try {
-    let fila = await pedir('meta', 'fila');
-    if (!fila) {
-      fila = X.itensDoHistorico().map(([id, moeda]) => [id, moeda, 0]);
-      if (!fila.length) return;
-      await pedir('meta', 'fila', fila);
-      X.appLog(`gastos: histórico dos itens: ${fila.length} listas para ler`);
-    }
-    let lidas = 0;
-    while (fila.length && X.podeHistorico()) {
-      const [id, moeda, pag] = fila[0];
-      const r = await X.pkmPedir({ t: 'market.historicoGlobal', tipo: 'item', itemId: id, moeda, pagina: pag, seq: X.seq() }, 'historicoGlobal');
-      if (r?.erro) break;
-      const linhas = (r.linhas || []).filter(l => l.id && l.comprador);
-      await itens(linhas.map(l => ({ l, ref: Number(l.itemId) || id, qtd: X.qtdDe(l) })), false);
-      lidas++;
-      const velha = Math.min(...linhas.map(l => l.em), Infinity);
-      if (!linhas.length || !r.temMais || pag + 1 >= HIST_PAGINAS || velha < Date.now() - 30 * 864e5) fila.shift(); else fila[0][2]++;
-      await pedir('meta', 'fila', fila);
-      if (!fila.length) X.appLog('gastos: histórico dos itens completo');
-      await dorme(HIST_ESPERA_MS);
-    }
-  } catch (e) { X.appLog(`gastos: histórico (${e.message})`); } finally { histRodando = false; }
 }
 
 // A janela pergunta de novo quando entram compras, no máximo a cada 20 s

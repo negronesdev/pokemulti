@@ -20,18 +20,15 @@
     rd: [MERCADO, '<path d="M12 12l6.500-6.500M19.100 4.900A10 10 0 1 1 12 2M15.500 8.500A5 5 0 1 1 12 7"/><circle cx="12" cy="12" r="1"/>'],
     pr: [MERCADO, '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.800" cy="7.800" r="1.300"/>'],
     pc: [MERCADO, '<path d="M6 3v4M6 14v5M12 5v4M12 17v4M18 3v3M18 12v5"/><rect x="4" y="7" width="4" height="7" rx="1"/><rect x="10" y="9" width="4" height="8" rx="1"/><rect x="16" y="6" width="4" height="6" rx="1"/>'],
-    sn: [MERCADO, '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'],
     gt: [MERCADO, '<path d="M5 3v18l2.300-1.500L9.700 21l2.300-1.500 2.300 1.500 2.400-1.500L19 21V3z"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
     cx: [MERCADO, '<path d="M3 9l9-5 9 5zM5 9v8M9.700 9v8M14.300 9v8M19 9v8M3 20h18"/>'],
     // Contas
-    rep: [CONTA, '<circle cx="9.500" cy="20" r="1.400"/><circle cx="17.500" cy="20" r="1.400"/><path d="M2.500 3.500H5l2.500 11a2 2 0 0 0 2 1.500h7.700a2 2 0 0 0 1.900-1.500L21 8H6"/>'],
     tema: [CONTA, '<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 2-2 0-1.400-1-1.600-1-2.800 0-1 .8-1.700 2-1.700h2.200a3.800 3.800 0 0 0 3.800-3.800C21 6.400 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="10.500" cy="7.500" r="1"/><circle cx="15" cy="7.800" r="1"/>'],
     dc: [CONTA, '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.500 7.500 2.500 7.500h-17S6 15 6 9z"/><path d="M10 20a2.200 2.200 0 0 0 4 0"/>'],
     ce: [CONTA, '<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M10.500 18.500h3"/>'],
     imp: [CONTA, '<circle cx="8" cy="15.500" r="4"/><path d="M11 12.500 19.500 4M16 7.500l3 3M13.500 10l2 2"/>'],
     contas: [CONTA, '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.500M18.500 14.500a6.500 6.500 0 0 1 3 5.500"/>'],
     vigia: [CONTA, '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="M5.600 5.600l3.900 3.900M14.500 14.500l3.900 3.900M18.400 5.600l-3.900 3.900M9.500 14.500l-3.900 3.900"/>'],
-    voto: [CONTA, '<path d="M4 12v8h16v-8M2.500 12h19M8 12V4h8v8M10 8l1.500 1.500L14.500 6.500"/>'],
     tw: [LIVE, '<rect x="3" y="7" width="18" height="13" rx="2.500"/><path d="M8 3l4 4 4-4"/><path d="M10.500 11v5l4-2.500z"/>'],
     // Nos 🔔 avisos e na ajuda
     dm: [CONTA, '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 11h.010M12 11h.010M16 11h.010"/>'],

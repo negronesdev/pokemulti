@@ -103,7 +103,6 @@
   // ---------------------------------------------------------------- o modelo
   // Itens (verificação de agora): [menorGema, menorCoin, anuncios, mediaGema7d, unidGema7d, mediaCoin7d, unidCoin7d]
   // Vendas de pokemon: [id, em, especie, preco, moeda(0 coin,1 gema), nota, nivel, shiny, potencia, iv, q, tm]
-  // Grade de pokemon: especie -> [anuncios, menorCoin, menorGema, shinys]
   function montar() {
     const itens = Object.entries(D.precos.atual?.itens ?? {}).map(([id, l]) => ({
       id: Number(id), nome: nomeIt(id), stone: ehStone(nomeIt(id)),
@@ -117,10 +116,9 @@
       const e = (por[v[2]] ??= { g: [], c: [] });
       (v[4] ? e.g : e.c).push(v[3]);
     }
-    const grade = D.pk.gradeAtual?.esp ?? {};
     const pks = Object.entries(por).map(([id, e]) => ({
       id: Number(id), nome: nomePk(id), medG: mediana(e.g), medC: mediana(e.c), uniG: e.g.length, uniC: e.c.length,
-      minC: grade[id]?.[1] ?? null, minG: grade[id]?.[2] ?? null, anuncios: grade[id]?.[0] ?? 0
+      minC: null, minG: null, anuncios: 0 // só pelas vendas: o app não lê mais a lista de anúncios
     }));
     // A COTAÇÃO por grupo: a mediana ponderada (pelo volume que dá para trocar nas duas pontas) do
     // "1 gema = X coins" implícito em cada produto vendido nas duas moedas
@@ -218,7 +216,7 @@
     if (!D) return;
     const M = montar();
     const reg = D.precos.atual?.em;
-    $('info').textContent = (reg ? `preços dos itens de ${new Date(reg).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'sem verificação de itens ainda') + ` · ${(D.pk.vendas?.length ?? 0).toLocaleString('pt-BR')} vendas de pokémon`;
+    $('info').textContent = (reg ? `preços dos itens de ${new Date(reg).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : 'sem preços de itens ainda (abra a aba de itens do Mercado no jogo)') + ` · ${(D.pk.vendas?.length ?? 0).toLocaleString('pt-BR')} vendas de pokémon`;
     $('corpo').innerHTML = ({ cotacao, g2c, c2g, ciclo, flip, dicas })[aba](M);
     for (const el of $('corpo').querySelectorAll('[data-filtro]')) el.onchange = () => { filtros[el.dataset.filtro] = Number(el.value) || 0; try { localStorage.setItem('ec-filtros', JSON.stringify(filtros)); } catch {} render(); };
     $('corpo').querySelector('details.porque')?.addEventListener('toggle', e => { porqueAberto = e.target.open; });
@@ -328,7 +326,7 @@
     for (const p of M.pks) { add('pk', p, 'c', liquidoCoin, Math.min(filtros.volMin, 5)); add('pk', p, 'g', liquidoGemaPk, Math.min(filtros.volMin, 5)); }
     const bons = out.filter(x => x.lucro > 0).sort((a, b) => b.margem - a.margem);
     let h = `<h2>Flips — comprar e revender na mesma moeda</h2>
-      <div class="nota">Compra no <b>menor anúncio</b> agora e revende pela <b>média de venda de 7 dias</b>, já com a taxa. Só aparece o que dá lucro depois da taxa. Anúncio abaixo da metade da média fica de fora (quase sempre é isca ou retido, disputado em sorteio). Nos pokémons a conta usa a mediana das vendas de nota até 3,8 sem shiny — confira a nota do anúncio na janela 🐉 antes de comprar.</div>${filtroVolume()}`;
+      <div class="nota">Compra no <b>menor anúncio</b> agora e revende pela <b>média de venda de 7 dias</b>, já com a taxa. Só aparece o que dá lucro depois da taxa. Anúncio abaixo da metade da média fica de fora (quase sempre é isca ou retido, disputado em sorteio). Só itens: a lista de anúncios de pokémon o app não lê. Para avaliar os que você está vendo no Mercado, use o 📡 Radar.</div>${filtroVolume()}`;
     h += '<table><tr><th>Produto</th><th>Moeda</th><th class="r">Compra</th><th class="r">Revende (média)</th><th class="r">Líquido</th><th class="r">Lucro/un</th><th class="r">Margem</th><th class="r">Vendas 7d</th></tr>';
     for (const x of bons.slice(0, 60)) {
       const cls = x.moeda === 'g' ? 'gema' : 'coin', ic = x.moeda === 'g' ? GEMA : OURO;
@@ -350,10 +348,10 @@
     d.push(`<b>Coins perdem valor; gemas não.</b> O próprio jogo explica que o ouro é impresso a cada abate (inflação) e que a gema tem lastro em USDT. Guardar riqueza grande em <span class="gema">gemas</span> (ou em itens que vendem em gemas) protege contra a inflação do ouro; para gastar no jogo, converta na hora pela melhor rota.`);
     d.push(`<b>Use a média de venda, não o anúncio.</b> Anúncio é o preço que alguém <i>pede</i>; a média de 7 dias é o que de fato <i>vendeu</i>. Para vender rápido, anuncie um pouco abaixo da média; para lucrar mais, anuncie na média e espere.`);
     d.push(`<b>Liquidez manda.</b> Um ciclo ×10 com 3 vendas por semana não aguenta volume: você inunda o mercado e o preço cai. Prefira rotas com muitas vendas, mesmo com multiplicador menor, e aumente aos poucos.`);
-    d.push(`<b>Retido e sorteio são regra do jogo.</b> Anúncio novo fica retido e, ao liberar, quem pedir nos 3 primeiros segundos entra num sorteio com chance igual. O 🎯 Sniper respeita isso — não há como (nem se deve) furar.`);
+    d.push(`<b>Retido e sorteio são regra do jogo.</b> Anúncio novo fica retido e, ao liberar, quem pedir nos 3 primeiros segundos entra num sorteio com chance igual. Não há como (nem se deve) furar.`);
     d.push(`<b>Taxa não volta.</b> Cada compra-e-revenda paga 15% (ou a faixa da gema). Um flip só vale se a diferença entre a compra e a média de venda for maior que a taxa — a aba Flips já faz essa conta.`);
     return '<h2>Dicas para a sua economia</h2>' + d.map(x => `<div class="dica">${x}</div>`).join('') +
-      `<div class="nota" style="margin-top:14px">Os números mudam com o mercado: a janela recalcula toda vez que o app coleta preços (itens a cada 5 min, pokémons a cada 20 min). Os pokémons usam só nota até 3,8 sem shiny; nota alta e shiny valem bem mais — avalie esses na janela 🐉.</div>`;
+      `<div class="nota" style="margin-top:14px">Os números mudam com o mercado: a janela recalcula quando você abre o Mercado (aba de itens) e a Tabela de preços no jogo, que é de onde os preços vêm. Os pokémons usam só nota até 3,8 sem shiny; nota alta e shiny valem bem mais — avalie esses na janela 🐉.</div>`;
   }
 
   for (const b of $('abas').children) b.onclick = () => { aba = b.dataset.a; try { localStorage.setItem('ec-aba', aba); } catch {} render(); };

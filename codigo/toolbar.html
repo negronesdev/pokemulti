@@ -52,9 +52,6 @@
   /* 🏦 com aviso do caixa ainda não visto (ou um alarme que continua valendo) */
   /* Lives pausadas (⏸ no painel): o 📺 fica com a borda amarela e o ⏸ ao lado */
   button#tw.pausa { border-color:#f5c518; }
-  /* 🏆 Caça do Top Catch: aceso com ela ligada (verde) ou pausada no boss e na cidade (amarelo) */
-  button#tc.pausa { background:#2c2612; border-color:#f5c518; }
-  button#tc.pausa .ic-app { --ic:#f5c518 !important; }
   button#tw.pausa::after { content:'⏸'; margin-left:3px; color:#f5c518; }
   button.cx-amarelo { border-color:#e3b341; background:#2c2612; }
   button.cx-laranja { border-color:#f0883e; background:#33251a; }
@@ -79,25 +76,22 @@
   <!-- Grupos (20/12/2026): caçar e lutar · mercado · contas · o app. Cada ferramenta tem um desenho só dela, em icones.js -->
   <button id="hu" class="so-pk" title="Melhor hunt: as hunts que mais rendem para o pokémon em campo de cada conta (XP, ouro e risco), simulando a luta com as regras do jogo."><i data-ic="hu"></i></button>
   <button id="nv" class="so-pk" title="Previsão de nível: em que nível o treinador e o pokémon em campo vão estar daqui a algumas horas, no ritmo da hunt de agora"><i data-ic="nv"></i></button>
-  <button id="tc" class="so-pk" title="Caça do Top Catch: numa conta, vai de hunt em hunt atrás das espécies que faltam na semana, respeitando a trava do combate. Começa desligada."><i data-ic="tc"></i></button>
-  <button id="to" class="so-pk" title="Painel da Torre Eterna: os chefes de hoje e de amanhã, até que andar cada conta deve aguentar, o ganho esperado e quem ainda não entrou hoje. Só mostra: quem entra é você."><i data-ic="to"></i></button>
+  <button id="to" class="so-pk" title="Painel da Torre Eterna: os chefes de hoje e de amanhã, até que andar cada conta deve aguentar e o ganho esperado. Só mostra: quem entra é você."><i data-ic="to"></i></button>
   <button id="eq" class="so-pk" title="Equipes de torneio: lê as regras do torneio, mostra quais pokémon seus cabem e recomenda a melhor equipe, a posição no tabuleiro e o que comprar. Só recomenda."><i data-ic="eq"></i></button>
   <button id="ab" class="so-pk" title="Abates: quantos pokémon cada conta derrotou hoje, na semana e no mês, e quais espécies. Vem da Pokédex do jogo, anotada a cada 10 min."><i data-ic="ab"></i></button>
   <button id="sy" class="so-pk" title="Monitor de Shiny: todo shiny capturado no jogo (quem pegou, qual e quando), anunciado no chat. Clique num para ver a ficha dele."><i data-ic="sy"></i></button>
   <button id="pd" class="so-pk" title="Pokédex de consulta para o Mini Games: as sombras de todas as espécies do jogo, filtradas pelas pistas que você marcar. Usa só os dados do jogo que o app já guardou; não conversa com o jogo."><i data-ic="pd"></i></button>
   <i class="sepb so-pk"></i>
-  <button id="pc" class="so-pk" title="Monitor de Preços do RMT: confere os itens do Mercado a cada poucos minutos e mostra num gráfico o que sobe e o que desce (pela Conta 1)"><i data-ic="pc"></i></button>
-  <button id="pk" class="so-pk" title="Monitor de Pokémons do RMT: vendas reais, preço por nota e pechinchas (pela Conta 1)"><i data-ic="pk"></i></button>
-  <button id="rd" class="so-pk" title="Radar do Mercado: cada anúncio de pokémon avaliado pelas vendas reais (veredito, quanto está abaixo do mercado, lucro e força), etiqueta nos cards do Mercado do jogo e aviso das oportunidades"><i data-ic="rd"></i></button>
+  <button id="pc" class="so-pk" title="Monitor de Preços do RMT: o histórico dos itens do Mercado num gráfico. Atualiza quando você abre a aba de itens do Mercado no jogo."><i data-ic="pc"></i></button>
+  <button id="pk" class="so-pk" title="Monitor de Pokémons do RMT: vendas reais e preço por nota. Recebe as vendas quando você abre a Tabela de preços no jogo."><i data-ic="pk"></i></button>
+  <button id="rd" class="so-pk" title="Radar do Mercado: os anúncios que você abre no Mercado do jogo, avaliados pelas vendas reais (veredito, quanto está abaixo do mercado e força), com etiqueta em cada card"><i data-ic="rd"></i></button>
   <button id="pr" class="so-pk" title="Precificador: quanto pedir, em gemas, por um pokémon das suas contas ou por uma ficha do jogo (Vender rápido, Preço justo e Esperar)"><i data-ic="pr"></i></button>
-  <button id="ec" class="so-pk" title="Economia do RMT: cotação gema ⇄ coin, melhores rotas de conversão, ciclos e flips (com os dados que o app já coleta)"><i data-ic="ec"></i></button>
-  <button id="gt" class="so-pk" title="Gastos dos jogadores: quanto cada jogador gasta no Mercado, em gemas e em coins, com a lista deles e cada compra (pelas contas que o app já faz da Tabela de preços do jogo)"><i data-ic="gt"></i></button>
-  <button id="sn" class="so-pk" title="Sniper do Mercado (RMT): cada conta compra sozinha os alvos da lista dela, até o preço máximo"><i data-ic="sn"></i></button>
+  <button id="ec" class="so-pk" title="Economia do RMT: cotação gema ⇄ coin, melhores rotas de conversão, ciclos e flips (com os dados que o app já guardou)"><i data-ic="ec"></i></button>
+  <button id="gt" class="so-pk" title="Gastos dos jogadores: quanto cada jogador gasta no Mercado, em gemas e em coins, com a lista deles e cada compra (das páginas da Tabela de preços que você abre no jogo)"><i data-ic="gt"></i></button>
   <button id="cx" class="so-pk" title="Caixa do projeto: a carteira do jogo na rede Solana, de onde saem os saques. Lê as transações novas a cada 10 min (dados públicos) e avisa quando sai dinheiro que não é saque, quando o caixa cai rápido ou quando os saques param."><i data-ic="cx"></i></button>
   <i class="sepb so-pk"></i>
-  <button id="rep" class="so-pk" title="Reposição automática de bolas: compra na loja do jogo (em coins) quando o estoque de uma conta fica abaixo do número escolhido, até o total que você definir. Nas 4 contas, cada uma com a sua regra. Ali também liga o resgate automático do Passe de Batalha."><i data-ic="rep"></i></button>
   <button id="tema" class="so-pk" title="Temas: muda as cores do jogo em cada conta (só na sua tela)"><i data-ic="tema"></i></button>
-  <button id="dc" title="Avisos no Discord: shiny das suas contas, mensagens privadas, compras do Sniper, voto liberado, conta que caiu e o que mais você escolher, no canal do Discord que você quiser (chega no celular)."><i data-ic="dc"></i></button>
+  <button id="dc" title="Avisos no Discord: shiny das suas contas, mensagens privadas, conta que caiu e o que mais você escolher, no canal do Discord que você quiser (chega no celular)."><i data-ic="dc"></i></button>
   <button id="tw" class="so-pk" title="Painel de lives (Twitch e Kick) da conta selecionada (Ctrl+T)"><i data-ic="tw"></i></button>
   <button id="imp" class="so-pk" title="Importar login: entrar com Google pelo Chrome e trazer o login para a conta selecionada"><i data-ic="imp"></i></button>
   <i class="sepb"></i>
@@ -110,7 +104,7 @@
   </span>
   <button id="mute" title="Silenciar contas que não estão visíveis"><i data-ic="mute"></i></button>
   <button id="thr" title="Economia extra: o que ninguém vê para de desenhar — as contas ocultas, os chats escondidos e tudo com o app minimizado. O jogo continua caçando (a conexão não cai); só a tela para. O vídeo das lives continua rodando: é ele que dá os pontos."><i data-ic="thr"></i></button>
-  <button id="ultra" title="Ultra leve: o mínimo de processador e memória. Tudo da Economia extra, mais:&#10;• o 'movimento reduzido' do próprio jogo (sem chuva, brilhos e animações contínuas);&#10;• a página escondida que inchar de memória é recarregada.&#10;O vídeo das lives da Twitch e da Kick fica como está: é ele que dá os pontos."><i data-ic="ultra"></i></button>
+  <button id="ultra" title="Ultra leve: o mínimo de processador e memória. Tudo da Economia extra, mais:&#10;• o 'movimento reduzido' do próprio jogo (sem chuva, brilhos e animações contínuas);&#10;• a live escondida que inchar de memória é recarregada.&#10;O vídeo das lives da Twitch e da Kick fica como está: é ele que dá os pontos."><i data-ic="ultra"></i></button>
   <button id="rel" title="Recarregar conta atual (F5)"><i data-ic="rel"></i></button>
   <button id="relAll" title="Recarregar as 4 contas"><i data-ic="relAll"></i></button>
   <button id="mais" title="Mais ferramentas: as que não couberam na barra nesta tela" style="display:none"><i data-ic="mais"></i></button>
@@ -140,13 +134,12 @@
         <span class="k">${i+1}</span><span class="n"></span><span class="m">${mem}${cpu}</span>`;
       t.querySelector('.n').textContent = name;
       if (i > 0 && document.body.classList.contains('gratis')) { t.classList.add('trava'); t.querySelector('.n').textContent = '🔒 ' + name; t.title = 'Esta conta é do Premium. No plano grátis, o PokeMulti abre a Conta 1 com todas as ferramentas.'; }
-      // Voto do IdleHub liberado nesta conta: o selo abre a página de voto no navegador
-      if (st.votos?.[i]) {
+      // Conta fora do jogo: o app só mostra; quem recarrega é a pessoa
+      if (st.fora?.[i]) {
         const v = document.createElement('span');
         v.className = 'voto';
-        v.textContent = '🗳';
-        v.title = 'Voto disponível no IdleHub — clique para votar (abre aqui no app, com o nick e o login desta conta; entre com o Google ou o Discord, um login diferente por conta)';
-        v.onclick = e => { e.stopPropagation(); api.votar(i); };
+        v.textContent = '🛟';
+        v.title = { travou: 'A página do jogo travou.', caiu: 'Esta conta saiu do jogo.', cego: 'O app não está lendo o jogo nesta conta.' }[st.fora[i]] + ' Clique na aba e aperte F5 para recarregar.';
         t.querySelector('.n').after(v);
       }
       t.onclick = () => api.select(i);
@@ -167,11 +160,6 @@
     tw.classList.toggle('pausa', !!st.twitchPausado);
     tw.dataset.dica ??= tw.title;
     tw.title = st.twitchPausado ? '⏸ Lives pausadas: nenhuma aberta. Abra o painel e clique em ▶ para retomar.\n\n' + tw.dataset.dica : tw.dataset.dica;
-    const bt = document.getElementById('tc'), luz = st.tc?.luz || '', naConta = st.names?.[st.tc?.conta] || '';
-    bt.classList.toggle('on', luz === 'ligada');
-    bt.classList.toggle('pausa', luz === 'pausada');
-    bt.dataset.dica ??= bt.title;
-    bt.title = luz ? `Caça do Top Catch ${luz} na ${naConta}. Clique para abrir e desligar.\n\n${bt.dataset.dica}` : bt.dataset.dica;
     const cx = document.getElementById('cx');
     cx.className = st.caixa ? 'cx-' + st.caixa : '';
     cx.classList.add('so-pk');
@@ -236,7 +224,6 @@
   document.getElementById('ultra').onclick = () => api.toggle('ultra');
   document.getElementById('ultra').oncontextmenu = e => { e.preventDefault(); api.fpsVista(); };
   document.getElementById('tw').onclick = () => api.twToggle();
-  document.getElementById('sn').onclick = () => api.snAbrir();
   document.getElementById('pc').onclick = () => api.pcAbrir();
   document.getElementById('pk').onclick = () => api.pkAbrir();
   document.getElementById('pr').onclick = () => api.prAbrir();
@@ -250,9 +237,7 @@
   document.getElementById('dc').onclick = () => api.dcAbrir();
   document.getElementById('ec').onclick = () => api.ecAbrir();
   document.getElementById('pd').onclick = () => api.pdAbrir();
-  document.getElementById('rep').onclick = () => api.repAbrir();
   document.getElementById('hu').onclick = () => api.huAbrir();
-  document.getElementById('tc').onclick = () => api.tcAbrir();
   document.getElementById('tema').onclick = () => api.temaAbrir();
   document.getElementById('cx').onclick = () => api.cxAbrir();
   document.getElementById('imp').onclick = () => api.importLogin(st.active);

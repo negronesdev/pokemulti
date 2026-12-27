@@ -1,5 +1,5 @@
 // PokeMulti — 4 contas em abas internas, cada uma com sessão (cookies/localStorage) isolada.
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, dialog, clipboard, Notification, crashReporter, screen, net, utilityProcess, powerMonitor } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, dialog, clipboard, Notification, crashReporter, screen, net, powerMonitor, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -38,18 +38,6 @@ const appLog = msg => {
     fs.appendFileSync(f, `${new Date().toLocaleString('pt-BR')}  ${msg}\n`);
   } catch {}
 };
-// Os outros registros (sniper.log, reposicao.log) também não crescem sem fim: passou de 5 MB, fica só o último 1 MB
-function registroComLimite(f, max = 5 * 1024 * 1024, fica = 1024 * 1024) {
-  try {
-    const tam = fs.statSync(f).size;
-    if (tam <= max) return;
-    const fd = fs.openSync(f, 'r');
-    const buf = Buffer.alloc(fica);
-    try { fs.readSync(fd, buf, 0, fica, tam - fica); } finally { fs.closeSync(fd); }
-    const corte = buf.indexOf(10); // começa numa linha inteira
-    fs.writeFileSync(f, buf.subarray(corte + 1));
-  } catch {}
-}
 process.on('uncaughtException', err => appLog(`ERRO não tratado: ${err?.stack || err}`));
 process.on('unhandledRejection', err => appLog(`ERRO de promessa: ${err?.stack || err}`));
 app.on('child-process-gone', (_e, d) => appLog(`processo caiu: tipo=${d.type} motivo=${d.reason} código=${d.exitCode}${d.name ? ` (${d.name})` : ''}`));
@@ -358,66 +346,9 @@ function applyVisibility(focus = true) {
   applyTwitchVisibility();
   if (inicioView) inicioView.setVisible(!!cfg.inicio);
   if (focus) (cfg.inicio && inicioView ? inicioView : contaAVista()).webContents.focus();
-  views.forEach((v, i) => ecoJogoAgendar(i, cfg.ultra && !(!cfg.inicio && !naRo() && (cfg.grid || i === active))));
   pushState();
 }
 
-// 🔋 ECONOMIA DO JOGO (04/12/2026, ideia do PokeIdle Multiview, MIT): com o 🍃 Ultra leve, a conta que sai da tela liga o
-// "ULTRA Economia de bateria" do PRÓPRIO jogo (⚙ → Desempenho): a página troca a tela inteira por uma caixa de texto e para
-// de repintar o HUD, o chat e os sprites. A caçada, o socket e tudo que o app escuta seguem iguais. O app liga pelos botões do
-// jogo, 5 s depois de a conta sair da tela, e desliga assim que ela volta; só desfaz o que ele fez (a marca `pkm-ultra`): o
-// ULTRA que a pessoa ligou à mão fica como está.
-const ECO_JOGO_ESPERA_MS = 5000;
-const ecoJogoTimer = [];
-const ECO_JOGO_JS = ligar => `(async () => {
-  const vez = window.__pkmEcoVez = (window.__pkmEcoVez || 0) + 1, velha = () => window.__pkmEcoVez !== vez;
-  const pr = await import('/preferencias.mjs').catch(() => null);
-  if (!pr?.ultraLigado) return 'sem preferencias.mjs';
-  const nossa = () => { try { return localStorage.getItem('pkm-ultra') === '1'; } catch { return false; } };
-  const marca = v => { try { v ? localStorage.setItem('pkm-ultra', '1') : localStorage.removeItem('pkm-ultra'); } catch {} };
-  const naTela = () => document.documentElement.classList.contains('modo-ultra');
-  const espera = ms => new Promise(r => setTimeout(r, ms));
-  for (let k = 0; k < (${ligar} ? 90 : 20); k++) { // ligar: espera até 3 min a conta entrar
-    if (velha()) return 'substituída';
-    if (${ligar}) {
-      if (pr.ultraLigado() && naTela()) return nossa() ? 'já estava (nosso)' : 'já estava (da pessoa)';
-      const app = document.querySelector('#app');
-      if (app && !app.classList.contains('hidden') && window.__pkmEu) {
-        let mexi = false;
-        if (!pr.ultraLigado()) {
-          mexi = true;
-          document.querySelector('#btn-config')?.click();
-          await espera(300);
-          if (velha()) return 'substituída';
-          document.querySelector('#cfg-ultra')?.click();
-          await espera(300);
-        }
-        if (naTela()) { marca(true); return 'liguei'; }
-        if (mexi && pr.ultraLigado()) pr.definirUltra(false);
-      }
-    } else {
-      if (!nossa()) return 'deixei como está';
-      if (!pr.ultraLigado() && !naTela()) { marca(false); return 'já estava desligado'; }
-      const sair = document.querySelector('#ultra-sair');
-      if (sair) sair.click(); else pr.definirUltra(false);
-      await espera(300);
-      if (!pr.ultraLigado() && !naTela()) { marca(false); return 'desliguei'; }
-    }
-    await espera(2000);
-  }
-  return 'não deu (a conta não ficou pronta)';
-})()`;
-function ecoJogoAgendar(i, ligar) {
-  clearTimeout(ecoJogoTimer[i]);
-  const wc = views[i]?.webContents;
-  if (!wc || wc.isDestroyed()) return;
-  ecoJogoTimer[i] = setTimeout(() => {
-    if (wc.isDestroyed()) return;
-    wc.executeJavaScript(ECO_JOGO_JS(ligar)).then(r => {
-      if (r && r !== 'substituída' && r !== 'deixei como está' && !r.startsWith('já estava')) appLog(`economia do jogo: ${cfg.names[i]} ${r}`);
-    }).catch(() => {});
-  }, ligar ? ECO_JOGO_ESPERA_MS : 0);
-}
 
 function pushState() {
   if (!bar) return;
@@ -436,9 +367,8 @@ function pushState() {
     fpsVista: cfg.fpsVista ?? 30,
     twitchOpen: cfg.twitch.open,
     twitchPausado: !!cfg.twitch.pausado,
-    votos: votos.map(v => !!v?.pode),
     caixa: caixaNivelBarra(),
-    tc: { luz: tcLuz(), conta: tcCfg().conta },
+    fora: contaFora.map(x => x?.motivo || ''),
     loading: views.map(v => !!v.webContents && !v.webContents.isDestroyed() && v.webContents.isLoading()),
     mem: null
   });
@@ -570,8 +500,7 @@ function abrirPopupNaSessao(part, podeEmBranco = () => true) {
 
 // ---- 📌 O streamer que a pessoa está vendo (19/12/2026, pedido do dono: "um botão para adicionar o streamer da live que estou
 // assistindo"). A pessoa pode ter saído do canal da lista clicando em outro dentro da página, ou aberto numa janelinha: vale o
-// canal que está na tela. Adicionado pelo 📌, ele fica `fixo`: a verificação automática não o fecha, e ele ocupa uma das 2
-// vagas da plataforma naquela conta enquanto estiver no ar.
+// canal que está na tela. Adicionado pelo 📌, ele entra na lista de canais da conta.
 const twPopups = [new Set(), new Set(), new Set(), new Set()];
 const TW_NAO_CANAL = new Set(['directory', 'login', 'signup', 'settings', 'videos', 'video', 'clips', 'clip', 'downloads', 'subscriptions', 'inventory', 'wallet', 'drops', 'search', 'jobs', 'turbo',
   'u', 'p', 'following', 'browse', 'category', 'categories', 'dashboard', 'about', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'moderator', 'embed', 'popular', 'friends', 'bits', 'store',
@@ -670,72 +599,75 @@ function twAdd(i, raw, { show = true } = {}) {
 // (`oficiais`, com `aoVivo` e `ativo` = as recompensas do jogo estão no canal) e as horas de bônus de
 // quem resgatou. O estado chega em delta, mas cada chave de topo vem INTEIRA quando muda (ver
 // shared/estado-delta.mjs do jogo), então basta guardar o último `twitch` e `kick` que passaram.
-// Este script só escuta as mensagens; não muda nada no jogo.
+// Este script escuta as mensagens e só sabe mandar uma: a troca de hunt (__pkmIrPara).
+const TW_TESTE = process.env.PKM_TW_TESTE === '1';
 const TW_AUTO_CONTA = 0;           // Conta 1: a lista de lives do jogo sai dela
-const TW_AUTO_MS = 30 * 60 * 1000; // a cada 30 minutos
-// Também serve ao Sniper do Mercado (ver SNIPER_SCRIPT): guarda o socket do jogo (o sniper pede
-// pelo MESMO canal, sem abrir conexão nova), o relógio do servidor (a retenção é pelo relógio dele)
-// e repassa as respostas e eventos do Mercado. Só abre (JSON.parse) as mensagens que interessam.
-// E à Reposição (nas 4 contas): as bolas, os itens e as coins do estado (o estado vem em delta, mas cada
-// chave de topo vem INTEIRA quando muda), o catálogo de bolas e os itens nossos do welcome e a última recusa do jogo.
+const TW_AUTO_MS = 30 * 60 * 1000;
+
+// 👂 A ESCUTA (versão sem automação, 27/12/2026). Os Termos do jogo passaram a proibir qualquer automação de fora: programa que
+// "jogue, clique, negocie ou mande comandos no lugar da pessoa". Por isso este app NÃO tem nenhum caminho para mandar mensagem
+// ao jogo nem para clicar na página dele: não existe função de envio, e o `send` do jogo não é tocado. A escuta só guarda, na
+// própria página, o que o jogo já mandou por conta dele ou porque a pessoa abriu uma tela: o estado da conta, as hunts, os
+// abates, os anúncios de shiny do chat e as páginas do Mercado que a pessoa está vendo.
+// O estado vem em delta, mas cada chave de topo vem INTEIRA quando muda. Só abre (JSON.parse) as mensagens que interessam.
 const WS_ESCUTA = `(() => {
   if (window.__pkmWs) return;
   window.__pkmWs = true;
   const W = window.WebSocket;
-  // Envio do sniper: direto, sem passar pela marcação de "item aberto pela pessoa"
-  window.__pkmEnviar = obj => { const s = window.__pkmSock; if (!s || s.readyState !== 1) return false; W.prototype.send.call(s, JSON.stringify(obj)); return true; };
+  // A ÚNICA mensagem que o app manda ao jogo: a troca de hunt, a mesma do botão "Caçar" do mapa. O Fasi avisou no chat do jogo em
+  // 27/12/2026 que ela e os resgates da Twitch e da Kick seguem liberados; RMT, PvP e Torre, não. Não crie aqui um envio genérico
+  window.__pkmIrPara = slug => { const s = window.__pkmSock; if (!s || s.readyState !== 1 || typeof slug !== 'string' || !slug || window.__pkmEu?.torre) return false; W.prototype.send.call(s, JSON.stringify({ t: 'hunt.select', slug })); return true; };
   window.WebSocket = class extends W {
     constructor(...a) {
       super(...a);
       window.__pkmSock = this;
-      window.__pkmFechou = null;
-      this.addEventListener('close', ev => { if (window.__pkmSock === this) window.__pkmFechou = { em: Date.now(), code: ev.code }; });
       this.addEventListener('message', ev => {
         const d = ev.data;
         if (typeof d !== 'string') return;
-        // A resposta que o 📚 estudo pediu: fica com o app e não chega ao jogo
-        // A resposta do resgate automático do 🎟 passe também fica com o app (senão a janela do passe abriria sozinha)
-        if (window.__pkmPasseEsp && d.indexOf('"t":"passe"') >= 0) {
-          try { const m = JSON.parse(d); if (m.t === 'passe' && window.__pkmPasseEsp(m)) { ev.stopImmediatePropagation(); return; } } catch {}
-        }
-        if (window.__pkmEstudo?.pend && (d.indexOf('"t":"comunidade"') >= 0 || d.indexOf('"t":"campeonato"') >= 0)) {
-          try { const m = JSON.parse(d); if ((m.t === 'comunidade' || m.t === 'campeonato') && window.__pkmEstudo.pend(m)) { ev.stopImmediatePropagation(); return; } } catch {}
-        }
-        // A vigia de sessão zumbi (main.js) olha quando chegou o último pedaço do combate
-        if (d.indexOf('"t":"batalha"') >= 0) window.__pkmBatalhaEm = Date.now();
         const hora = d.indexOf('"servidorAgora":');
         if (hora >= 0) { const n = Number(/^"servidorAgora":(\\d+)/.exec(d.slice(hora))?.[1]); if (n) window.__pkmOffset = n - Date.now(); }
         const tw = d.indexOf('"twitch"') >= 0, kk = d.indexOf('"kick"') >= 0;
-        const item = d.indexOf('"aba":"item"') >= 0;
-        // Vitrine de pokemon (anúncios de uma espécie, ou de todas): o Sniper de pokemon confere
-        // e o 📡 Radar avalia (RADAR_SCRIPT)
-        if (d.indexOf('"aba":"vitrine"') >= 0 && (window.__pkmSniper?.aoVitrine || window.__pkmRadar)) {
+        // 📖 O Mercado que a PESSOA abriu: a vitrine de pokémon (o 📡 Radar avalia o que está na tela), a Tabela de preços, a
+        // grade de espécies e os itens. O main junta nos monitores (mkColher)
+        if (d.indexOf('"t":"market"') >= 0) {
           try {
             const m = JSON.parse(d);
-            if (m.t === 'market' && m.aba === 'vitrine') { window.__pkmSniper?.aoVitrine?.(m); try { window.__pkmRadar?.vitrine(m); } catch {} }
+            if (m.t === 'market') {
+              if (m.aba === 'vitrine' && window.__pkmRadar) { try { window.__pkmRadar.vitrine(m); } catch {} }
+              if (m.aba === 'itens') window.__pkmItensResp = { em: Date.now(), resumo: m.resumo || {}, medias: m.medias || {} };
+              if (m.aba === 'historicoGlobal' || m.aba === 'especies') {
+                const L = (window.__pkmMercado ||= []);
+                L.push({ aba: m.aba, em: Date.now(), linhas: Array.isArray(m.linhas) ? m.linhas : [] });
+                if (L.length > 60) L.shift();
+              }
+              if (m.aba === 'historicoGlobal' || m.aba === 'especies' || m.aba === 'itens') console.debug('__pkmMercadoFila');
+            }
           } catch {}
         }
-        // Resumo de todos os itens do RMT (menor preço e média de 7 dias): o Monitor de Preços guarda
-        if (d.indexOf('"aba":"itens"') >= 0) {
-          try { const m = JSON.parse(d); if (m.t === 'market' && m.aba === 'itens') window.__pkmItensResp = { em: Date.now(), resumo: m.resumo || {}, medias: m.medias || {} }; } catch {}
-        }
-        const evMk = d.indexOf('"marketComprado"') >= 0 || d.indexOf('"mktSorteio"') >= 0;
-        const loja = d.indexOf('"balls"') >= 0 || d.indexOf('"items"') >= 0 || d.indexOf('"gold":') >= 0 || d.indexOf('"t":"erro"') >= 0;
         const est = d.indexOf('"t":"estado"') >= 0; // todo pedaço do estado vai para a Melhor hunt (ver HUNT_ESCUTA)
         const abate = d.indexOf('"k":"morte"') >= 0; // e cada abate, para o ritmo medido dela
         const golpe = d.indexOf('"por":"jogador"') >= 0; // e cada golpe dele (golpes por abate)
-        const tcm = d.indexOf('"topCatch') >= 0 || d.indexOf('"trocaLivreEm"') >= 0; // a 🏆 Caça do Top Catch
-        const cen = d.indexOf('"k":"centro"') >= 0; // e por que a conta foi ao Centro (morte, vitoria, desistencia ou a pessoa)
-        // ✨ Monitor de Shiny: os anúncios de shiny do chat (e o histórico do chat na entrada) e a ficha pedida
+        // ✨ Monitor de Shiny: os anúncios de shiny do chat (e o histórico do chat na entrada) e a ficha que a pessoa abriu
         const shy = d.indexOf('"shinyCaptura"') >= 0 || d.indexOf('"lendarioCaptura"') >= 0;
         const fic = d.indexOf('"ranking.ficha"') >= 0;
-        const tor = d.indexOf('"t":"torre"') >= 0; // 🗼 a resposta do torre.info
+        const tor = d.indexOf('"t":"torre"') >= 0; // 🗼 a janela da Torre que a pessoa abriu no jogo
         const com = d.indexOf('"t":"comunidade"') >= 0; // ⚔ os torneios da comunidade
         const ami = d.indexOf('"t":"amigos"') >= 0; // 💬 as mensagens privadas entre amigos
-        if (!tw && !kk && !item && !evMk && !loja && !est && !abate && !golpe && !tcm && !cen && !shy && !fic && !tor && !com && !ami) return;
+        const wel = d.indexOf('"t":"welcome"') >= 0;
+        // 🗺 Para a troca de hunt: quando a próxima fica livre e a recusa do jogo
+        if (d.indexOf('"trocaLivreEm"') >= 0 || d.indexOf('"t":"erro"') >= 0) {
+          try {
+            const m = JSON.parse(d);
+            if (m.t === 'erro') window.__pkmErro = { em: Date.now(), chave: String(m.chave || ''), msg: String(m.msg || '') };
+            else if (Array.isArray(m.ev)) for (const e of m.ev) if (e?.trocaLivreEm) window.__pkmTrocaLivreEm = Number(e.trocaLivreEm) || 0;
+          } catch {}
+        }
+        if (d.indexOf('"t":"orbs"') >= 0) { // 🏦 a tela de Gemas que a pessoa abriu: só os números públicos do caixa do jogo
+          try { const m = JSON.parse(d); if (m.t === 'orbs' && m.caixa) { window.__pkmOrbsCaixa = m.caixa; console.debug('__pkmCaixaFila'); } } catch {}
+        }
+        if (!tw && !kk && !est && !abate && !golpe && !shy && !fic && !tor && !com && !ami && !wel) return;
         try {
           const m = JSON.parse(d);
-          if (m.t === 'erro') window.__pkmErro = { em: Date.now(), chave: String(m.chave || ''), msg: String(m.msg || '') };
           if (com && m.t === 'comunidade' && Array.isArray(m.lista)) window.__pkmTorneios = { em: Date.now(), lista: m.lista };
           if (tor && m.t === 'torre' && m.info) window.__pkmTorreInfo = { em: Date.now(), info: m.info };
           if (shy) { try { window.__pkmShinyChat?.(m); } catch {} }
@@ -745,108 +677,38 @@ const WS_ESCUTA = `(() => {
             L.push({ id: x.id ?? null, de: String(x.de || ''), para: String(x.para || ''), tx: String(x.texto ?? '').slice(0, 2000), ts: Number(x.ts) || Date.now(), tp: Number(x.tipo) || 0, v: x.valor ?? null });
             if (L.length > 200) L.shift();
           }
-          if (fic && m.t === 'ranking.ficha') { try { window.__pkmShinyFichaResp?.(m); } catch {} }
-          if (m.t === 'welcome' && Array.isArray(m.catalogoBolas)) {
-            window.__pkmCatBolas = m.catalogoBolas.map(b => ({ id: b.id, nome: b.nome, preco: b.priceGold, compravel: !!b.compravel }));
-          }
-          // Os itens NOSSOS do jogo (fora do items.json, como a Golden Potion) entram no catálogo da loja como no
-          // cliente: só os de cura. A cada entrada o catálogo é refeito (ver __pkmLoja): montado antes dela, ficava
-          // sem eles para sempre (28/10: a Golden Potion faltou na lista)
+          if (fic && m.t === 'ranking.ficha') { try { window.__pkmShinyFichaVista?.(m); } catch {} }
           if (m.t === 'welcome') {
-            window.__pkmItensNossos = (Array.isArray(m.itensNossos) ? m.itensNossos : []).filter(i => i && (i.category === 'heal' || i.category === 'revive'));
-            window.__pkmEntrouEm = Date.now();
-            window.__pkmCatItens = null;
-            window.__pkmCatItensP = null;
-          }
-          // As hunts e as regras do combate da entrada, e o estado inteiro remontado: a Melhor hunt (HUNT_ESCUTA)
-          // ✨ As regras da captura e a chance de shiny que o servidor manda na entrada (Shiny para vender, na Melhor hunt)
-          if (m.t === 'welcome') window.__pkmCaptura = { chance: Number(m.chanceShiny) || 0, regras: m.captura && typeof m.captura === 'object' ? m.captura : null,
-            bolas: (Array.isArray(m.catalogoBolas) ? m.catalogoBolas : []).map(b => ({ id: Number(b.id), nome: String(b.nome || ''), taxa: Number(b.catchRate) || 0 })) };
-          // O looktype do shiny de cada espécie (o Monitor de Pokémons desenha o shiny com as cores dele)
-          if (m.t === 'welcome' && m.shinyLooks) window.__pkmShinyLooks = { looks: m.shinyLooks || {}, outland: m.shinyLooksOutland || {} };
-          if (m.t === 'welcome') {
+            // ✨ As regras da captura e a chance de shiny que o servidor manda na entrada (Shiny para vender, na Melhor hunt)
+            window.__pkmCaptura = { chance: Number(m.chanceShiny) || 0, regras: m.captura && typeof m.captura === 'object' ? m.captura : null,
+              bolas: (Array.isArray(m.catalogoBolas) ? m.catalogoBolas : []).map(b => ({ id: Number(b.id), nome: String(b.nome || ''), taxa: Number(b.catchRate) || 0 })) };
+            // O looktype do shiny de cada espécie (o Monitor de Pokémons desenha o shiny com as cores dele)
+            if (m.shinyLooks) window.__pkmShinyLooks = { looks: m.shinyLooks || {}, outland: m.shinyLooksOutland || {} };
             window.__pkmHuntBase = { em: Date.now(), hunts: Array.isArray(m.hunts) ? m.hunts : [], tabelaTipos: m.tabelaTipos || {},
               tiposBoost: m.tiposBoost || [], amp: m.ampliacaoHunt ?? 1.5, multHp: m.multHpSelvagem ?? 5, multDano: m.multDanoSelvagem ?? 1.8 };
+            // Catálogo do RMT: nomes de itens que não estão no items.json
+            if (Array.isArray(m.mercado?.catalogo)) {
+              window.__pkmCatalogo = {};
+              for (const it of m.mercado.catalogo) if (it?.id && it.nome) window.__pkmCatalogo[it.id] = it.nome;
+            }
+            // Os itens "nossos" do jogo (de 70000 para cima), com o ícone: o Monitor de Preços desenha por eles
+            if (Array.isArray(m.itensNossos)) {
+              window.__pkmItensIco = {};
+              for (const it of m.itensNossos) if (it?.id) window.__pkmItensIco[it.id] = { n: it.name || it.nome || '', i: it.icon || '' };
+            }
           }
-          if ((m.t === 'welcome' || m.t === 'estado') && m.estado) window.__pkmEstadoMsg?.(m);
           if ((abate || golpe) && m.t === 'batalha' && Array.isArray(m.ev)) for (const e of m.ev) {
             if (e?.k === 'morte' && e.quem === 'selvagem' && !e.safari) window.__pkmContarAbate?.(e);
             else if (e?.k === 'ataque' && e.por === 'jogador') window.__pkmContarGolpe?.();
           }
-          if ((m.t === 'welcome' || m.t === 'estado') && m.estado) {
-            if (m.estado.balls && typeof m.estado.balls === 'object') window.__pkmBolas = { em: Date.now(), b: m.estado.balls };
-            if (m.estado.items && typeof m.estado.items === 'object') window.__pkmItens = { em: Date.now(), i: m.estado.items };
-            if (typeof m.estado.gold === 'number') window.__pkmOuro = m.estado.gold;
-          }
-          if (item && m.t === 'market' && m.aba === 'item') window.__pkmSniper?.aoItem(m);
-          if (evMk && Array.isArray(m.ev)) for (const e of m.ev) if (e.k === 'marketComprado' || e.k === 'mktSorteio') window.__pkmSniper?.aoEvento(e);
-          // 🏆 Caça do Top Catch: a lista das espécies da semana (resposta ao topcatch.pedir), cada espécie nova capturada e
-          // quando a próxima troca de hunt fica livre (o jogo manda no evento "hunt")
-          if (tcm) {
-            if (m.t === 'topCatch') window.__pkmTcDados = { s: String(m.s ?? ''), e: Array.isArray(m.e) ? m.e.map(x => String(x[0])) : [], parcial: !!m.parcial, em: Date.now() };
-            if (m.t === 'batalha' && Array.isArray(m.ev)) for (const e of m.ev) {
-              if (e?.k === 'topCatchNova' && e.chave != null) {
-                const n = (window.__pkmTcNovas ||= []); n.push({ s: String(e.s ?? ''), chave: String(e.chave) }); if (n.length > 200) n.shift();
-                const g = (window.__pkmTcPegas ||= {}); (g[String(e.s ?? '')] ||= {})[String(e.chave)] = 1; // a 🔴 Beast Ball na Torre lê sem esvaziar
-              }
-              if (e?.trocaLivreEm) window.__pkmTrocaLivreEm = Number(e.trocaLivreEm) || 0;
-            }
-          }
-          if (cen && Array.isArray(m.ev)) for (const e of m.ev) if (e?.k === 'centro') window.__pkmCentroEv = { motivo: String(e.motivo || ''), em: Date.now() };
-          // Catálogo do RMT (vem na entrada): nomes de itens que não estão no items.json
-          if (m.t === 'welcome' && Array.isArray(m.mercado?.catalogo)) {
-            window.__pkmCatalogo = {};
-            for (const it of m.mercado.catalogo) if (it?.id && it.nome) window.__pkmCatalogo[it.id] = it.nome;
-          }
-          // Os itens "nossos" do jogo (de 70000 para cima), com o ícone: o Monitor de Preços desenha por eles
-          if (m.t === 'welcome' && Array.isArray(m.itensNossos)) {
-            window.__pkmItensIco = {}; // nome proprio: __pkmItensNossos e a lista (so cura) que a Reposicao percorre
-            for (const it of m.itensNossos) if (it?.id) window.__pkmItensIco[it.id] = { n: it.name || it.nome || '', i: it.icon || '' };
-          }
           if ((m.t !== 'welcome' && m.t !== 'estado') || !m.estado) return;
+          window.__pkmEstadoMsg?.(m);
+          if (m.estado.torre) window.__pkmTorreDentroEm = Date.now(); // 🗼 a conta esteve na Torre (o lembrete olha)
           if ('twitch' in m.estado) window.__pkmTwitch = { em: Date.now(), tw: m.estado.twitch };
           if ('kick' in m.estado) window.__pkmKick = { em: Date.now(), kk: m.estado.kick };
         } catch {}
       });
     }
-    // O item que a pessoa abriu no Mercado (o jogo pede os anúncios dele): o sniper oferece esse
-    send(dado) {
-      if (typeof dado === 'string' && dado.indexOf('"market.item"') >= 0) {
-        try { const o = JSON.parse(dado); if (o.t === 'market.item' && o.itemId) window.__pkmUltimoItem = { itemId: o.itemId, moeda: o.moeda || 'orb', em: Date.now() }; } catch {}
-      }
-      return super.send(dado);
-    }
-  };
-  // As poções e os revives que a loja vende, com o preço dela: a MESMA receita do cliente (items.json sem os
-  // duplicados e os mortos, com os ajustes do espelho — o Max Revive custa 5.000, não os 2.500 do arquivo — e os
-  // itens nossos do welcome), filtrada como a vitrine: categoria heal/revive com preço de NPC. O items.json e os
-  // módulos já foram baixados pelo jogo: vêm do cache do navegador.
-  window.__pkmCatItensCarregar = async () => {
-    const [j, aj, vn, al] = await Promise.all([
-      fetch('/assets/items.json').then(r => r.json()),
-      import('/shared/ajuste-item-espelho.mjs').catch(() => null),
-      import('/shared/venda-npc-item.mjs').catch(() => null),
-      import('/shared/alias-item.mjs').catch(() => null),
-    ]);
-    const lista = [];
-    for (let i of j.items || j) {
-      if (al?.IDS_ITEM_DUPLICADO?.has(i.id) || vn?.itemMortoDoJogo?.(i)) continue;
-      if (vn?.normalizarNpcPriceItem) i = vn.normalizarNpcPriceItem(i);
-      if (aj?.ajustarItemEspelho) i = aj.ajustarItemEspelho(i);
-      lista.push(i);
-    }
-    for (const i of window.__pkmItensNossos || []) lista.push(i);
-    const porId = new Map();
-    for (const i of lista) if ((i.category === 'heal' || i.category === 'revive') && i.npcPrice > 0) porId.set(i.id, { id: i.id, nome: i.name || i.nome || ('item ' + i.id), preco: i.npcPrice, cat: i.category });
-    return (window.__pkmCatItens = [...porId.values()].sort((a, b) => (a.cat === b.cat ? a.preco - b.preco : a.cat === 'heal' ? -1 : 1)));
-  };
-  // O que a Reposição lê (ver repConta); a 1ª leitura DEPOIS da entrada na conta monta o catálogo de poções
-  window.__pkmLoja = () => {
-    if (window.__pkmEntrouEm && !window.__pkmCatItens && !window.__pkmCatItensP) window.__pkmCatItensP = window.__pkmCatItensCarregar().catch(() => { window.__pkmCatItensP = null; });
-    return {
-      con: window.__pkmSock?.readyState === 1, bolas: window.__pkmBolas || null, itens: window.__pkmItens || null, ouro: window.__pkmOuro ?? null,
-      catBolas: window.__pkmCatBolas || null, catItens: window.__pkmCatItens || null, erro: window.__pkmErro || null
-    };
   };
 })();`;
 
@@ -861,7 +723,7 @@ const HUNT_ESCUTA = `(() => {
   let mesclar = null, fila = [];
   const aplicar = parte => { try { const eu = mesclar(parte); if (eu) window.__pkmEu = eu; } catch {} };
   // Se a peça do jogo não baixar, tenta de novo em 2, 5 e 15 s (o ?pkm= porque o navegador guarda a falha); até 27/12/2026
-  // era uma vez só, e a conta ficava sem leitura até recarregar. Se nem assim, o vigia recarrega (ver vigiaLeitura)
+  // era uma vez só, e a conta ficava sem leitura até recarregar. Se nem assim, o app avisa (ver vigiaTick)
   const baixar = n => import('/shared/estado-delta.mjs' + (n ? '?pkm=' + n : ''))
     .then(mod => { mesclar = mod.criarMescladorDeEstado(); for (const p of fila.splice(0)) aplicar(p); fila = null; })
     .catch(() => { if (n < 3) setTimeout(baixar, [2000, 5000, 15000][n], n + 1); else fila = null; });
@@ -933,8 +795,7 @@ const HUNT_ESCUTA = `(() => {
       ref: refino(p.refino), slot: p.slot ?? null, ativo: p.id === eu.activeId }));
   };
   // 🎟 Passe de Batalha (07/12/2026, pedido do dono): o dia do passe como o próprio jogo lê (shared/passe-batalha.mjs,
-  // estadoDoPasse sobre eu.passe) e o resgate, a mesma mensagem do botão "Resgatar o dia". A resposta do resgate fica com o
-  // app (senão a janela do passe abriria sozinha na tela). Nunca compra o Premium.
+  // estadoDoPasse sobre eu.passe), para o lembrete. Só lê: quem resgata é a pessoa, no jogo.
   window.__pkmPasse = async () => {
     const eu = window.__pkmEu;
     if (!eu) return null;
@@ -944,17 +805,6 @@ const HUNT_ESCUTA = `(() => {
     const agora = Date.now() + (window.__pkmOffset || 0), st = pb.estadoDoPasse({ passe: eu.passe }, agora);
     return { nivel: Number(eu.level) || 0, nivelMin: pb.PASSE_NIVEL_MIN, dia: pb.diaDoPasse(agora), degrau: st.degrau, jaPegouHoje: !!st.jaPegouHoje, vipPendenteHoje: !!st.vipPendenteHoje };
   };
-  window.__pkmPasseResgatar = () => new Promise(fim => {
-    if (window.__pkmPasseEsp || window.__pkmSock?.readyState !== 1) return fim({ erro: window.__pkmPasseEsp ? 'ocupado' : 'sem conexão' });
-    const acaba = r => { clearTimeout(relogio); window.__pkmPasseEsp = null; fim(r); };
-    const relogio = setTimeout(() => acaba({ erro: 'o jogo não respondeu' }), 12000);
-    window.__pkmPasseEsp = m => {
-      if (m.resgate) { acaba({ ok: { degrau: Number(m.resgate.degrau) || null, premios: Array.isArray(m.resgate.premios) ? m.resgate.premios.length : 0 } }); return true; }
-      if (m.recusa) { acaba({ erro: String(m.recusa) }); return true; }
-      return false;
-    };
-    if (!window.__pkmEnviar({ t: 'passe.resgatar' })) acaba({ erro: 'sem conexão' });
-  });
   // 🎯 Prey diária (04/12/2026, ideia do PokeIdle Multiview, MIT): as cartelas de hoje como o próprio jogo lê
   // (shared/prey.mjs: preyDoMomento e cartelasLiberadas sobre o automation do estado). Cada cartela liberada: 'rolar' (a
   // roletada grátis do dia ainda não saiu), 'escolher' (rolou e falta escolher o pokémon) ou 'ok'. Só lê.
@@ -981,23 +831,17 @@ const HUNT_ESCUTA = `(() => {
     for (const ch in d) { const v = d[ch] || {}, n = Number(v.k) || 0; k += n; c += Number(v.c) || 0; sv += Number(v.sv) || 0; sc += Number(v.sc) || 0; if (n > 0) por[ch] = (por[ch] || 0) + n; }
     return { k, c, sv, sc, por };
   };
-  // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs); do servidor, só o torre.info
-  // que a janela da Torre também pede (no máximo um a cada 20 s). Nunca entra na Torre.
-  window.__pkmTorre = async pedir => {
+  // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs). Se a conta já usou a de hoje, só o que o
+  // jogo mandou quando a pessoa abriu a janela da Torre. Não pede nada e nunca entra na Torre.
+  window.__pkmTorre = async () => {
     const eu = window.__pkmEu, base = window.__pkmHuntBase;
     if (!eu || !base) return { erro: 'a conta ainda não entrou no jogo' };
     const con = window.__pkmSock?.readyState === 1;
     let tr;
     try { tr = await import('/shared/torre.mjs'); } catch (e) { return { erro: 'o jogo está sem a Torre' }; }
     const [ha, te, cg] = await Promise.all([import('/hunt-analyser.mjs'), import('/shared/tipo-efetividade.mjs'), import('/shared/cooldown-golpes.mjs')]);
-    if (pedir && con && Date.now() - (window.__pkmTorrePediu || 0) > 20000) {
-      window.__pkmTorrePediu = Date.now();
-      const antes = window.__pkmTorreInfo?.em || 0;
-      window.__pkmEnviar({ t: 'torre.info' });
-      for (let k = 0; k < 20 && (window.__pkmTorreInfo?.em || 0) === antes; k++) await new Promise(r => setTimeout(r, 200));
-    }
     const agora = Date.now() + (window.__pkmOffset || 0), virada = tr.proximaViradaTorre(agora), info = window.__pkmTorreInfo;
-    const vale = info && info.em >= tr.inicioDoDiaTorre(agora) - (window.__pkmOffset || 0) ? info.info : null;
+    const hoje0 = tr.inicioDoDiaTorre(agora) - (window.__pkmOffset || 0), vale = info && info.em >= hoje0 ? info.info : null;
     const dia = r => ({ rotacao: r, nome: tr.nomeDaRotacao(r), andares: Array.from({ length: tr.TORRE_ANDARES }, (_, k) => {
       const a = tr.infoDoAndar(r, k + 1);
       return { andar: a.andar, nivel: a.nivel, especies: a.especies || [], chefes: a.chefes, acompanhantes: a.acompanhantes, quantidade: a.quantidade, tema: a.tema || '' };
@@ -1015,136 +859,18 @@ const HUNT_ESCUTA = `(() => {
       tokens: Number(eu.items?.[tr.TORRE_TOKEN_ID] ?? vale?.tokens ?? 0) || 0, tokenId: tr.TORRE_TOKEN_ID,
       dentro: eu.torre && !eu.noCentro ? { andar: Number(eu.torre.andar) || 0, alvo: Number(eu.torre.alvo) || 0 } : null,
       info: vale ? { ligada: !!vale.ligada, usada: !!vale.usadaHoje, ativa: !!vale.ativa, hoje: vale.hoje || null, recorde: vale.recordeSemana || null } : null,
+      esteveHoje: (window.__pkmTorreDentroEm || 0) >= hoje0,
       equipe, matriz, amp: base.amp, multHp: base.multHp, multDano: base.multDano,
       regras: { intervalo: ha.CD_GOLPE_MS, tetoSpeed: cg.SPEED_POTENCIAL_TETO_PCT }
     };
   };
-  // 🔴 Beast Ball na Torre (14/12/2026, pedido do dono: "quando aparecer um Pokémon que eu não tenho como acessar ainda
-  // pelo level, ativar a Beast Ball e desativar quando sair do andar"). As espécies do andar são as que o próprio jogo
-  // mostra no botão de tipos da Torre (shared/torre.mjs: infoDoAndar; andar comum = especies, andar de chefe = chefes da
-  // subida + acompanhantes). "Fora do alcance" = não aparece em nenhuma hunt do Mapa liberada para o nível do treinador; com
-  // soFalta, só se ainda não foi pega no Top Catch da semana. Achou: a automação de bolas fica SÓ com a
-  // Beast Ball (com outras marcadas não dá para saber qual o jogo lança) e, ao trocar de andar ou sair da Torre, volta
-  // exatamente às bolas que estavam marcadas. O que estava antes fica no localStorage (sobrevive a recarregar a página).
-  window.__pkmBeast = async (soFalta, desligar) => {
-    const eu = window.__pkmEu, base = window.__pkmHuntBase, BEAST = 5, K = 'pkmBeast';
-    const con = window.__pkmSock?.readyState === 1;
-    if (!eu || !eu.automation || !base?.hunts?.length) return { pronto: false };
-    let st = null;
-    try { st = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) {}
-    const guardar = v => { try { v ? localStorage.setItem(K, JSON.stringify(v)) : localStorage.removeItem(K); } catch (e) {} };
-    const [as, tr, pdx] = await Promise.all([import('/shared/auto-set.mjs'), import('/shared/torre.mjs'), import('/shared/pokedex.mjs')]);
-    const marcadas = (Array.isArray(eu.automation.ballIds) ? eu.automation.ballIds : []).map(Number);
-    const lancando = !!(eu.automation.autoBallAteCapturar || eu.automation.autoBallSemParar || eu.automation.autoBall);
-    const beasts = Number(eu.balls?.[BEAST]) || 0;
-    const res = { pronto: true, con, lancando, beasts, ligada: !!st, acao: '' };
-    // As bolas "normais" (14/12/2026: uma conta já estava só com a Beast Ball ao ligar o modo, e a volta deixava a Beast
-    // gastando no Arbok): nunca a Beast; sem nenhuma outra marcada, a melhor que a conta tem (Ultra, Super, Great, Poké)
-    const normais = l => {
-      const r = l.filter(x => x !== BEAST);
-      if (r.length) return r;
-      const m = [4, 3, 2, 1].find(x => (Number(eu.balls?.[x]) || 0) > 0);
-      return m ? [m] : [];
-    };
-    const voltar = motivo => {
-      if (!st) return;
-      const volta = normais(st.antes);
-      if (!con || !window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: volta }))) { res.erro = 'sem conexão para desligar a Beast Ball'; return; }
-      res.acao = 'desligou'; res.motivo = motivo; res.antes = volta; res.andarAntes = st.andar;
-      st = null; guardar(null); res.ligada = false;
-    };
-    const t = eu.torre && !eu.noCentro ? eu.torre : null;
-    if (desligar) { voltar('modo desligado'); return res; }
-    if (!t) { voltar('saiu da Torre'); return res; }
-    const andar = Number(t.andar) || 0, rot = Number(t.rotacao) || tr.rotacaoDoDia(Date.now() + (window.__pkmOffset || 0));
-    res.andar = andar;
-    if (st && (st.andar !== andar || st.rot !== rot)) voltar('saiu do andar ' + st.andar);
-    const info = tr.infoDoAndar(rot, andar);
-    if (!info) return res;
-    const ids = info.tipo === 'comum' ? [...info.especies] : [...(t.chefes || info.chefes || []), ...info.acompanhantes];
-    const chave = id => String(pdx.chavePokedex(id) ?? id);
-    const nivel = Number(eu.level) || 0, alcance = new Map();
-    for (const h of base.hunts) {
-      const hn = Number(h?.nivel ?? h?.level) || 0;
-      if (h && Array.isArray(h.especies) && h.slug !== 'centro_pokemon' && hn <= nivel) for (const e of h.especies) if (!alcance.has(chave(e.pokeId))) alcance.set(chave(e.pokeId), (h.nome || h.name || h.slug) + ' (Nv ' + hn + ')');
-    }
-    // O que conta é o 🏆 Top Catch da semana (14/12/2026, pedido do dono: "a Pokédex que é para verificar é a do catch
-    // semanal"): a lista da semana (topcatch.pedir, a mesma da Caça do Top Catch) mais as capturas novas do evento
-    const semana = String(eu.topCatch?.s ?? ''), d = window.__pkmTcDados;
-    const listaOk = !!semana && !!d && d.s === semana && !d.parcial;
-    if (soFalta && !listaOk && con && Date.now() - (window.__pkmBeastPediu || 0) > 30000) { window.__pkmBeastPediu = Date.now(); window.__pkmEnviar({ t: 'topcatch.pedir' }); }
-    const pegas = new Set([...(d && d.s === semana ? d.e : []), ...Object.keys((window.__pkmTcPegas || {})[semana] || {})]);
-    res.semana = pegas.size;
-    const vistos = new Set();
-    res.alvos = []; res.fora = []; res.nivel = nivel;
-    for (const id of ids) {
-      const ch = chave(id);
-      if (vistos.has(ch)) continue;
-      vistos.add(ch);
-      const tem = pegas.has(ch);
-      // Por que não é alvo (a janela da Torre e o log mostram): a hunt liberada onde ela aparece, ou já capturada
-      if (alcance.has(ch)) { res.fora.push({ id: Number(id), hunt: alcance.get(ch), tem }); continue; }
-      if (soFalta && tem) { res.fora.push({ id: Number(id), tem }); continue; }
-      res.alvos.push({ id: Number(id), tem });
-    }
-    // 15/12/2026 (pedido do dono: "voltar para a Ultra Ball quando os que faltam da dex forem capturados"): com o modo
-    // "só os que faltam", capturou o último alvo do andar, a Beast sai na hora (antes, só ao trocar de andar)
-    if (st && soFalta && !res.alvos.length && st.andar === andar && st.rot === rot) { voltar('capturou os que faltavam do andar ' + andar); return res; }
-    // 18/12/2026 (pedido do dono: "quando acabar as Beast Ball, trocar para Ultra Ball"): o estoque zerou no meio do andar,
-    // as bolas normais voltam na hora. Só vale com o estoque já recebido do jogo (sem ele, 0 seria "ainda não sei")
-    const acabou = !beasts && !!eu.balls && typeof eu.balls === 'object';
-    if (st && acabou) { res.semBola = true; voltar('ficou sem Beast Ball no andar ' + andar); return res; }
-    if (!st && acabou && marcadas.includes(BEAST) && res.acao !== 'desligou') {
-      const volta = normais(marcadas);
-      if (volta.length && con && window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: volta }))) { res.semBola = true; res.acao = 'desligou'; res.motivo = 'está sem Beast Ball no andar ' + andar; res.antes = volta; return res; }
-    }
-    if (st) { res.ligada = true; return res; }
-    if (soFalta && !listaOk) { res.esperaLista = true; return res; }
-    if (!res.alvos.length) {
-      // Andar sem alvo com a Beast marcada (pela pessoa ou de antes do modo): na Torre, com o modo ligado, ela sai
-      if (marcadas.includes(BEAST) && res.acao !== 'desligou') {
-        const volta = normais(marcadas);
-        if (con && window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: volta }))) { res.acao = 'desligou'; res.motivo = 'andar ' + andar + ' sem pokémon fora do alcance'; res.antes = volta; }
-      }
-      return res;
-    }
-    if (!beasts) { res.semBola = true; return res; }
-    if (!con) { res.erro = 'sem conexão'; return res; }
-    const novo = { andar, rot, antes: marcadas, em: Date.now() };
-    if (!window.__pkmEnviar(as.pacoteAutoSet(eu.automation, { ballIds: [BEAST] }))) { res.erro = 'sem conexão'; return res; }
-    guardar(novo); st = novo;
-    res.ligada = true; res.acao = 'ligou'; res.antes = marcadas;
-    return res;
-  };
-  // 📚 Estudo dos torneios (03/12/2026): pede a chave e os replays de um torneio que já acabou, um por vez. A resposta do que
-  // o app pediu não passa para o jogo (senão cada replay abriria na tela da pessoa).
-  window.__pkmEstudo = { pend: null };
-  window.__pkmEstudoPedir = (msg, tipo, chave) => new Promise(fim => {
-    if (window.__pkmEstudo.pend || window.__pkmSock?.readyState !== 1) return fim({ erro: window.__pkmEstudo.pend ? 'ocupado' : 'sem conexão' });
-    const acaba = r => { clearTimeout(relogio); window.__pkmEstudo.pend = null; fim(r); };
-    const relogio = setTimeout(() => acaba({ erro: 'o jogo não respondeu' }), 15000);
-    window.__pkmEstudo.pend = m => {
-      if (m.recusa) { acaba({ erro: String(m.recusa) }); return true; }
-      if (tipo === 'fita' && m.fita && String(m.fita.partida) === chave) { acaba({ ok: m.fita }); return true; }
-      if (tipo === 'info' && !m.fita && !m.andou && String(m.campeonato?.id).replace('tc-', '') === chave.replace('tc-', '') && (Array.isArray(m.inscritos) || m.chave)) { acaba({ ok: m }); return true; }
-      return false;
-    };
-    if (!window.__pkmEnviar(msg)) acaba({ erro: 'sem conexão' });
-  });
-  // ⚔ Equipes de torneio (02/12/2026): os pokémon da conta e os torneios da comunidade com as regras. Ao servidor, só o
-  // resumo que a janela de Torneios também pede (no máximo um a cada 20 s). Nunca inscreve nem muda equipe.
+  // ⚔ Equipes de torneio (02/12/2026): os pokémon da conta e os torneios da comunidade com as regras, dos que o
+  // jogo mandou quando a pessoa abriu a janela de Torneios. Não pede nada, não inscreve nem muda equipe.
   window.__pkmEquipes = async ids => {
     const eu = window.__pkmEu, base = window.__pkmHuntBase;
     if (!eu || !base) return { erro: 'a conta ainda não entrou no jogo' };
-    const con = window.__pkmSock?.readyState === 1;
     const [tc, sd, ps, rf, ha, te, cg] = await Promise.all(['/shared/torneio-comunidade.mjs', '/shared/showdown.mjs', '/shared/pvp-passivas.mjs', '/shared/refino-stats.mjs',
       '/hunt-analyser.mjs', '/shared/tipo-efetividade.mjs', '/shared/cooldown-golpes.mjs'].map(u => import(u)));
-    if (con && Date.now() - (window.__pkmTorneiosPediu || 0) > 20000) {
-      window.__pkmTorneiosPediu = Date.now();
-      const antes = window.__pkmTorneios?.em || 0;
-      window.__pkmEnviar({ t: 'comunidade.info', resumo: true });
-      for (let k = 0; k < 20 && (window.__pkmTorneios?.em || 0) === antes; k++) await new Promise(r => setTimeout(r, 200));
-    }
     const agora = Date.now() + (window.__pkmOffset || 0);
     const quando = v => (Number.isFinite(Number(v)) ? Number(v) : Date.parse(v) || 0);
     const torneios = (window.__pkmTorneios?.lista || []).filter(c => c && c.regras && !c.canceladoEm && quando(c.lutasEm) > agora)
@@ -1243,953 +969,45 @@ const HUNT_ESCUTA = `(() => {
         tmAoe: !!(pk.tmAoe ?? pk.tm_aoe), zmove: pk.tmElemental ? tm.golpeTmElemental(pk.tmElemental, pk.tmFisico) : null }
     };
   };
-  // 🏆 Caça do Top Catch: a foto da conta para o main decidir (ver tcTick). A trava do combate é a MESMA que o jogo mostra
-  // no "Ir para o Centro Pokemon" (o botão fica desligado, com a contagem); sem o botão à vista, vale o horário que o
-  // servidor manda (centroLivreEm). A chave de cada espécie é a da Pokédex do jogo (shared/pokedex.mjs), a mesma do Top Catch.
-  window.__pkmTc = async () => {
+  // 🗺 A foto da conta para a troca de hunt (huIr e huParadaTick). A trava do combate é a MESMA que o jogo mostra no "Ir para
+  // o Centro Pokemon" (o botão fica desligado, com a contagem); sem o botão à vista, vale o horário que o servidor manda.
+  window.__pkmFoto = () => {
     const eu = window.__pkmEu, base = window.__pkmHuntBase;
     const con = window.__pkmSock?.readyState === 1;
     if (!eu || !base?.hunts?.length) return { con, pronto: false };
-    const pdx = await import('/shared/pokedex.mjs').catch(() => null);
-    const chave = id => String(pdx?.chavePokedex ? pdx.chavePokedex(id) : id);
     const agoraSrv = Date.now() + (window.__pkmOffset || 0);
     const vis = s => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden'); };
     const contaMs = s => { const n = parseFloat(String(document.querySelector(s)?.textContent || '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? Math.ceil(n * 1000) : 1000; };
-    let travaMs, travaDe;
+    let travaMs;
     const ultra = document.documentElement.classList.contains('modo-ultra'); // 🔋 no ULTRA do jogo, os botões não se repintam
-    if (ultra) { travaMs = eu.huntSlug && !eu.noCentro ? Math.max(0, (Number(eu.centroLivreEm) || 0) - agoraSrv) : 0; travaDe = 'servidor'; }
-    else if (vis('#hunt-saida') && document.querySelector('#ir-centro')) { travaMs = document.querySelector('#ir-centro').disabled ? contaMs('#ir-centro-conta') : 0; travaDe = 'botão'; }
-    else if (vis('#eco-ir-centro')) { travaMs = document.querySelector('#eco-ir-centro').disabled ? contaMs('#eco-ir-centro-conta') : 0; travaDe = 'botão'; }
-    else { travaMs = eu.huntSlug && !eu.noCentro ? Math.max(0, (Number(eu.centroLivreEm) || 0) - agoraSrv) : 0; travaDe = 'servidor'; }
-    const d = window.__pkmTcDados, semana = String(eu.topCatch?.s ?? '');
-    const novas = (window.__pkmTcNovas || []).splice(0);
+    if (!ultra && vis('#hunt-saida') && document.querySelector('#ir-centro')) travaMs = document.querySelector('#ir-centro').disabled ? contaMs('#ir-centro-conta') : 0;
+    else if (!ultra && vis('#eco-ir-centro')) travaMs = document.querySelector('#eco-ir-centro').disabled ? contaMs('#eco-ir-centro-conta') : 0;
+    else travaMs = eu.huntSlug && !eu.noCentro ? Math.max(0, (Number(eu.centroLivreEm) || 0) - agoraSrv) : 0;
     const hunts = [];
-    for (const h of base.hunts) {
-      if (!h || !Array.isArray(h.especies) || !h.especies.length || h.slug === 'centro_pokemon') continue;
-      hunts.push({ slug: h.slug, nome: h.nome || h.name || h.slug, regiao: h.regiao || '', nivel: Number(h.nivel ?? h.level) || 0,
-        especies: h.especies.map(e => ({ id: Number(e.pokeId), chave: chave(e.pokeId), pontos: Number(e.pontos) || 1 })) });
-    }
+    for (const h of base.hunts) if (h && h.slug && h.slug !== 'centro_pokemon' && Array.isArray(h.especies) && h.especies.length) hunts.push({ slug: h.slug, nome: h.nome || h.name || h.slug, nivel: Number(h.nivel ?? h.level) || 0 });
     return {
       con, pronto: true, nivel: Number(eu.level) || 0, huntSlug: eu.huntSlug || '', noCentro: !!eu.noCentro,
       ocupada: eu.boss?.arena ? 'boss' : eu.mistico ? 'místico' : eu.safari?.dentro ? 'safari' : eu.casa?.dentro ? 'casa' : eu.torre ? 'Torre' : '',
-      travaMs, travaDe, trocaLivreMs: Math.max(0, (window.__pkmTrocaLivreEm || 0) - agoraSrv),
-      tokens: eu.items && typeof eu.items === 'object' ? Number(eu.items[70000]) || 0 : null, centro: window.__pkmCentroEv || null, // Boss Tokens e a última ida ao Centro
-      semana, dadosOk: !!d && !!semana && d.s === semana && !d.parcial, capturadas: d && d.s === semana ? d.e : [], novas,
-      erro: window.__pkmErro || null, hunts
+      travaMs, trocaLivreMs: Math.max(0, (window.__pkmTrocaLivreEm || 0) - agoraSrv), erro: window.__pkmErro || null, hunts
     };
   };
 })();`;
 
-// ---------- Sniper do Mercado (nas 4 contas, cada uma com a sua lista) ----------
-// Os Termos do jogo (seção 5, AUTOMAÇÃO) permitem automação no Mercado desde que siga as mesmas
-// regras de quem compra na mão, não burle as travas e retenções e não sobrecarregue o servidor.
-// Desde 01/11/2026 (pedido do usuário: "uma lista separada para cada conta", "todas entram na disputa") cada conta
-// tem a sua lista, o seu modo e o que já comprou, mas só UMA conta pergunta ao Mercado: a que OLHA (a Conta 1; se
-// ela cair, a primeira conectada). Os anúncios são os mesmos para todo mundo, e 4 contas perguntando seriam 4 vezes
-// mais pedidos ao servidor pela mesma informação. Ela pergunta pela lista das 4 juntas, sem repetir, e o app repassa
-// a cada conta o que pode servir a ela (ver sniperRepassar); cada conta pede a compra pelo PRÓPRIO socket. Quando
-// duas contas querem o mesmo anúncio, as duas pedem e entram no sorteio (os Termos permitem até 4 contas por pessoa,
-// e cada pedido tem a mesma chance). Medido em 01/11 (scratchpad\app-teste12, pior caso: cada resposta com todos os
-// anúncios do item): +0,15% de um núcleo e +5 a 7 MB por conta com Sniper.
-// Então este sniper:
-//   - pergunta os anúncios de cada item da lista no máximo a cada `intervalo` s (padrão 15 s);
-//   - anúncio RETIDO: espera o `compravelEm` (relógio do servidor) e pede logo depois. Os pedidos
-//     dos 3 primeiros segundos vão para o SORTEIO do jogo (um por jogador, mesma chance) — o sniper
-//     só garante estar lá na hora, como quem fica de olho na tela;
-//   - anúncio já livre: pede na hora (aí leva quem pedir primeiro, a regra normal);
-//   - nunca acima do preço máximo por unidade, nunca além da quantidade definida;
-//   - em SIMULAÇÃO só anota o que compraria.
-// Pede pelo socket do próprio jogo (`__pkmEnviar`, ver WS_ESCUTA): as respostas também passam pela
-// tela do jogo, que as ignora quando não é o item que ela está mostrando.
-// Pedido-e-resposta pelo socket do jogo, para os monitores (preços de itens e de pokemon):
-// manda `msg` e espera a primeira resposta com `"aba":"<aba>"` (e o mesmo `seq`, se vier um).
-// `__pkmMercadoAberto` diz se a pessoa está com o Mercado aberto nesta conta: as respostas de grade
-// e de vitrine passam pela tela do jogo, e chegar uma no meio trocaria a página que ela está vendo.
-const PEDIR_SCRIPT = `(() => {
-  if (window.__pkmPedir) return;
-  window.__pkmMercadoAberto = () => !!document.querySelector('#cm-lista')?.offsetParent;
-  window.__pkmPedir = (msg, aba, ms = 12000) => new Promise(res => {
-    const s = window.__pkmSock;
-    if (!s || s.readyState !== 1) return res({ erro: 'sem conexão com o jogo' });
-    const fim = setTimeout(() => { s.removeEventListener('message', f); res({ erro: 'sem resposta' }); }, ms);
-    function f(ev) {
-      const d = ev.data;
-      if (typeof d !== 'string' || d.indexOf('"aba":"' + aba + '"') < 0) return;
-      try {
-        const m = JSON.parse(d);
-        if (m.t !== 'market' || m.aba !== aba || (msg.seq != null && m.seq != null && m.seq !== msg.seq)) return;
-        clearTimeout(fim); s.removeEventListener('message', f); res(m);
-      } catch {}
-    }
-    s.addEventListener('message', f);
-    if (!window.__pkmEnviar(msg)) { clearTimeout(fim); s.removeEventListener('message', f); res({ erro: 'sem conexão com o jogo' }); }
-  });
-})();`;
+// O executeJavaScript espera a página terminar de carregar: uma conta presa carregando não pode parar a leitura das outras
+const rodarNaPagina = (wc, codigo, ms = 5000) => Promise.race([wc.executeJavaScript(codigo).catch(() => null), new Promise(r => setTimeout(() => r(null), ms))]);
 
-const SNIPER_CONTA = 0; // a conta que olha o Mercado quando está conectada
-// Na página de cada conta: `cfg.alvos` são os alvos DESTA conta; `olheiro` diz se é ela quem pergunta ao Mercado, e
-// `consultas` é o que ela pergunta (os alvos das 4 contas juntos, ver sniperConsultas)
-const SNIPER_SCRIPT = `(() => {
-  if (window.__pkmSniper) return;
-  const S = window.__pkmSniper = {
-    cfg: { alvos: [], simular: true, intervalo: 30, olheiro: false, consultas: [] },
-    comprados: {}, log: [], nomes: {}, ultimaVista: {}, pendentes: {}, agendados: {}, tentados: {}, repasse: [],
-    gasto: { dia: '', gold: 0, orb: 0 }
-  };
-  // Teto de gasto por dia (20/11/2026, pedido do dono): por conta e por moeda (\`tetoDia\`: { gold, orb }, 0 = sem teto).
-  // Conta o que COMPROU hoje (dia do PC) mais o que está pedido e sem resposta; o pedido que estouraria o teto não sai
-  // (o de item sai com a quantidade que cabe). O gasto do dia vai para o app (S.estado) e volta na config depois de
-  // recarregar a página, e zera sozinho na virada do dia.
-  // Esconder o sorteio (02/12/2026, pedido do dono): só a janela dos anúncios que o Sniper pediu some, por CSS; o pedido
-  // e o resultado não mudam. Com ela aberta o jogo não mostra o aviso de compra, então quem ganha vê um aviso nosso.
-  const escondidos = [];
-  const pintarEscondidos = () => {
-    let el = document.getElementById('pkm-smk');
-    if (!el) { el = document.createElement('style'); el.id = 'pkm-smk'; document.documentElement.appendChild(el); }
-    el.textContent = S.cfg.esconderSorteio === false ? '' : escondidos.map(id => '.smk-janela[data-id="' + id + '"]').join(',') + (escondidos.length ? '{display:none!important}' : '');
-  };
-  const esconder = id => { id = Number(id); if (!(id > 0) || escondidos.includes(id)) return; escondidos.push(id); if (escondidos.length > 60) escondidos.shift(); pintarEscondidos(); };
-  const avisarGanhou = txt => {
-    const el = document.createElement('div');
-    el.textContent = '🎯 Sniper ganhou: ' + txt;
-    el.style.cssText = 'position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:99999;background:#14361f;color:#b7f5c6;border:1px solid #2f8f4e;border-radius:8px;padding:8px 14px;font:600 13px system-ui;pointer-events:none';
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 6000);
-  };
-  const hoje = () => new Date().toLocaleDateString('sv');
-  const gastoHoje = m => (S.gasto.dia === hoje() ? Number(S.gasto[m]) || 0 : 0);
-  const reservado = m => Object.values(S.pendentes).filter(p => p.alvo.moeda === m).reduce((t, p) => t + (p.valor || 0), 0);
-  const tetoDe = m => Math.max(0, Number(S.cfg.tetoDia?.[m]) || 0);
-  const agora = () => Date.now() + (window.__pkmOffset || 0);
-  // Alvo de ITEM: item:moeda (como sempre foi). Alvo de POKEMON: pk:<uid> (cada alvo conta à parte)
-  const ehPk = a => a.tipo === 'pokemon';
-  const chave = a => (ehPk(a) ? 'pk:' + a.uid : a.itemId + ':' + a.moeda);
-  // O nome como a tela do jogo mostra. O items.json só traz os itens do jogo base; os "nossos" (de 70000 para cima:
-  // fragmentos, tickets, ovos...) vêm do catálogo do Mercado em inglês ("Bicycle Fragment"), e a tela do jogo os traduz
-  // pelo dicionário dela (/i18n.mjs). Aqui, o mesmo dicionário: o nome em inglês acha a chave, e a chave dá o nome no
-  // idioma do jogo ("Fragmento de Bicicleta"). Antes, sem o catálogo, esses itens ficavam "item 70013" (01/11/2026).
-  const nome = id => { const n = S.nomes[id] || window.__pkmCatalogo?.[id]; return (n && S.traduzir?.(n)) || n || ('item ' + id); };
-  const nomeAlvo = a => (ehPk(a) ? (a.nome || 'Qualquer pokémon') : nome(a.itemId));
-  const moedaTxt = m => (m === 'gold' ? 'coins' : 'gemas');
-  const reg = txt => { S.log.push({ em: Date.now(), txt }); if (S.log.length > 300) S.log.splice(0, S.log.length - 300); };
-  // O mesmo anúncio (mesmo preço e quantidade) entra no registro uma vez só a cada 6 h. Em 12/11/2026 a simulação
-  // regravou "compraria" a cada 20 s para cada anúncio: 116 mil linhas num dia, e o sniper.log chegou a 34 MB.
-  const regUmaVez = (marca, txt) => { const a = (S.avisados ??= {}); if (a[marca]) return; a[marca] = Date.now(); reg(txt); };
-  fetch('/assets/items.json').then(r => r.json()).then(j => { for (const i of (j.items || j)) S.nomes[i.id] = i.name; }).catch(() => {});
-  import('/i18n.mjs').then(m => {
-    const chaves = new Map();
-    for (const [k, v] of Object.entries(m._dicionarios?.en || {})) {
-      if ((k.startsWith('item.') || k.startsWith('caixas.nome.')) && typeof v === 'string') chaves.set(v.toLowerCase(), k);
-    }
-    S.traduzir = n => { const k = chaves.get(String(n).toLowerCase()); const tr = k ? m.t(k) : null; return tr && tr !== k ? tr : null; };
-  }).catch(() => {});
+const diaHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-  const ativos = () => S.cfg.alvos.filter(a => a.ativo && !(a.qtdMax > 0 && (S.comprados[chave(a)] || 0) >= a.qtdMax));
-  const mercadoAberto = () => !!document.querySelector('#cm-lista')?.offsetParent;
-
-  // Os filtros do alvo de pokemon que o servidor aceita no market.listar (as faixas do Mercado)
-  const filtrosServidor = a => {
-    const f = a.filtros || {}, out = {};
-    for (const [k, c] of [['notaMin', 'notaMin'], ['nivelMin', 'nivelMin'], ['ivMin', 'ivMin'], ['qualidadeMin', 'qualidadeMin'], ['potenciaMin', 'potenciaMin']]) {
-      if (f[k] != null && f[k] !== '') out[c] = f[k];
-    }
-    if (f.shiny === 'so') out.soShiny = true;
-    return out;
-  };
-  // ...e a conferência completa de um anúncio contra o alvo, feita aqui antes de pedir
-  const servePk = (a, l) => {
-    const fi = l.ficha || {}, f = a.filtros || {};
-    if (l.tipo !== 'pokemon' || l.moeda !== a.moeda) return false;
-    if (a.especie && fi.speciesId !== a.especie) return false;
-    const preco = Number(l.preco);
-    if (!(preco > 0) || preco > a.precoMax) return false;
-    if (f.notaMin != null && f.notaMin !== '' && !((fi.nota ?? -1) >= f.notaMin - 1e-9)) return false;
-    if (f.nivelMin != null && f.nivelMin !== '' && !((fi.level ?? 0) >= f.nivelMin)) return false;
-    if (f.ivMin != null && f.ivMin !== '' && !((fi.ivTotal ?? 0) >= f.ivMin)) return false;
-    if (f.qualidadeMin != null && f.qualidadeMin !== '' && !((fi.quality ?? 0) >= f.qualidadeMin - 1e-9)) return false;
-    if (f.potenciaMin != null && f.potenciaMin !== '' && !((fi.potencia ?? 0) >= f.potenciaMin)) return false;
-    if (f.shiny === 'so' && !fi.shiny) return false;
-    if (f.shiny === 'nao' && fi.shiny) return false;
-    return true;
-  };
-
-  // Uma consulta por vez, em rodízio: cada uma é perguntada a cada \`intervalo\` s, com no mínimo 2 s entre pedidos.
-  // Só a conta que OLHA pergunta. A de pokemon espera enquanto o Mercado estiver aberto na tela dela (a resposta
-  // trocaria a página que a pessoa está vendo).
-  let vez = 0, relogio = null, ultimoPedido = 0;
-  function rodar() {
-    clearTimeout(relogio);
-    const lista = S.cfg.olheiro ? S.cfg.consultas : [];
-    const passo = Math.max(20, Number(S.cfg.intervalo) || 30) * 1000 / Math.max(1, lista.length);
-    if (lista.length) {
-      const a = lista[vez++ % lista.length];
-      ultimoPedido = Date.now();
-      if (!ehPk(a)) window.__pkmEnviar?.({ t: 'market.item', itemId: a.itemId, moeda: a.moeda });
-      else if (!mercadoAberto()) {
-        window.__pkmEnviar?.({ t: 'market.listar', tipo: 'pokemon', moeda: a.moeda, busca: '', ordem: 'baratos', criterios: [], elementos: [], pagina: 0, especieId: a.especie || 0, ...filtrosServidor(a) });
-        S.pausadoMercado = false;
-      } else S.pausadoMercado = true;
-    } else S.pausadoMercado = false;
-    // Anúncio tentado há mais de 20 s já pode ser tentado de novo: não precisa mais da marca
-    for (const id in S.tentados) if (Date.now() - S.tentados[id] > 20000) delete S.tentados[id];
-    if (S.avisados) for (const k in S.avisados) if (Date.now() - S.avisados[k] > 6 * 3600e3) delete S.avisados[k];
-    relogio = setTimeout(rodar, Math.max(4000, passo));
-  }
-
-  S.config = (cfg, comprados, zerar, gasto) => {
-    S.cfg = cfg;
-    pintarEscondidos();
-    if (gasto && gasto.dia === hoje()) {
-      if (S.gasto.dia !== hoje()) S.gasto = { dia: hoje(), gold: 0, orb: 0 };
-      for (const m of ['gold', 'orb']) S.gasto[m] = Math.max(Number(S.gasto[m]) || 0, Number(gasto[m]) || 0);
-    }
-    // O que já comprou só cresce: o app manda o que tinha guardado (para a página que acabou de abrir) e a página
-    // fica com o maior; o "Zerar comprados" troca de vez. (A cópia do app tem até 30 s de atraso.)
-    if (zerar) S.comprados = { ...(comprados || {}) };
-    else for (const [k, v] of Object.entries(comprados || {})) if (!(S.comprados[k] >= v)) S.comprados[k] = v;
-    // Agendamento de alvo que saiu da lista, foi desligado ou ficou com teto abaixo do anúncio cai; os outros ficam
-    // (a config chega de novo quando qualquer conta muda a lista dela)
-    for (const id in S.agendados) {
-      const x = S.agendados[id], a = S.cfg.alvos.find(b => chave(b) === chave(x.alvo));
-      if (a && a.ativo && Number(x.l.preco) <= a.precoMax) { x.alvo = a; continue; }
-      clearTimeout(x.t);
-      delete S.agendados[id];
-    }
-    // Sem pedido a mais: a próxima consulta respeita os 2 s desde a última
-    clearTimeout(relogio);
-    relogio = setTimeout(rodar, Math.max(0, 4000 - (Date.now() - ultimoPedido)));
-  };
-
-  // A conta que olha guarda para as outras (o app vem buscar, ver sniperRepassar) o que pode servir a elas: do item,
-  // os anúncios até o maior teto entre as contas, com o menor preço e quantos anúncios havia; da vitrine de pokemon,
-  // as fichas. O aviso pelo console faz o app buscar na hora; ele também confere a cada 5 s.
-  const repassar = m => {
-    S.repasse.push(m);
-    if (S.repasse.length > 50) S.repasse.splice(0, S.repasse.length - 50);
-    console.debug('__pkmSnRepasse');
-  };
-  S.tirarRepasse = () => S.repasse.splice(0);
-  // O que a conta que olha repassou, conferido contra a lista DESTA conta
-  S.receber = lista => { for (const m of lista || []) { if (m.aba === 'item') S.aoItem(m, true); else if (m.aba === 'vitrine') S.aoVitrine(m, true); } };
-
-  // Resposta de item do próprio socket (do Sniper ou da tela do jogo) ou repassada (\`deFora\`: já vem com o menor
-  // preço e quantos anúncios havia, e só com os que podem servir)
-  S.aoItem = (m, deFora) => {
-    const alvo = S.cfg.alvos.find(a => !ehPk(a) && a.ativo && a.itemId === Number(m.itemId) && a.moeda === m.moeda);
-    const linhas = Array.isArray(m.linhas) ? m.linhas : [];
-    const menor = deFora ? m.menor : linhas.reduce((x, l) => Math.min(x, Number(l.preco) || Infinity), Infinity);
-    S.ultimaVista[m.itemId + ':' + m.moeda] = { em: deFora ? m.em : Date.now(), menor: isFinite(menor) ? menor : null, qtd: deFora ? m.qtd : linhas.length };
-    const c = !deFora && S.cfg.olheiro ? S.cfg.consultas.find(x => !ehPk(x) && x.repassar && x.itemId === Number(m.itemId) && x.moeda === m.moeda) : null;
-    if (c) repassar({ aba: 'item', itemId: Number(m.itemId), moeda: m.moeda, em: Date.now(), menor: isFinite(menor) ? menor : null, qtd: linhas.length, linhas: linhas.filter(l => Number(l.preco) > 0 && Number(l.preco) <= c.teto) });
-    if (!alvo) return;
-    for (const l of linhas) {
-      const preco = Number(l.preco);
-      if (!(preco > 0) || preco > alvo.precoMax) continue;
-      planejar(alvo, l);
-    }
-  };
-
-  // Qualquer vitrine de pokemon que passar (do sniper ou da própria tela do jogo) é conferida contra
-  // TODOS os alvos de pokemon: cada anúncio só é pedido se bater com algum alvo
-  S.aoVitrine = (m, deFora) => {
-    const linhas = Array.isArray(m.linhas) ? m.linhas : [];
-    if (!deFora && S.cfg.olheiro && S.cfg.consultas.some(x => ehPk(x) && x.repassar)) repassar({ aba: 'vitrine', em: Date.now(), linhas });
-    for (const a of ativos().filter(ehPk)) {
-      const servem = linhas.filter(l => servePk(a, l));
-      const menor = linhas.filter(l => l.moeda === a.moeda && (!a.especie || l.ficha?.speciesId === a.especie)).reduce((x, l) => Math.min(x, Number(l.preco) || Infinity), Infinity);
-      if (isFinite(menor)) S.ultimaVista[chave(a)] = { em: Date.now(), menor, qtd: linhas.length };
-      for (const l of servem) planejar(a, l);
-    }
-  };
-
-  function quantoFalta(alvo) {
-    return alvo.qtdMax > 0 ? alvo.qtdMax - (S.comprados[chave(alvo)] || 0) - Object.values(S.pendentes).filter(p => chave(p.alvo) === chave(alvo)).reduce((s, p) => s + p.qtd, 0) : Infinity;
-  }
-
-  const descrever = (alvo, l, q) => {
-    if (!ehPk(alvo)) return nome(alvo.itemId) + ' ' + q + 'x a ' + l.preco + ' ' + moedaTxt(alvo.moeda) + ' (de ' + (l.vendedor || '?') + ')';
-    const f = l.ficha || {};
-    return (f.shiny ? 'Shiny ' : '') + (f.nome || 'pokémon') + ' Nv ' + (f.level ?? '?') + ' N' + (f.nota != null ? Number(f.nota).toFixed(2) : '?') + ' IV ' + (f.ivTotal ?? '?') + ' P' + (f.potencia ?? '?') + ' a ' + l.preco + ' ' + moedaTxt(alvo.moeda) + ' (de ' + (l.vendedor || '?') + ') [alvo: ' + nomeAlvo(alvo) + ']';
-  };
-
-  function planejar(alvo, l) {
-    const id = l.id;
-    if (S.agendados[id] || S.pendentes[id]) return;
-    if (S.tentados[id] && Date.now() - S.tentados[id] < 20000) return; // não insiste no mesmo anúncio
-    const q = ehPk(alvo) ? Math.min(1, quantoFalta(alvo)) : Math.min(Number(l.qtd) || 1, quantoFalta(alvo));
-    if (!(q > 0)) return;
-    const espera = (Number(l.compravelEm) || 0) - agora();
-    if (espera > 0) {
-      // Retido: pede 300 ms depois de liberar, dentro dos 3 s do sorteio (com o alvo como estiver na hora)
-      S.agendados[id] = { t: setTimeout(() => { const x = S.agendados[id]; delete S.agendados[id]; if (x) pedir(x.alvo, l, q); }, espera + 300), alvo, l };
-      regUmaVez('ag|' + id + '|' + l.preco + '|' + q, 'agendado: ' + descrever(alvo, l, q) + ', libera em ' + Math.ceil(espera / 1000) + ' s');
-    } else pedir(alvo, l, q);
-  }
-
-  function pedir(alvo, l, q) {
-    q = Math.min(q, quantoFalta(alvo));
-    if (!(q > 0) || !alvo.ativo) return;
-    const teto = tetoDe(alvo.moeda), preco = Number(l.preco) || 0;
-    if (teto > 0) {
-      const livre = teto - gastoHoje(alvo.moeda) - reservado(alvo.moeda);
-      const cabe = preco > 0 ? Math.floor(livre / preco) : 0;
-      if (cabe < q) {
-        if (cabe < 1 || ehPk(alvo)) {
-          regUmaVez('teto|' + hoje() + '|' + alvo.moeda + '|' + l.id, 'teto do dia: não comprei ' + descrever(alvo, l, q) + ' (gasto hoje ' + gastoHoje(alvo.moeda) + ' de ' + teto + ' ' + moedaTxt(alvo.moeda) + ')');
-          return;
-        }
-        q = cabe;
-      }
-    }
-    S.tentados[l.id] = Date.now();
-    const desc = descrever(alvo, l, q);
-    if (S.cfg.simular) { regUmaVez('si|' + l.id + '|' + l.preco + '|' + q, '[simulação] compraria ' + desc); return; }
-    esconder(l.id);
-    const ok = window.__pkmEnviar?.({ t: 'market.comprar', id: l.id, qtd: q, preco: l.preco, moeda: alvo.moeda, sorteioUi: 1 });
-    if (!ok) { reg('sem conexão com o jogo, não pedi ' + desc); return; }
-    S.pendentes[l.id] = { alvo, qtd: q, em: Date.now(), desc, preco, valor: preco * q };
-    setTimeout(() => { delete S.pendentes[l.id]; }, 30000); // sem resposta em 30 s, libera a cota
-    reg('pedido: ' + desc);
-  }
-
-  S.aoEvento = e => {
-    const p = S.pendentes[e.id];
-    if (e.k === 'marketComprado' && p) {
-      const q = ehPk(p.alvo) ? 1 : (Number(e.qtd) || p.qtd);
-      S.comprados[chave(p.alvo)] = (S.comprados[chave(p.alvo)] || 0) + q;
-      if (S.gasto.dia !== hoje()) S.gasto = { dia: hoje(), gold: 0, orb: 0 };
-      S.gasto[p.alvo.moeda] = (Number(S.gasto[p.alvo.moeda]) || 0) + (p.preco || 0) * q;
-      delete S.pendentes[e.id];
-      reg('COMPROU ' + p.desc + (e.sorteio ? ' (ganhou o sorteio)' : ''));
-      if (e.sorteio && S.cfg.esconderSorteio !== false) avisarGanhou(p.desc);
-    } else if (e.k === 'mktSorteio' && p && (e.fase === 'fim' || e.fim)) {
-      // O fim do sorteio (sorteio-janela.mjs do jogo): \`ok\` = levou (o marketComprado conta), \`perdeu\` = outro levou;
-      // sem os dois, o pedido não passou (\`msg\` diz por quê). Até 01/11/2026 isto lia campos que não existem e anotava
-      // "não levou" também quando levou.
-      if (e.perdeu) reg('sorteio: não levou desta vez (não paga nada) — ' + p.desc);
-      else if (!e.ok) reg('sorteio: o pedido não passou' + (e.msg ? ' (' + e.msg + ')' : '') + ' — ' + p.desc);
-      if (!e.ok) delete S.pendentes[e.id]; // não levou: a quantidade volta a valer para outros anúncios
-    }
-  };
-
-  S.estado = () => ({
-    comprados: S.comprados, gasto: S.gasto.dia === hoje() ? S.gasto : { dia: hoje(), gold: 0, orb: 0 }, log: S.log.slice(-60), pausadoMercado: !!S.pausadoMercado, olheiro: !!S.cfg.olheiro,
-    agendados: Object.values(S.agendados).map(x => ({ item: ehPk(x.alvo) ? (x.l.ficha?.nome || nomeAlvo(x.alvo)) : nome(x.alvo.itemId), preco: x.l.preco, libera: x.l.compravelEm })),
-    ultimoItem: window.__pkmUltimoItem ? { ...window.__pkmUltimoItem, nome: nome(window.__pkmUltimoItem.itemId) } : null,
-    nomesAlvos: Object.fromEntries(S.cfg.alvos.filter(a => !ehPk(a)).map(a => [a.itemId, nome(a.itemId)])),
-    ultimaVista: S.ultimaVista, conectado: window.__pkmSock?.readyState === 1
-  });
-})();`;
-
-// Config do sniper (salva na config do app) e o que ele já comprou, por item:moeda
-// Config do sniper (salva na config do app): o intervalo vale para todas; cada conta tem a lista, o modo e o que já
-// comprou (por item:moeda, ou pk:<uid>)
-const sniperCfg = () => {
-  const s = (cfg.sniper ??= { intervalo: 30 });
-  // Até 01/11/2026 o Sniper era só da Conta 1: a lista, o modo e o que ela comprou viram os da Conta 1
-  if (!Array.isArray(s.contas)) {
-    s.contas = [{ alvos: s.alvos ?? [], simular: s.simular ?? true, comprados: s.comprados ?? {} }];
-    delete s.alvos; delete s.simular; delete s.comprados;
-    for (let i = 1; i < TOTAL; i++) s.contas[i] = { alvos: [], simular: true, comprados: {} };
-    s.intervalo ??= 30;
-    saveCfg();
-  }
-  for (let i = 0; i < TOTAL; i++) s.contas[i] ??= { alvos: [], simular: true, comprados: {} };
-  return s;
-};
-
-// O executeJavaScript espera a página terminar de carregar: uma conta presa carregando não pode parar o Sniper das outras
-const sniperJs = (wc, codigo, ms = 5000) => Promise.race([wc.executeJavaScript(codigo).catch(() => null), new Promise(r => setTimeout(() => r(null), ms))]);
-
-// O que a conta que olha pergunta: os alvos ligados (e ainda por completar) das 4 contas, sem repetir, cada um com o
-// maior preço máximo entre elas (até onde vale repassar) e se alguma OUTRA conta precisa do repasse
-let sniperOlheiro = SNIPER_CONTA;
-function sniperConsultas() {
-  const m = new Map();
-  sniperCfg().contas.forEach((c, i) => {
-    for (const a of c.alvos) {
-      const pk = a.tipo === 'pokemon';
-      if (!a.ativo || (a.qtdMax > 0 && (c.comprados?.[pk ? 'pk:' + a.uid : a.itemId + ':' + a.moeda] || 0) >= a.qtdMax)) continue;
-      const k = pk ? JSON.stringify([a.moeda, a.especie || 0, a.filtros || {}]) : a.itemId + ':' + a.moeda;
-      const x = m.get(k) ?? (pk ? { tipo: 'pokemon', moeda: a.moeda, especie: a.especie || 0, filtros: a.filtros || {}, teto: 0 } : { tipo: 'item', itemId: a.itemId, moeda: a.moeda, teto: 0 });
-      x.teto = Math.max(x.teto, a.precoMax);
-      if (i !== sniperOlheiro) x.repassar = true;
-      m.set(k, x);
-    }
-  });
-  // A vitrine de pokemon serve a TODOS os alvos de pokemon: repassa se outra conta tiver algum
-  const pkFora = sniperCfg().contas.some((c, i) => i !== sniperOlheiro && c.alvos.some(a => a.ativo && a.tipo === 'pokemon'));
-  return [...m.values()].map(x => (x.tipo === 'pokemon' ? { ...x, repassar: pkFora } : x));
-}
-
-// Manda a cada página a lista dela (e à que olha, também as consultas). `so` = só aquela conta e a que olha (a lista
-// das consultas muda quando qualquer conta muda a dela); `zerar` = o "Zerar comprados" daquela conta.
-let sniperConsultasEnviadas = '';
-function sniperEnviarConfig(so = null, zerar = false) {
-  const s = sniperCfg(), consultas = sniperConsultas();
-  sniperConsultasEnviadas = JSON.stringify(consultas);
-  views.forEach((v, i) => {
-    const wc = v?.webContents;
-    if (!wc || wc.isDestroyed() || (so != null && i !== so && i !== sniperOlheiro)) return;
-    const c = s.contas[i], olheiro = i === sniperOlheiro;
-    const conf = { alvos: c.alvos, simular: c.simular, intervalo: s.intervalo, olheiro, consultas: olheiro ? consultas : [], tetoDia: c.tetoDia || { gold: 0, orb: 0 }, esconderSorteio: s.esconderSorteio !== false };
-    wc.executeJavaScript(`window.__pkmSniper?.config(${JSON.stringify(conf)}, ${JSON.stringify(c.comprados || {})}, ${zerar && i === so}, ${JSON.stringify(c.gasto || null)})`).catch(() => {});
-  });
-}
-
-// Leva às outras contas o que a que olha viu, só o que pode servir a cada uma: o item que está na lista dela, ou a
-// vitrine se ela tiver alvo de pokemon. A página avisa pelo console (ver createGameView); a cada 5 s o app confere
-// também, para o caso de o aviso falhar.
-let sniperRepassando = false, sniperRepassarDeNovo = false;
-async function sniperRepassar() {
-  if (sniperRepassando) { sniperRepassarDeNovo = true; return; }
-  sniperRepassando = true;
-  try {
-    do {
-      sniperRepassarDeNovo = false;
-      const o = sniperOlheiro, wc = views[o]?.webContents;
-      if (!wc || wc.isDestroyed()) break;
-      const lote = (await sniperJs(wc, 'window.__pkmSniper?.tirarRepasse?.() ?? []')) || [];
-      if (!lote.length) continue;
-      const s = sniperCfg();
-      views.forEach((v, j) => {
-        const dest = v?.webContents;
-        if (j === o || !dest || dest.isDestroyed()) return;
-        const alvos = s.contas[j].alvos.filter(a => a.ativo);
-        const serve = lote.filter(m => (m.aba === 'vitrine' ? alvos.some(a => a.tipo === 'pokemon') : alvos.some(a => a.tipo !== 'pokemon' && a.itemId === m.itemId && a.moeda === m.moeda)));
-        if (serve.length) dest.executeJavaScript(`window.__pkmSniper?.receber(${JSON.stringify(serve)})`).catch(() => {});
-      });
-    } while (sniperRepassarDeNovo);
-  } finally { sniperRepassando = false; }
-}
-const sniperOutrasComAlvo = () => sniperCfg().contas.some((c, i) => i !== sniperOlheiro && c.alvos.some(a => a.ativo));
-
-// Quem olha o Mercado: a Conta 1; se ela ficar 2 leituras seguidas sem conexão, a primeira conectada; quando a Conta 1
-// volta, volta para ela
-const sniperSemConexao = Array(TOTAL).fill(0);
-function sniperEscolherOlheiro(sts) {
-  sts.forEach((st, i) => { sniperSemConexao[i] = st?.conectado ? 0 : sniperSemConexao[i] + 1; });
-  let novo = sniperOlheiro;
-  if (sniperOlheiro !== SNIPER_CONTA && !sniperSemConexao[SNIPER_CONTA]) novo = SNIPER_CONTA;
-  else if (sniperSemConexao[sniperOlheiro] >= 2) {
-    const ligada = sniperSemConexao.findIndex(n => n === 0);
-    if (ligada >= 0) novo = ligada;
-  }
-  if (novo === sniperOlheiro) return;
-  const antes = sniperOlheiro;
-  sniperOlheiro = novo;
-  appLog(`sniper: quem olha o Mercado agora é a ${cfg.names[novo]} (${novo === SNIPER_CONTA ? 'ela voltou' : `a ${cfg.names[antes]} está sem conexão`})`);
-  sniperEnviarConfig(antes);
-}
-
-// Lê o estado do sniper nas 4 páginas: guarda o que cada conta comprou, grava o registro novo no sniper.log
-// e manda para a janela do sniper (se aberta). A cada 3 s com a janela aberta, 30 s sem ela.
-let sniperUltimoLog = Array(TOTAL).fill(0), sniperWin = null, sniperTimer = null;
-async function sniperLer() {
-  const s = sniperCfg();
-  const sts = await Promise.all(views.map(v => {
-    const wc = v?.webContents;
-    return wc && !wc.isDestroyed() ? sniperJs(wc, 'window.__pkmSniper?.estado() ?? null') : null;
-  }));
-  let mudou = false;
-  const registro = [];
-  sts.forEach((st, i) => {
-    if (!st) return;
-    const c = s.contas[i];
-    if (JSON.stringify(st.comprados) !== JSON.stringify(c.comprados)) { c.comprados = st.comprados; mudou = true; }
-    if (st.gasto && JSON.stringify(st.gasto) !== JSON.stringify(c.gasto)) { c.gasto = st.gasto; mudou = true; }
-    // O alvo guardado com o nome provisório ("item 70013", de quando o Sniper não sabia o nome dos itens fora do
-    // items.json) fica com o nome que o jogo mostra
-    for (const a of c.alvos) {
-      const n = st.nomesAlvos?.[a.itemId];
-      if (a.tipo !== 'pokemon' && n && !/^item \d+$/.test(n) && (!a.nome || /^item \d+$/.test(a.nome))) { a.nome = n; mudou = true; }
-    }
-    const novos = (st.log || []).filter(l => l.em > sniperUltimoLog[i]);
-    if (novos.length) {
-      sniperUltimoLog[i] = novos[novos.length - 1].em;
-      for (const l of novos) registro.push({ em: l.em, txt: `[${cfg.names[i]}] ${l.txt}` });
-    }
-  });
-  if (mudou) saveCfg();
-  if (registro.length) {
-    registro.sort((a, b) => a.em - b.em);
-    for (const l of registro) if (/\bCOMPROU\b/.test(l.txt)) dcAviso('sniper', '🎯 O Sniper comprou', l.txt);
-    registroComLimite(path.join(app.getPath('userData'), 'sniper.log'));
-    try { fs.appendFileSync(path.join(app.getPath('userData'), 'sniper.log'), registro.map(l => `${new Date(l.em).toLocaleString('pt-BR')}  ${l.txt}`).join('\n') + '\n'); } catch {}
-  }
-  sniperEscolherOlheiro(sts);
-  // Alvo que completou sai das consultas de quem olha
-  if (JSON.stringify(sniperConsultas()) !== sniperConsultasEnviadas) sniperEnviarConfig(sniperOlheiro);
-  // As espécies conhecidas (do Monitor de Pokémons) para escolher no alvo de pokemon; o catálogo dos itens, só quando muda
-  if (sniperWin && !sniperWin.isDestroyed()) {
-    const sig = sniperCatalogoSig(), catalogo = sig !== sniperCatEnviado ? await sniperCatalogo() : undefined;
-    if (catalogo) sniperCatEnviado = sig;
-    if (sniperWin && !sniperWin.isDestroyed()) sniperWin.webContents.send('snstate', { cfg: s, sts, nomes: cfg.names, olheiro: sniperOlheiro, consultas: sniperConsultas().length, especies: pkmLer().especies, catalogo, lendoPrecos: precoColetando });
-  }
-  clearTimeout(sniperTimer);
-  sniperTimer = setTimeout(sniperLer, sniperWin && !sniperWin.isDestroyed() ? 3000 : 30000);
-}
-
-// 🎯 O catálogo do Sniper (21/12/2026, pedido do dono: "a lista de todos os itens já prontos, com marcadores do preço médio
-// atual e o mais barato no momento"). Sai do resumo do Mercado que o Monitor de Preços já pede a cada `verificarMin`
-// (market.itens: UMA consulta para todos os itens), então o servidor não recebe nenhum pedido a mais. Vão junto o nome e o
-// desenho como o jogo mostra e, do diário, os 14 últimos dias de cada item: o mais barato na última leitura do dia e a média
-// de venda. Os itens do catálogo do Mercado sem anúncio e sem venda entram também, sem preço. A janela só recebe quando muda.
-let sniperCatEnviado = '';
-const sniperCatalogoSig = () => `${precosLer().atual?.em || 0}|${Object.keys(itensJogoLer().icones).length}|${Object.keys(precosLer().diario || {}).length}`;
-async function sniperCatalogo() {
-  const p = precosLer(), g = itensJogoLer(), at = p.atual?.itens || {};
-  const wc = views[PRECO_CONTA]?.webContents;
-  const cat = wc && !wc.isDestroyed() ? await sniperJs(wc, 'window.__pkmCatalogo ?? null', 3000) : null;
-  const ids = [...new Set([...Object.keys(at), ...Object.keys(cat && typeof cat === 'object' ? cat : {})])].filter(id => Number(id) > 0);
-  const dias = Object.keys(p.diario || {}).sort().slice(-14);
-  return {
-    em: p.atual?.em || 0,
-    proxima: precoUltimaVerificacao ? precoUltimaVerificacao + precoOpcoes().verificarMin * 60000 : 0,
-    dias,
-    itens: ids.map(id => ({
-      id: Number(id), nome: g.rotulos[id] || p.nomes[id] || cat?.[id] || 'item ' + id, ingles: p.nomes[id] || cat?.[id] || '',
-      ico: /^data:image\//.test(g.icones[id]?.d || '') ? g.icones[id].d : '', l: at[id] || null,
-      // Cada dia: [mais barato em gemas, em coins, média de venda em gemas, em coins] (colunas do diário: 1, 5, 8 e 10)
-      h: dias.map(d => { const x = p.diario[d]?.[id]; return x ? [x[1], x[5], x[8], x[10]] : null; })
-    }))
-  };
-}
-
-function abrirSniper() {
-  if (sniperWin && !sniperWin.isDestroyed()) { if (sniperWin.isMinimized()) sniperWin.restore(); return sniperWin.focus(); }
-  // 21/12/2026: mais larga, com o catálogo dos itens ao lado (era 760 x 940)
-  sniperWin = new BrowserWindow({
-    width: 1240, height: 940, minWidth: 900, minHeight: 600, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
-    title: 'Sniper do Mercado',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
-  });
-  sniperWin.on('page-title-updated', e => e.preventDefault());
-  sniperWin.loadFile(path.join(__dirname, 'sniper.html'));
-  sniperWin.webContents.on('did-finish-load', () => { sniperCatEnviado = ''; sniperLer(); });
-  sniperWin.on('closed', () => { sniperWin = null; });
-}
-
-// A lista de alvos como o app guarda, venha da janela, de um perfil ou do texto que outra pessoa mandou
-const snNum = (x, min, max) => Math.min(max, Math.max(min, Math.floor(Number(x) || 0)));
-const snUid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const snChave = a => (a.tipo === 'pokemon' ? 'pk:' + a.uid : a.itemId + ':' + a.moeda);
-const snCopia = x => JSON.parse(JSON.stringify(x));
-function sniperLimpar(lista) {
-  const num = snNum;
-  const dec = x => (x === '' || x == null || !Number.isFinite(Number(String(x).replace(',', '.'))) ? '' : Number(String(x).replace(',', '.')));
-  return (Array.isArray(lista) ? lista : []).filter(a => a && typeof a === 'object').slice(0, 1000).map(a => {
-    const base = { nome: String(a.nome ?? '').slice(0, 60), moeda: a.moeda === 'gold' ? 'gold' : 'orb', precoMax: num(a.precoMax, 0, 1e12), qtdMax: num(a.qtdMax, 0, 1e7), ativo: !!a.ativo };
-    if (a.tipo !== 'pokemon') return { ...base, tipo: 'item', itemId: num(a.itemId, 0, 1e9) }; // id que não é número cai no filtro lá embaixo
-    // Alvo de POKEMON: espécie (0 = qualquer uma), filtros mínimos e shiny; `uid` separa a contagem de cada alvo
-    const f = a.filtros && typeof a.filtros === 'object' ? a.filtros : {};
-    return {
-      ...base, tipo: 'pokemon', especie: num(a.especie, 0, 1e7), uid: String(a.uid || snUid()).slice(0, 20),
-      filtros: { notaMin: dec(f.notaMin), nivelMin: dec(f.nivelMin), ivMin: dec(f.ivMin), qualidadeMin: dec(f.qualidadeMin), potenciaMin: dec(f.potenciaMin), shiny: ['so', 'nao'].includes(f.shiny) ? f.shiny : 'todos' }
-    };
-  }).filter(a => a.precoMax > 0 && (a.tipo === 'pokemon' || a.itemId));
-}
-// Só os alvos que mudaram, em cima da lista guardada aqui (22/12/2026): a janela mandava a lista inteira, e duas mudanças
-// seguidas, antes de a primeira voltar para ela, apagavam uma à outra. `tirar` remove; alvo que não existe entra.
-function sniperMudar(lista, mudar) {
-  const por = new Map(lista.map(a => [snChave(a), a]));
-  for (const x of mudar.slice(0, 1000)) {
-    if (!x || typeof x !== 'object') continue;
-    if (x.tipo === 'pokemon' && !x.uid) x.uid = snUid();
-    const k = snChave(x);
-    if (x.tirar) por.delete(k); else por.set(k, { ...(por.get(k) || {}), ...x });
-  }
-  return sniperLimpar([...por.values()]);
-}
-// Antes de uma troca grande (perfil, lista importada, copiar, pôr todos): a lista de agora fica guardada para o Desfazer
-const sniperGuardarAntes = (c, txt) => { c.antes = { em: Date.now(), txt: String(txt || '').slice(0, 80), alvos: snCopia(c.alvos), tetoDia: c.tetoDia ? { ...c.tetoDia } : null, perfil: c.perfil || '' }; };
-
-// O que a janela pode mudar: de uma conta (`conta`), os alvos (a lista inteira ou só os que mudaram), a simulação e o
-// zerar; de todas, o intervalo
-function sniperSalvar(novo) {
-  const s = sniperCfg();
-  const num = snNum;
-  const i = Number.isInteger(novo?.conta) && novo.conta >= 0 && novo.conta < TOTAL ? novo.conta : null;
-  const c = i == null ? null : s.contas[i];
-  if (c && novo.guardarAntes) sniperGuardarAntes(c, novo.guardarAntes);
-  if (c && novo.semPerfil) c.perfil = '';
-  if (c && Array.isArray(novo.alvos)) c.alvos = sniperLimpar(novo.alvos);
-  if (c && Array.isArray(novo.mudar)) c.alvos = sniperMudar(c.alvos, novo.mudar);
-  if (c && 'simular' in novo) c.simular = !!novo.simular;
-  if (c && novo.tetoDia && typeof novo.tetoDia === 'object') c.tetoDia = { gold: num(novo.tetoDia.gold, 0, 1e15), orb: num(novo.tetoDia.orb, 0, 1e15) };
-  if ('intervalo' in (novo ?? {})) s.intervalo = num(novo.intervalo, 20, 600);
-  if ('esconderSorteio' in (novo ?? {})) s.esconderSorteio = !!novo.esconderSorteio;
-  if (c && novo.zerar) c.comprados = {};
-  saveCfg();
-  if (c) appLog(`sniper ${cfg.names[i]}: ${c.simular ? 'SIMULAÇÃO' : 'COMPRA LIGADA'}, ${c.alvos.filter(a => a.ativo).length} alvos ativos (${c.alvos.filter(a => a.ativo && a.tipo === 'pokemon').length} de pokémon), a cada ${s.intervalo}s, teto do dia ${c.tetoDia?.gold || 'sem'} coins e ${c.tetoDia?.orb || 'sem'} gemas`);
-  else appLog(`sniper: a cada ${s.intervalo}s`);
-  sniperEnviarConfig(i, !!(c && novo.zerar));
-  sniperLer();
-}
-
-// 🗂 Perfis do Sniper (22/12/2026, pedido do dono: "opções de salvar perfis diferentes de configurações"): a lista de alvos
-// (preço, quantidade, ligado ou desligado) e o teto do dia, com um nome, para usar em qualquer conta. O modo (simulação ou
-// compra) e o que a conta já comprou não entram: trocar de perfil nunca liga a compra de verdade.
-const SN_PERFIS_MAX = 30;
-const snNome = x => String(x ?? '').replace(/[\u0000-\u001f\u007f\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-function sniperPerfil(acao, d = {}) {
-  const s = sniperCfg(), P = (s.perfis ??= []);
-  const i = Number.isInteger(d?.conta) && d.conta >= 0 && d.conta < TOTAL ? d.conta : null, c = i == null ? null : s.contas[i];
-  const p = P.find(x => x.id === d?.id), nome = snNome(d?.nome);
-  const erro = txt => ({ ok: false, erro: txt });
-  const daConta = () => ({ em: Date.now(), alvos: snCopia(c.alvos), tetoDia: c.tetoDia ? { ...c.tetoDia } : { gold: 0, orb: 0 } });
-  let mandar = false;
-  if (acao === 'salvar' || acao === 'importar') {
-    if (!nome) return erro('Dê um nome ao perfil.');
-    if (acao === 'salvar' && !c) return erro('Escolha a conta.');
-    const dados = acao === 'salvar' ? daConta() : { em: Date.now(), alvos: sniperLimpar(d.alvos), tetoDia: null };
-    if (!dados.alvos.length) return erro(acao === 'salvar' ? 'Esta conta ainda não tem alvos para guardar.' : 'Nenhum alvo escolhido.');
-    let x = P.find(y => y.nome.toLowerCase() === nome.toLowerCase());
-    if (x && !d.trocar) return { ok: false, existe: true, erro: 'Já existe um perfil com esse nome.' };
-    if (!x) {
-      if (P.length >= SN_PERFIS_MAX) return erro(`São no máximo ${SN_PERFIS_MAX} perfis. Apague um que você não usa.`);
-      P.push(x = { id: snUid() });
-    }
-    Object.assign(x, { nome }, dados);
-    if (acao === 'salvar') c.perfil = x.id;
-  } else if (acao === 'usar') {
-    if (!c || !p) return erro('Esse perfil não existe mais.');
-    sniperGuardarAntes(c, p.nome);
-    c.alvos = sniperLimpar(snCopia(p.alvos));
-    if (p.tetoDia) c.tetoDia = { ...p.tetoDia };
-    c.perfil = p.id;
-    mandar = true;
-  } else if (acao === 'atualizar') {
-    if (!c || !p) return erro('Esse perfil não existe mais.');
-    Object.assign(p, daConta());
-    c.perfil = p.id;
-  } else if (acao === 'renomear') {
-    if (!p) return erro('Esse perfil não existe mais.');
-    if (!nome) return erro('Dê um nome ao perfil.');
-    if (P.some(x => x !== p && x.nome.toLowerCase() === nome.toLowerCase())) return erro('Já existe um perfil com esse nome.');
-    p.nome = nome;
-  } else if (acao === 'apagar') {
-    s.perfis = P.filter(x => x !== p);
-    for (const x of s.contas) if (x.perfil === d.id) x.perfil = '';
-  } else if (acao === 'desfazer') {
-    if (!c?.antes) return erro('Não há troca para desfazer.');
-    const a = c.antes;
-    c.alvos = sniperLimpar(a.alvos);
-    if (a.tetoDia) c.tetoDia = { ...a.tetoDia }; else delete c.tetoDia;
-    c.perfil = a.perfil || '';
-    delete c.antes;
-    mandar = true;
-  } else return erro('Pedido desconhecido.');
-  saveCfg();
-  appLog(`sniper: perfil ${acao}${c ? ` na ${cfg.names[i]} (${c.alvos.filter(a => a.ativo).length} de ${c.alvos.length} alvos ligados, ${c.simular ? 'simulação' : 'compra ligada'})` : ''}`);
-  if (mandar) sniperEnviarConfig(i);
-  sniperLer();
-  return { ok: true };
-}
-
-// 📤 Lista para outra pessoa (22/12/2026, pedido do dono: "exportar/importar o Sniper de alguém"): um texto que cabe numa
-// mensagem, SNIPER1[...], com os alvos comprimidos. Vão item ou espécie, moeda, preço, quantidade e filtros. Não vão o nome
-// da conta, o que ela comprou, o gasto, o teto nem o modo. Quem recebe vê a lista antes, e tudo entra DESLIGADO.
-const zlib = require('zlib');
-const SN_FILTROS = ['notaMin', 'nivelMin', 'ivMin', 'qualidadeMin', 'potenciaMin', 'shiny'];
-function sniperTexto(nome, alvos) {
-  const l = alvos.map(a => (a.tipo === 'pokemon'
-    ? [1, a.especie || 0, a.moeda === 'gold' ? 1 : 0, a.precoMax, a.qtdMax, a.nome || '', SN_FILTROS.map(k => a.filtros?.[k] ?? '')]
-    : [0, a.itemId, a.moeda === 'gold' ? 1 : 0, a.precoMax, a.qtdMax, a.nome || '']));
-  const cod = zlib.deflateSync(Buffer.from(JSON.stringify({ n: nome, l }), 'utf8'), { level: 9 }).toString('base64');
-  const recado = `🎯 Lista do Sniper${nome ? `: ${nome}` : ''} (${alvos.length} alvo${alvos.length === 1 ? '' : 's'})\nPara usar: copie esta mensagem inteira e cole no Sniper, em "Importar e exportar".`;
-  return `${idioma.t(recado)}\n\nSNIPER1[${cod}]\n`; // separado: a venda traduz só o recado
-}
-// Texto de fora: só vira alvo depois de passar pelo mesmo filtro da janela. Tamanho com teto dos dois lados.
-function sniperLerTexto(texto) {
-  const t = String(texto ?? '').slice(0, 600000), m = t.match(/SNIPER(\d+)\s*\[([^\]]*)(\])?/i);
-  if (!m) return { ok: false, erro: 'Não achei uma lista do Sniper nesse texto. Copie a mensagem inteira, com a parte que começa em SNIPER1.' };
-  if (m[1] !== '1') return { ok: false, erro: 'Essa lista foi feita numa versão mais nova do app. Atualize o seu para usar.' };
-  try {
-    if (!m[3]) throw new Error('sem o fim');
-    const d = JSON.parse(zlib.inflateSync(Buffer.from(m[2].replace(/[^A-Za-z0-9+/=]/g, ''), 'base64'), { maxOutputLength: 2e6 }).toString('utf8'));
-    const vistos = new Set();
-    const alvos = sniperLimpar((Array.isArray(d.l) ? d.l : []).filter(Array.isArray).map(x => ({
-      tipo: x[0] === 1 ? 'pokemon' : 'item', itemId: x[1], especie: x[1], moeda: x[2] === 1 ? 'gold' : 'orb', precoMax: x[3], qtdMax: x[4], nome: typeof x[5] === 'string' ? x[5] : '', ativo: false,
-      filtros: Array.isArray(x[6]) ? Object.fromEntries(SN_FILTROS.map((k, j) => [k, x[6][j]])) : {}
-    }))).filter(a => { // o mesmo alvo duas vezes no texto entra uma só
-      const k = a.tipo === 'pokemon' ? JSON.stringify([a.especie, a.moeda, a.filtros]) : snChave(a);
-      return !vistos.has(k) && vistos.add(k);
-    });
-    if (!alvos.length) return { ok: false, erro: 'Essa lista está vazia.' };
-    return { ok: true, nome: snNome(d.n), alvos };
-  } catch { return { ok: false, erro: 'A lista veio cortada ou mudada. Peça para mandarem de novo e copie até o fim.' }; }
-}
-async function sniperExportar(d = {}) {
-  const s = sniperCfg(), p = d.perfil ? (s.perfis || []).find(x => x.id === d.perfil) : null;
-  const alvos = p ? p.alvos : Number.isInteger(d.conta) ? s.contas[d.conta]?.alvos : null;
-  if (!alvos?.length) return { ok: false, erro: 'Não há alvos para exportar.' };
-  const texto = sniperTexto(snNome(d.nome), alvos);
-  if (d.como !== 'arquivo') { clipboard.writeText(texto); return { ok: true, n: alvos.length, letras: texto.length }; }
-  const r = await dialog.showSaveDialog(sniperWin && !sniperWin.isDestroyed() ? sniperWin : win, { title: 'Salvar a lista do Sniper', defaultPath: `sniper-${(snNome(d.nome) || 'lista').normalize('NFD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'lista'}.txt`, filters: [{ name: 'Lista do Sniper', extensions: ['txt'] }] });
-  if (r.canceled || !r.filePath) return { ok: false, cancelou: true };
-  try { fs.writeFileSync(r.filePath, texto, 'utf8'); return { ok: true, n: alvos.length, arquivo: path.basename(r.filePath) }; } catch { return { ok: false, erro: 'Não consegui gravar o arquivo nessa pasta.' }; }
-}
-async function sniperImportar(d = {}) {
-  if (typeof d.texto === 'string') return sniperLerTexto(d.texto);
-  const r = await dialog.showOpenDialog(sniperWin && !sniperWin.isDestroyed() ? sniperWin : win, { title: 'Abrir uma lista do Sniper', properties: ['openFile'], filters: [{ name: 'Lista do Sniper', extensions: ['txt'] }] });
-  if (r.canceled || !r.filePaths[0]) return { ok: false, cancelou: true };
-  try {
-    if (fs.statSync(r.filePaths[0]).size > 600000) return { ok: false, erro: 'Esse arquivo é grande demais para ser uma lista do Sniper.' };
-    return sniperLerTexto(fs.readFileSync(r.filePaths[0], 'utf8'));
-  } catch { return { ok: false, erro: 'Não consegui ler esse arquivo.' }; }
-}
-
-// ---------- Reposição automática (loja do jogo, nas 4 contas): bolas, poções e revives ----------
-// Pedido do usuário (28/10/2026): o VIP ("Lançar sem Parar", "Usar Poções", "Usar Revive") gasta da bolsa o tempo
-// todo; para cada conta, uma LISTA do que recomprar na LOJA do jogo (NPC, em coins): quando o estoque de um item cair
-// abaixo do "menos de", comprar até o "compra até".
-// O pedido é o mesmo do botão Comprar da loja (`shop.buy`: kind ball para bolas, item para poções e revives), pelo
-// socket da própria conta (`__pkmEnviar`), com no máximo 9.999 por compra (o teto do jogo, o do botão "Máx"). Os
-// Termos (seção 5) só proíbem automação que explora falha, burla limite ou sobrecarrega o servidor: aqui é UMA compra
-// por vez em cada conta, e a próxima só depois de a anterior aparecer (de 40 mil para 100 mil bolas são 7 compras,
-// ~6 s entre elas). Os itens da lista são atendidos na ordem dela.
-// A compra "apareceu" quando o estoque sobe mais que metade do comprado ou as coins caem mais que metade do total
-// (o jogo faz igual no "+N" da loja: com a auto-ball jogando, o estoque sobe menos que o comprado).
-// Travas: as coins da conta; o teto de gasto por dia (da conta, somando todos os itens); compra pequena (< 100, ou
-// menos que a faixa entre os dois números) não sai; e a compra que não aparece em 20 s pausa AQUELE item por 5 min
-// e, na 2ª seguida, desliga o item (o estoque pode não estar chegando ao app, e comprar às cegas seria gastar sem ver).
-const REP_TETO_COMPRA = 9999;
-const REP_MIN_COMPRA = 100;
-const REP_TESTE = process.env.PKM_REP_TESTE === '1'; // o teste isolado encurta as esperas
-const REP_ESPERA_MS = REP_TESTE ? 3000 : 20000;      // a compra tem de aparecer até aqui
-const REP_PAUSA_MS = REP_TESTE ? 2000 : 5 * 60000;   // depois de uma compra que não apareceu
-const REP_LEITURA_MS = 20000;                        // conta ligada e janela fechada: confere o estoque a cada 20 s
-// Até o catálogo do jogo chegar (bolas: o `catalogoBolas` do welcome; poções e revives: ver __pkmCatItensCarregar)
-const REP_PADRAO = [
-  { tipo: 'bola', id: 1, nome: 'Poké Ball', preco: 5 }, { tipo: 'bola', id: 2, nome: 'Great Ball', preco: 20 },
-  { tipo: 'bola', id: 3, nome: 'Super Ball', preco: 50 }, { tipo: 'bola', id: 4, nome: 'Ultra Ball', preco: 130 },
-];
-const repChave = x => `${x.tipo}:${x.id}`;
-// Por conta: ligado, o teto de gasto por dia e a lista `itens` ({ tipo: bola|item, id, abaixo, ate, ativo }).
-// A 1ª versão (28/10 de manhã) tinha uma bola só (bola/abaixo/ate): ela vira o 1º item da lista.
-const repCfg = () => {
-  const r = (cfg.reposicao ??= {});
-  r.contas ??= [];
-  for (let i = 0; i < TOTAL; i++) {
-    const c = r.contas[i] = { ligado: false, tetoDia: 50000000, ...r.contas[i] };
-    if (!Array.isArray(c.itens)) {
-      c.itens = [{ tipo: 'bola', id: c.bola ?? 4, abaixo: c.abaixo ?? 50000, ate: c.ate ?? 100000, ativo: true }];
-      delete c.bola; delete c.abaixo; delete c.ate;
-    }
-  }
-  return r;
-};
-const repHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-// O gasto de hoje por conta (zera à meia-noite): o teto por dia é sobre ele
-function repGasto(i, mais = 0) {
-  const r = repCfg();
-  if (r.gasto?.dia !== repHoje()) r.gasto = { dia: repHoje(), v: Array(TOTAL).fill(0), n: Array(TOTAL).fill(0) };
-  if (mais) { r.gasto.v[i] += mais; r.gasto.n[i]++; saveCfg(); }
-  return r.gasto.v[i];
-}
-// Por conta: a última leitura, a compra pendente (uma por vez), a pausa da conta (teto do dia ou sem coins) e, por
-// item da lista, se está enchendo, até quando está pausado e quantas compras seguidas não apareceram
-const repEst = Array.from({ length: TOTAL }, () => ({ leitura: null, lidoEm: 0, pend: null, ultima: null, aviso: '', erroCfg: '', pausa: 0, regras: {} }));
-const repRegra = (e, k) => (e.regras[k] ??= { enchendo: false, proxCompra: 0, falhas: 0 });
-const repLogs = [];
-let repWin = null, repCatBolas = null, repCatItens = null, repRodando = false;
-const repCatalogo = () => [
-  ...(repCatBolas ? repCatBolas.filter(b => b.compravel).map(b => ({ tipo: 'bola', id: b.id, nome: b.nome, preco: b.preco })) : REP_PADRAO),
-  ...(repCatItens ?? []).map(i => ({ tipo: 'item', id: i.id, nome: i.nome, preco: i.preco, cat: i.cat })),
-];
-const repAchar = x => repCatalogo().find(y => y.tipo === x.tipo && y.id === x.id);
-const repNome = x => repAchar(x)?.nome || `${x.tipo === 'bola' ? 'bola' : 'item'} ${x.id}`;
-const repPreco = x => Number(repAchar(x)?.preco) || 0;
-const repFmt = n => Number(n).toLocaleString('pt-BR');
-function repLog(i, txt) {
-  const l = { em: Date.now(), conta: i, txt };
-  repLogs.push(l);
-  if (repLogs.length > 200) repLogs.splice(0, repLogs.length - 200);
-  registroComLimite(path.join(app.getPath('userData'), 'reposicao.log'));
-  try { fs.appendFileSync(path.join(app.getPath('userData'), 'reposicao.log'), `${new Date(l.em).toLocaleString('pt-BR')}  ${cfg.names[i]}: ${txt}\n`); } catch {}
-}
-
-async function repConta(i) {
-  const c = repCfg().contas[i], e = repEst[i], agora = Date.now();
-  const ativos = c.ligado ? c.itens.filter(x => x.ativo) : [];
-  const ler = e.pend || ativos.some(x => repRegra(e, repChave(x)).enchendo) || (ativos.length && agora - e.lidoEm >= REP_LEITURA_MS) || (repWin && agora - e.lidoEm >= 3000);
-  if (!ler) return;
-  const wc = views[i]?.webContents;
-  const r = wc && !wc.isDestroyed() ? await wc.executeJavaScript('window.__pkmLoja ? window.__pkmLoja() : null').catch(() => null) : null;
-  e.lidoEm = agora;
-  e.leitura = r;
-  if (r?.catBolas?.length) repCatBolas = r.catBolas;
-  // O catálogo de poções junta o que as contas mandam (uma que ainda não entrou não apaga a Golden Potion de outra)
-  if (r?.catItens?.length) {
-    const porId = new Map((repCatItens ?? []).map(x => [x.id, x]));
-    for (const x of r.catItens) porId.set(x.id, x);
-    repCatItens = [...porId.values()].sort((a, b) => (a.cat === b.cat ? a.preco - b.preco : a.cat === 'heal' ? -1 : 1));
-  }
-  if (!r?.con || !r.bolas) { e.aviso = r?.con ? 'esperando o jogo mandar o estoque' : 'sem conexão com o jogo'; return; }
-  e.aviso = '';
-  const tem = x => Number((x.tipo === 'bola' ? r.bolas.b : r.itens?.i)?.[x.id]) || 0;
-
-  if (e.pend) {
-    const p = e.pend, total = p.qtd * p.preco, st = repRegra(e, repChave(p));
-    if (tem(p) - p.antes >= p.qtd / 2 || (typeof r.ouro === 'number' && p.ouro - r.ouro >= total / 2)) {
-      repGasto(i, total);
-      e.ultima = { em: agora, tipo: p.tipo, id: p.id, qtd: p.qtd, total };
-      repLog(i, `comprou ${repFmt(p.qtd)} ${repNome(p)} por ${repFmt(total)} coins (tinha ${repFmt(p.antes)}, agora ${repFmt(tem(p))})`);
-      e.pend = null; st.falhas = 0; st.proxCompra = agora + 2500;
-    } else if (agora - p.em > REP_ESPERA_MS) {
-      const recusa = r.erro && r.erro.em >= p.em ? (r.erro.msg || r.erro.chave) : '';
-      e.pend = null; st.enchendo = false; st.falhas++;
-      if (st.falhas >= 2) {
-        const x = c.itens.find(y => repChave(y) === repChave(p));
-        if (x) x.ativo = false;
-        saveCfg();
-        repLog(i, `DESLIGUEI ${repNome(p)} na lista: a compra não apareceu 2 vezes seguidas${recusa ? ` (o jogo respondeu: ${recusa})` : ''}. Confira no jogo e marque de novo.`);
-      } else {
-        st.proxCompra = agora + REP_PAUSA_MS;
-        repLog(i, `a compra de ${repFmt(p.qtd)} ${repNome(p)} não apareceu${recusa ? ` (o jogo respondeu: ${recusa})` : ''}; tento de novo em 5 min`);
-      }
-    }
-    return;
-  }
-  if (!ativos.length || agora < e.pausa) return;
-  for (const x of ativos) {
-    if (x.tipo === 'item' && !r.itens) continue; // o estoque de itens ainda não chegou
-    const st = repRegra(e, repChave(x)), atual = tem(x), nome = repNome(x);
-    if (!st.enchendo && atual < x.abaixo && agora >= st.proxCompra) {
-      st.enchendo = true;
-      repLog(i, `${nome}: ${repFmt(atual)}, abaixo de ${repFmt(x.abaixo)}: comprando até ${repFmt(x.ate)}`);
-    }
-    if (!st.enchendo || agora < st.proxCompra) continue;
-    const falta = x.ate - atual, minimo = Math.min(REP_MIN_COMPRA, x.ate - x.abaixo);
-    if (falta < minimo) { st.enchendo = false; repLog(i, `${nome}: ${repFmt(atual)}, completo`); continue; }
-    const preco = repPreco(x);
-    if (!preco) {
-      st.enchendo = false;
-      st.proxCompra = agora + 10 * 60000;
-      repLog(i, `${nome}: o preço na loja ainda não chegou do jogo; tento de novo em 10 min`);
-      continue;
-    }
-    const resta = c.tetoDia > 0 ? c.tetoDia - repGasto(i) : Infinity;
-    const qtd = Math.min(REP_TETO_COMPRA, falta, typeof r.ouro === 'number' ? Math.floor(r.ouro / preco) : Infinity, Math.floor(resta / preco));
-    if (qtd < minimo) {
-      const teto = Math.floor(resta / preco) < minimo;
-      st.enchendo = false;
-      const amanha = new Date();
-      amanha.setHours(24, 0, 5, 0);
-      e.pausa = teto ? amanha.getTime() : agora + 10 * 60000;
-      repLog(i, teto ? `chegou no teto de ${repFmt(c.tetoDia)} coins de hoje; volta a comprar amanhã`
-        : `sem coins para comprar ${nome} (tem ${repFmt(r.ouro)}); tento de novo em 10 min`);
-      return;
-    }
-    const msg = { t: 'shop.buy', kind: x.tipo === 'bola' ? 'ball' : 'item', id: x.id, qty: qtd };
-    const ok = await wc.executeJavaScript(`window.__pkmEnviar ? window.__pkmEnviar(${JSON.stringify(msg)}) : false`).catch(() => false);
-    if (!ok) { e.aviso = 'sem conexão com o jogo'; e.pausa = agora + 30000; return; }
-    e.pend = { em: agora, tipo: x.tipo, id: x.id, qtd, antes: atual, ouro: typeof r.ouro === 'number' ? r.ouro : NaN, preco };
-    return; // uma compra por vez em cada conta
-  }
-}
-
-// Uma volta pelas 4 contas a cada 3 s (cada conta só lê o estoque quando precisa: ver `ler` em repConta)
-async function repTick() {
-  if (repRodando) return;
-  repRodando = true;
-  try { for (let i = 0; i < TOTAL; i++) await repConta(i); } catch (e) { appLog(`reposição: erro (${e.message})`); }
-  repRodando = false;
-  repEnviar();
-}
-
-function repEnviar() {
-  if (!repWin || repWin.isDestroyed()) return;
-  const r = repCfg(), cat = repCatalogo();
-  repGasto(0);
-  repWin.webContents.send('repstate', {
-    contas: r.contas, nomes: cfg.names, gasto: r.gasto, catalogo: cat,
-    est: repEst.map(e => {
-      const l = e.leitura, estoque = {};
-      for (const x of cat) {
-        const v = (x.tipo === 'bola' ? l?.bolas?.b : l?.itens?.i)?.[x.id];
-        if (v != null) estoque[repChave(x)] = Number(v) || 0;
-      }
-      return {
-        con: !!l?.con, lido: !!l?.bolas, itensLidos: !!l?.itens, estoque, ouro: l?.ouro ?? null, aviso: e.aviso, erroCfg: e.erroCfg,
-        pend: e.pend && { tipo: e.pend.tipo, id: e.pend.id, qtd: e.pend.qtd }, ultima: e.ultima, pausa: e.pausa, regras: e.regras
-      };
-    }),
-    log: repLogs.slice(-100),
-    passe: { contas: psCfg().contas.slice(0, TOTAL), ult: psUlt.slice(0, TOTAL) }
-  });
-}
-
-function abrirReposicao() {
-  if (repWin && !repWin.isDestroyed()) { if (repWin.isMinimized()) repWin.restore(); return repWin.focus(); }
-  repWin = new BrowserWindow({
-    width: 860, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
-    title: 'Reposição automática',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
-  });
-  repWin.on('page-title-updated', e => e.preventDefault());
-  repWin.loadFile(path.join(__dirname, 'reposicao.html'));
-  repWin.webContents.on('did-finish-load', repEnviar);
-  repWin.on('closed', () => { repWin = null; });
-}
-
-// "Repor agora": enche todos os itens marcados até o "compra até", sem esperar cair abaixo do "menos de"
-function repAgora(i) {
-  const c = repCfg().contas[i], e = repEst[i];
-  if (!c?.ligado || e.pend) return;
-  e.pausa = 0;
-  e.lidoEm = 0;
-  for (const x of c.itens.filter(y => y.ativo)) Object.assign(repRegra(e, repChave(x)), { enchendo: true, proxCompra: 0, falhas: 0 });
-  repLog(i, 'repor agora: enchendo todos os itens marcados');
-  repTick();
-}
-
-// O que a janela muda numa conta: ligado, o teto por dia e a lista (item, "menos de", "até", marcado)
-function repSalvar(i, novo) {
-  const c = repCfg().contas[i], e = repEst[i];
-  if (!c || !novo || !Array.isArray(novo.itens)) return;
-  const num = (x, min, max) => Math.min(max, Math.max(min, Math.floor(Number(x) || 0)));
-  const itens = novo.itens.slice(0, 12).map(x => ({
-    tipo: x.tipo === 'item' ? 'item' : 'bola', id: num(x.id, 1, 1e9), abaixo: num(x.abaixo, 1, 1e7), ate: num(x.ate, 1, 1e7), ativo: !!x.ativo
-  }));
-  const cat = repCatalogo(), vistos = new Set();
-  e.erroCfg = '';
-  for (const x of itens) {
-    const nome = repNome(x), conhecido = x.tipo === 'bola' ? !!repCatBolas || x.id <= 4 : !!repCatItens;
-    if (x.ate <= x.abaixo) e.erroCfg = `${nome}: o "compra até" precisa ser maior que o "menos de".`;
-    else if (vistos.has(repChave(x))) e.erroCfg = `${nome} está duas vezes na lista.`;
-    else if (conhecido && !cat.some(y => y.tipo === x.tipo && y.id === x.id)) e.erroCfg = `${nome} não está à venda na loja.`;
-    if (e.erroCfg) return repEnviar();
-    vistos.add(repChave(x));
-  }
-  const ligou = !c.ligado && !!novo.ligado, desligou = c.ligado && !novo.ligado;
-  Object.assign(c, { ligado: !!novo.ligado, tetoDia: num(novo.tetoDia, 0, 1e13), itens });
-  // Item que saiu da lista ou foi desmarcado para de encher; item marcado de novo recomeça do zero
-  for (const k of Object.keys(e.regras)) if (!itens.some(x => x.ativo && repChave(x) === k)) e.regras[k].enchendo = false;
-  for (const x of itens) if (x.ativo && repRegra(e, repChave(x)).falhas >= 2) Object.assign(repRegra(e, repChave(x)), { falhas: 0, proxCompra: 0 });
-  if (ligou) { e.pausa = 0; e.lidoEm = 0; for (const st of Object.values(e.regras)) Object.assign(st, { falhas: 0, proxCompra: 0 }); }
-  saveCfg();
-  if (ligou || desligou) {
-    repLog(i, ligou ? `ligada: ${itens.filter(x => x.ativo).map(x => `${repNome(x)} abaixo de ${repFmt(x.abaixo)} até ${repFmt(x.ate)}`).join('; ') || 'nenhum item marcado'}${c.tetoDia ? `; no máximo ${repFmt(c.tetoDia)} coins por dia` : ''}` : 'desligada');
-  }
-  repEnviar();
-}
-
-// ---------- Monitor de Preços do RMT (só Conta 1) ----------
-// Pede ao servidor o resumo do RMT (`market.itens`, a MESMA consulta que o jogo faz ao abrir a vitrine de
-// itens): para cada item, o menor preço anunciado em gemas e em coins, quantos anúncios e a média de venda
-// dos últimos 7 dias. Pokemon não entra (é outra consulta). É UMA chamada para todos os itens.
-// Dois ritmos (23/10/2026, pedido do usuário para fazer trade):
-//   - VERIFICAÇÃO a cada `verificarMin` (padrão 5 min, mínimo 2 — os Termos pedem para não sobrecarregar
-//     o servidor): atualiza o "agora" e procura OPORTUNIDADES (menor anúncio bem abaixo da média de 7 dias);
-//   - HISTÓRICO a cada `historicoMin` (padrão 60 min): o que vai para o gráfico.
+// ---------- Monitor de Preços do RMT ----------
+// SÓ LEITURA (27/12/2026): o app não pede nada ao Mercado. Quando a pessoa abre a aba de itens do Mercado no jogo, em qualquer
+// conta, o próprio jogo recebe a lista (`market.itens`) e a escuta guarda uma cópia: para cada item, o menor preço anunciado em
+// gemas e em coins, quantos anúncios e a média de venda dos últimos 7 dias. O app só junta isso ao histórico (precoReceber):
+// atualiza o "agora", o diário e, no máximo uma vez a cada `historicoMin`, o ponto do gráfico.
 // Guardado em precos.json, na pasta de dados, como linhas compactas por item:
 //   [menorGema, menorCoin, anuncios, mediaGema7d, unidadesGema7d, mediaCoin7d, unidadesCoin7d]
-const PRECO_CONTA = 0;
 const PRECO_MAX_REG = 24 * 365; // um ano de histórico de hora em hora
 const precosPath = () => path.join(app.getPath('userData'), 'precos.json');
-let precosCache = null, precosWin = null, precoColetando = false, precoUltimaVerificacao = 0;
+let precosCache = null, precosWin = null;
 
 // ---- Nome e ícone dos itens como a tela do jogo mostra (14/11/2026). O `nomes` do precos.json fica em inglês, do
 // items.json ("TM Disk Piece"): é por ele que o resto do app reconhece stone, casa e bicicleta. O que APARECE vem
@@ -2225,13 +1043,11 @@ async function itensJogoAtualizar(wc, ids) {
 const precoOpcoes = () => {
   cfg.precos ??= {};
   return Object.assign(cfg.precos, {
-    verificarMin: Math.max(2, Number(cfg.precos.verificarMin) || 5),
     historicoMin: Math.max(15, Number(cfg.precos.historicoMin) || 60),
     alertaPct: Math.min(90, Math.max(5, Number(cfg.precos.alertaPct) || 30)),
     alertaMinUnid: Math.max(0, Number(cfg.precos.alertaMinUnid ?? 20)),
-    vendidosMin: !Number(cfg.precos.vendidosMin) ? 0 : Math.max(10, Number(cfg.precos.vendidosMin)),
     alertas: cfg.precos.alertas !== false,
-    // 03/12/2026, pedido do usuário: as pedras não dão mais para revender. Fora da lista e dos avisos; a consulta ao jogo é a mesma
+    // 03/12/2026, pedido do usuário: as pedras não dão mais para revender. Fora da lista e dos avisos
     semStones: cfg.precos.semStones !== false
   });
 };
@@ -2325,66 +1141,35 @@ function procurarOportunidades(itens, p) {
   n.show();
 }
 
-async function precoColetar(motivo = 'agendado') {
-  if (precoColetando) return;
-  const wc = views[PRECO_CONTA]?.webContents;
-  if (!wc || wc.isDestroyed()) return;
-  precoColetando = true;
-  precoUltimaVerificacao = Date.now();
-  try {
-    // Pede e espera a resposta (até 15 s) pelo socket do jogo; os nomes vêm do catálogo do jogo
-    const r = await wc.executeJavaScript(`(async () => {
-      const antes = window.__pkmItensResp?.em || 0;
-      if (!window.__pkmEnviar?.({ t: 'market.itens' })) return { erro: 'sem conexão com o jogo' };
-      for (let i = 0; i < 30 && (window.__pkmItensResp?.em || 0) <= antes; i++) await new Promise(r => setTimeout(r, 500));
-      if ((window.__pkmItensResp?.em || 0) <= antes) return { erro: 'o servidor não respondeu' };
-      const nomes = {};
-      if (!window.__pkmNomesOk) {
-        try { const j = await (await fetch('/assets/items.json')).json(); for (const it of (j.items || j)) nomes[it.id] = it.name; window.__pkmNomesOk = true; } catch {}
-      }
-      // Itens do RMT que não estão no items.json (ex.: 70095): o nome vem do catálogo do Mercado
-      for (const [id, n] of Object.entries(window.__pkmCatalogo || {})) if (!nomes[id]) nomes['cat:' + id] = n;
-      return { resumo: window.__pkmItensResp.resumo, medias: window.__pkmItensResp.medias, nomes };
-    })()`);
-    if (r?.erro) { appLog(`preços: não verifiquei (${r.erro})`); return; }
-    const p = precosLer();
-    const itens = {};
-    const n = x => (Number.isFinite(Number(x)) && x !== null ? Number(x) : null);
-    const ids = new Set([...Object.keys(r.resumo || {}), ...Object.keys(r.medias || {})]);
-    for (const id of ids) {
-      const s = r.resumo?.[id] || {}, m = r.medias?.[id] || {};
-      const linha = [n(s.minOrb), n(s.minGold), n(s.anuncios) ?? 0, n(m.orb?.media), n(m.orb?.unidades), n(m.gold?.media), n(m.gold?.unidades)];
-      if (linha.some((v, k) => k !== 2 && v != null) || linha[2]) itens[id] = linha;
-    }
-    for (const [k, v] of Object.entries(r.nomes || {})) {
-      // Nome do items.json vale sempre; o do catálogo do Mercado só preenche quem não tem nome
-      if (k.startsWith('cat:')) { const id = k.slice(4); if (!p.nomes[id]) p.nomes[id] = v; }
-      else p.nomes[k] = v;
-    }
-    await itensJogoAtualizar(wc, Object.keys(itens).map(Number));
-    p.atual = { em: Date.now(), itens };
-    somarNoDiario(p, p.atual.em, itens);
-    procurarOportunidades(itens, p);
-    // Histórico: só quando já passou o intervalo dele desde o último ponto do gráfico
-    const ult = p.registros.at(-1)?.em || 0;
-    if (Date.now() - ult >= precoOpcoes().historicoMin * 60000 - 30000 || motivo !== 'agendado') {
-      p.registros.push({ em: Date.now(), itens });
-      if (p.registros.length > PRECO_MAX_REG) p.registros.splice(0, p.registros.length - PRECO_MAX_REG);
-      appLog(`preços: registrei ${Object.keys(itens).length} itens no histórico (${motivo})`);
-    }
-    precosGravar();
-    precosEnviar();
-    ecEnviar();
-  } catch (e) {
-    appLog(`preços: erro ao verificar (${e.message})`);
-  } finally {
-    precoColetando = false;
+// O que a aba de itens do Mercado acabou de mostrar à pessoa (ver mkColher). Com um filtro de categoria ligado o jogo manda só uma
+// parte: aí os itens que vieram atualizam os guardados, e o ponto do gráfico espera uma lista completa.
+async function precoReceber(wc, r) {
+  const p = precosLer(), itens = {};
+  const n = x => (Number.isFinite(Number(x)) && x !== null ? Number(x) : null);
+  for (const id of new Set([...Object.keys(r.resumo || {}), ...Object.keys(r.medias || {})])) {
+    const s = r.resumo?.[id] || {}, m = r.medias?.[id] || {};
+    const linha = [n(s.minOrb), n(s.minGold), n(s.anuncios) ?? 0, n(m.orb?.media), n(m.orb?.unidades), n(m.gold?.media), n(m.gold?.unidades)];
+    if (linha.some((v, k) => k !== 2 && v != null) || linha[2]) itens[id] = linha;
   }
-}
-
-// Confere a cada minuto se já é hora da próxima verificação
-function precoTalvezColetar() {
-  if (!semJogo() && Date.now() - precoUltimaVerificacao >= precoOpcoes().verificarMin * 60000 - 5000) precoColetar();
+  const quantos = Object.keys(itens).length;
+  if (!quantos) return;
+  // Os nomes: do catálogo que o jogo mandou na entrada; os do items.json já guardados valem mais
+  const nomes = await rodarNaPagina(wc, 'window.__pkmCatalogo || {}') || {};
+  for (const [id, v] of Object.entries(nomes)) if (!p.nomes[id]) p.nomes[id] = String(v);
+  await itensJogoAtualizar(wc, Object.keys(itens).map(Number));
+  const antes = p.atual?.itens || {}, completa = quantos >= Object.keys(antes).length * 0.6;
+  p.atual = { em: r.em || Date.now(), itens: completa ? itens : { ...antes, ...itens } };
+  somarNoDiario(p, p.atual.em, itens);
+  procurarOportunidades(itens, p);
+  const ult = p.registros.at(-1)?.em || 0;
+  if (completa && Date.now() - ult >= precoOpcoes().historicoMin * 60000 - 30000) {
+    p.registros.push({ em: p.atual.em, itens });
+    if (p.registros.length > PRECO_MAX_REG) p.registros.splice(0, p.registros.length - PRECO_MAX_REG);
+  }
+  appLog(`preços: li ${quantos} itens do Mercado aberto no jogo`);
+  precosGravar();
+  precosEnviar();
+  ecEnviar();
 }
 
 function precosEnviar(foco) {
@@ -2393,10 +1178,7 @@ function precosEnviar(foco) {
   precosWin.webContents.send('pcstate', {
     nomes: p.nomes, registros: p.registros, atual: p.atual ?? null, alertas: p.alertas, opcoes: o, diario: p.diario,
     rotulos: itensJogoLer().rotulos, icones: Object.fromEntries(Object.entries(itensJogoLer().icones).filter(([, x]) => x.d).map(([id, x]) => [id, x.d])),
-    vendidos: vendResumo(p),
-    proxima: precoUltimaVerificacao ? precoUltimaVerificacao + o.verificarMin * 60000 : 0,
-    proximoHistorico: (p.registros.at(-1)?.em || Date.now()) + o.historicoMin * 60000,
-    coletando: precoColetando, foco: foco ?? null
+    vendidos: vendResumo(p), foco: foco ?? null
   });
 }
 
@@ -2420,237 +1202,40 @@ function abrirPrecos(foco) {
 
 function precoSalvarOpcoes(novo) {
   const o = precoOpcoes();
-  for (const k of ['verificarMin', 'historicoMin', 'alertaPct', 'alertaMinUnid', 'vendidosMin']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
+  for (const k of ['historicoMin', 'alertaPct', 'alertaMinUnid']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
   if ('alertas' in (novo ?? {})) o.alertas = !!novo.alertas;
   if ('semStones' in (novo ?? {})) o.semStones = !!novo.semStones;
   precoOpcoes(); // aplica os limites
   saveCfg();
-  appLog(`preços: verificar a cada ${o.verificarMin} min, histórico a cada ${o.historicoMin} min, alerta a -${o.alertaPct}% com ${o.alertaMinUnid}+ vendas, avisos ${o.alertas ? 'ligados' : 'desligados'}, pedras ${o.semStones ? 'fora' : 'dentro'}, vendidos ${o.vendidosMin ? `a cada ${o.vendidosMin} min` : 'desligado'}`);
+  appLog(`preços: histórico a cada ${o.historicoMin} min, alerta a -${o.alertaPct}% com ${o.alertaMinUnid}+ vendas, avisos ${o.alertas ? 'ligados' : 'desligados'}, pedras ${o.semStones ? 'fora' : 'dentro'}`);
   precosEnviar();
 }
 
-// A Conta 1 caiu e ainda não voltou (quem sabe é a 🛟 vigia): os monitores nem tentam. Até 20/12/2026 cada um pedia e anotava
-// "sem conexão com o jogo" a cada minuto
-const semJogo = (i = PRECO_CONTA) => cfg.vigia?.ligado !== false && !!vigia[i]?.jaConectou && !!vigia[i].foraDesde;
-
-// ---------- Vendidos por dia (gráfico Diário do Monitor de Preços) ----------
-// Pedido do usuário em 03/11/2026: "aparecer quantos foram vendidos cada dia no gráfico". O `market.itens` só diz o total
-// dos últimos 7 dias, numa janela móvel; o número de cada dia sai da Tabela de preços do jogo (`market.historicoGlobal`),
-// que traz venda por venda: 30 por página e até 41 páginas por recorte (shared/tabela-precos.mjs do jogo). Duas leituras:
-//   · AS NOVAS, a cada `vendidosMin`: a tabela de todos os itens, da mais nova até encostar na última venda já contada.
-//     Só entram na conta quando a leitura termina: se cair no meio, a próxima relê, sem contar nada duas vezes.
-//   · OS TRECHOS QUE FALTAM (`fila`), uma página a cada 5 s: item por item e moeda por moeda, da venda mais nova para a
-//     mais velha. Rodam uma vez para os dias que o gráfico já tinha, e de novo se o app ficar tanto tempo fechado que as
-//     41 páginas das novas não alcançam a última contada. Item muito vendido não alcança o dia anterior: a leitura para
-//     assim que vê que não vai fechar mais um dia inteiro, e o que sobrou fica em `faltam` (o gráfico marca esses dias).
-// Em precos.json, `vend`: { marca e marcaEm (a última venda contada), inicio, dias: { dia: { item: [unGema, valorGema,
-// unCoin, valorCoin] } }, faltam: { 'item:moeda': [[de, ate]] }, buracos: [[de, ate]], fila: [{ k, de, deId, ateId, pag, un }] }.
-const VEND_TESTE = process.env.PKM_VEND_TESTE === '1';
-const VEND_PAGINAS = 41;
-const VEND_ESPERA_MS = VEND_TESTE ? 20 : 5000;
-let vendOcupado = false, vendUlt = 0, vendEnviado = 0;
-const vendSemItem = new Set();
-
+// Vendidos por dia: a contagem parou em 27/12/2026, quando o app deixou de consultar o Mercado sozinho. O gráfico segue com os
+// dias que já estavam contados.
 const vendEstado = p => (p.vend ??= { marca: 0, marcaEm: 0, inicio: 0, dias: {}, faltam: {}, fila: [] });
 const vendResumo = p => { const v = vendEstado(p); return { inicio: v.inicio, dias: v.dias, faltam: v.faltam, buracos: v.buracos ?? [], fila: v.fila.length }; };
 // A venda de item vem como o recibo do Mercado: "4× TM Disk Piece", com o nome do catálogo
 const vendQtd = l => Number(l.qtd) || Number(/^(\d+)\s*[×x]\s/i.exec(l.descricao ?? '')?.[1] ?? /^(\d+)×/.exec(l.descricao ?? '')?.[1]) || 1;
-const vendNome = l => String(l.descricao ?? '').replace(/^\d+\s*(×\s*|x\s+)/i, '').replace(/\s*#\d+$/, '').trim().toLowerCase();
 
-// Casa e Bicicleta vêm com número de série no recibo ("Common Bicycle #000452"), e até 04/11/2026 a leitura das novas
-// não as reconhecia: do dia em que a contagem começou em diante, ficaram sem elas. Recontadas uma vez, pela fila.
-function vendRecontarSeriais(p, v) {
-  if (v.seriais || !v.marca) return;
-  v.seriais = true;
-  const de = new Date(v.inicio).setHours(0, 0, 0, 0);
-  for (const [id, nome] of Object.entries(p.nomes)) {
-    if (!/\b(house|bicycle)$/i.test(nome) || !p.atual?.itens?.[id]) continue;
-    for (const moeda of ['orb', 'gold']) {
-      const k = `${id}:${moeda}`, b = moeda === 'orb' ? 0 : 2;
-      for (const [dia, d] of Object.entries(v.dias)) if (d[id] && new Date(`${dia}T00:00`).getTime() >= de) { d[id][b] = 0; d[id][b + 1] = 0; }
-      (v.faltam[k] ??= [[0, de]]).push([de, v.marcaEm]);
-      v.fila.push({ k, de, deId: 0, ateId: v.marca + 1, pag: 0, un: 0 });
-    }
-  }
-  v.fila.sort((a, b) => a.un - b.un);
-  appLog(`vendidos: recontando casas e bicicletas desde ${new Date(de).toLocaleDateString('pt-BR')}; ${v.fila.length} listas na fila`);
-}
-
-function vendSomar(v, id, moeda, qtd, bruto, em) {
-  const c = ((v.dias[diaDe(em)] ??= {})[id] ??= [0, 0, 0, 0]), b = moeda === 'orb' ? 0 : 2;
-  c[b] += qtd;
-  c[b + 1] += Number(bruto) || 0;
-}
-
-function vendEnviar(ja) {
-  if (!precosWin || precosWin.isDestroyed() || (!ja && Date.now() - vendEnviado < 20000)) return;
-  vendEnviado = Date.now();
-  precosWin.webContents.send('pcvend', vendResumo(precosLer()));
-}
-
-// Põe na fila o trecho sem contagem, de `de` até a venda `velha`, para cada item e moeda que o monitor acompanha. Os que
-// venderam menos vêm primeiro: são poucas páginas, e os dias deles aparecem logo.
-function vendEnfileirar(p, deId, de, velha) {
-  const v = vendEstado(p), dentroDos7 = Date.now() - de < 7 * 864e5, itens = p.atual?.itens ?? {};
-  const buracosAntes = [...(v.buracos ??= [])];
-  // Item que nunca apareceu no monitor também tem de saber deste trecho: entra em `buracos`, que vale para quem não tem
-  // `faltam` próprio. E quem já tem `faltam` entra na fila mesmo que a verificação de agora não traga o item.
-  if (deId) v.buracos.push([de, velha.em]);
-  const chaves = new Set(Object.keys(v.faltam));
-  for (const [id, l] of Object.entries(itens)) for (const [moeda, c] of Object.entries(COL_PRECO)) if (l[c.min] != null || l[c.uni] != null) chaves.add(`${id}:${moeda}`);
-  for (const k of chaves) {
-    const [id, moeda] = k.split(':'), un = itens[id]?.[COL_PRECO[moeda].uni];
-    // Nenhuma venda nos últimos 7 dias: um trecho dentro deles não tem o que contar
-    if (dentroDos7 && itens[id] && !un) { if (!deId) v.faltam[k] ??= []; continue; }
-    (v.faltam[k] ??= deId ? [[0, v.inicio], ...buracosAntes.map(t => [...t])] : []).push([de, velha.em]);
-    v.fila.push({ k, de, deId, ateId: velha.id, pag: 0, un: un ?? 0 });
-  }
-  v.fila.sort((a, b) => a.un - b.un);
-}
-
-// As vendas novas de todos os itens. Devolve quantas páginas leu, ou -1 se não conseguiu.
-async function vendLerNovas() {
-  const p = precosLer(), v = vendEstado(p), primeira = !v.marca;
-  const wc = views[PRECO_CONTA]?.webContents;
-  const catalogo = wc && !wc.isDestroyed() ? await wc.executeJavaScript('window.__pkmCatalogo ?? null').catch(() => null) : null;
-  const porNome = new Map([...Object.entries(p.nomes), ...Object.entries(catalogo ?? {})].map(([id, n]) => [String(n).toLowerCase(), Number(id)]));
-  const novas = new Map();
-  let encostou = false, acabou = false, pg = 0;
-  for (; pg < VEND_PAGINAS; pg++) {
-    const r = await pkmPedir({ t: 'market.historicoGlobal', tipo: 'item', pagina: pg, seq: ++pkmSeq }, 'historicoGlobal');
-    if (r?.erro) { appLog(`vendidos: não li as vendas novas (${r.erro})`); return -1; }
-    const linhas = r.linhas || [];
-    if (primeira && linhas[0]) appLog(`vendidos: campos de uma venda: ${Object.keys(linhas[0]).join(', ')}`);
-    for (const l of linhas) { if (l.id <= v.marca) encostou = true; else novas.set(l.id, l); }
-    acabou = !r.temMais && (pg < VEND_PAGINAS - 1 || linhas.length < 30);
-    if (encostou || !r.temMais || primeira) { pg++; break; }
-    await espera(VEND_TESTE ? 5 : 1200);
-  }
-  if (!novas.size) return pg;
-  const compras = []; // 🧾 para os Gastos dos jogadores
-  for (const l of novas.values()) {
-    const id = Number(l.itemId) || porNome.get(vendNome(l));
-    compras.push({ l, ref: id, qtd: vendQtd(l) });
-    if (id) { vendSomar(v, id, l.moeda, vendQtd(l), l.bruto, l.em); continue; }
-    if (!vendSemItem.has(vendNome(l))) { vendSemItem.add(vendNome(l)); appLog(`vendidos: venda de um item que não reconheci: "${l.descricao}"`); }
-  }
-  GT.itens(compras, true).catch(e => appLog(`gastos: ${e.message}`));
-  const ids = [...novas.keys()], velha = novas.get(Math.min(...ids)), antes = { id: v.marca, em: v.marcaEm };
-  v.marca = Math.max(...ids);
-  v.marcaEm = novas.get(v.marca).em;
-  if (primeira) {
-    v.inicio = velha.em;
-    const primeiroDia = Object.keys(p.diario ?? {}).sort()[0];
-    const de = primeiroDia ? new Date(`${primeiroDia}T00:00`).getTime() : velha.em;
-    if (de < velha.em) vendEnfileirar(p, 0, de, velha);
-    appLog(`vendidos: comecei a contar em ${new Date(velha.em).toLocaleString('pt-BR')}; ${v.fila.length} listas para preencher os dias anteriores`);
-  } else if (!encostou && !acabou) {
-    vendEnfileirar(p, antes.id, antes.em, velha);
-    appLog(`vendidos: as 41 páginas não alcançaram a última venda contada; faltam as de ${new Date(antes.em).toLocaleString('pt-BR')} a ${new Date(velha.em).toLocaleString('pt-BR')}, ${v.fila.length} listas na fila`);
-  }
-  const dias = Object.keys(v.dias).sort();
-  for (const k of dias.slice(0, Math.max(0, dias.length - 730))) delete v.dias[k];
-  return pg;
-}
-
-// Uma página do primeiro trecho da fila. Devolve false se não conseguiu.
-async function vendLerFila(p, v) {
-  const job = v.fila[0], [id, moeda] = job.k.split(':');
-  const r = await pkmPedir({ t: 'market.historicoGlobal', tipo: 'item', itemId: Number(id), moeda, pagina: job.pag, seq: ++pkmSeq }, 'historicoGlobal');
-  if (r?.erro) { appLog(`vendidos: parei a fila (${r.erro})`); return false; }
-  const linhas = r.linhas || [];
-  GT.itens(linhas.filter(l => l.id < job.ateId).map(l => ({ l, ref: Number(id), qtd: vendQtd(l) })), false).catch(() => {}); // 🧾
-  let chegou = false, ateId = job.ateId;
-  const trecho = v.faltam[job.k]?.find(t => t[0] === job.de);
-  for (const l of linhas) {
-    if (l.id <= job.deId || l.em < job.de) { chegou = true; continue; }
-    if (l.id >= job.ateId) continue; // já contada (a página andou porque entraram vendas novas)
-    vendSomar(v, id, moeda, vendQtd(l), l.bruto, l.em);
-    if (l.id < ateId) { ateId = l.id; if (trecho) trecho[1] = l.em; }
-  }
-  job.ateId = ateId;
-  job.pag++;
-  const acabou = chegou || (!r.temMais && (job.pag < VEND_PAGINAS || linhas.length < 30));
-  // Pelo ritmo das páginas lidas, as que restam fecham o trecho ou o dia em que a leitura está? Se não, parar aqui poupa
-  // o servidor: dia pela metade não muda o gráfico. O dobro do ritmo é a folga: a madrugada vende menos que o resto do dia.
-  const em = trecho?.[1] ?? Date.now();
-  const alcance = em - 2 * (Date.now() - em) / job.pag * (VEND_PAGINAS - job.pag);
-  const naoFecha = job.pag >= 3 && alcance > Math.max(new Date(em).setHours(0, 0, 0, 0), job.de);
-  if (acabou || !r.temMais || job.pag >= VEND_PAGINAS || naoFecha) {
-    v.fila.shift();
-    if (acabou) v.faltam[job.k] = (v.faltam[job.k] ?? []).filter(t => t !== trecho);
-    appLog(`vendidos: ${p.nomes[id] ?? id} em ${moeda === 'orb' ? 'gemas' : 'coins'}: ${acabou ? 'dias anteriores contados' : `sem contagem antes de ${new Date(em).toLocaleString('pt-BR')}`} (${job.pag} página(s)); ${v.fila.length} na fila`);
-    precosGravar();
-    vendEnviar(!v.fila.length);
-  } else if (job.pag % 10 === 0) precosGravar();
-  return true;
-}
-
-async function vendTick() {
-  const o = precoOpcoes();
-  if (vendOcupado || !o.vendidosMin || semJogo() || !precosLer().atual) return;
-  vendOcupado = true;
-  try {
-    vendRecontarSeriais(precosLer(), vendEstado(precosLer()));
-    for (;;) {
-      const p = precosLer(), v = vendEstado(p);
-      if (Date.now() - vendUlt >= o.vendidosMin * 60000 - 5000) {
-        vendUlt = Date.now();
-        const pg = await vendLerNovas();
-        if (pg < 0) { vendUlt = 0; break; }       // tenta de novo no próximo minuto
-        if (pg > 8) vendUlt -= o.vendidosMin * 30000; // Mercado agitado: a próxima leitura vem na metade do tempo
-        precosGravar();
-        vendEnviar(true);
-      }
-      if (!v.fila.length || !await vendLerFila(p, v)) break;
-      await espera(VEND_ESPERA_MS);
-    }
-  } catch (e) {
-    appLog(`vendidos: erro (${e.message})`);
-  } finally {
-    vendOcupado = false;
-  }
-}
-
-// ---------- Monitor de Pokémons do RMT (só Conta 1) ----------
-// Três coletas, todas pelo socket do jogo, devagar (1,2 s entre pedidos) para não pesar no servidor:
-//   1. VENDAS (a cada `vendasMin`, padrão 20 min): a Tabela de preços global do jogo
-//      (`market.historicoGlobal`, tipo pokemon), 30 vendas por página, da mais nova para a mais
-//      velha, até chegar numa venda já guardada. A ficha de cada venda já vem com a NOTA (0–10 dentro
-//      da espécie, a mesma do jogo). É com elas que se avalia o preço por nota.
-//   2. GRADE (a cada `gradeMin`, padrão 60 min): `market.especies`, 24 espécies por página, com
-//      anúncios e o menor preço em gemas e em coins — vira o diário de cada espécie.
-//   3. OBSERVADAS (a cada `avaliarMin`, padrão 30 min): os anúncios (`market.listar`) das espécies
-//      marcadas, comparados ao preço estimado para a nota de cada um; avisa os que estão baratos.
-// A grade e a vitrine passam pela tela do jogo: com o Mercado aberto na Conta 1 elas esperam.
+// ---------- Monitor de Pokémons do RMT ----------
+// SÓ LEITURA (27/12/2026): o app não pede nada ao Mercado. Quando a pessoa abre a Tabela de preços do jogo, em qualquer conta, a
+// escuta guarda uma cópia de cada página que apareceu, e as vendas novas entram aqui (pkmReceberVendas). A ficha de cada venda já
+// vem com a NOTA (0 a 10 dentro da espécie, a mesma do jogo): é com elas que se avalia o preço por nota. A grade de espécies, as
+// ofertas e as buscas de atacantes e raros eram consultas do app: ficou só o que já estava guardado.
 // Vendas guardadas como linhas compactas (90 dias):
 //   [idVenda, em, especie, preco, moeda(0=coins,1=gemas), nota, nivel, shiny, potencia, ivTotal, qualidade, tm,
 //    vendedor, comprador (índices em `contas`), transferência entre contas (1/0),
 //    ivs, tmElemental, marcas, minutos até a leitura]
 // Vendedor e comprador só existem a partir de 26/10/2026; as vendas de antes ficam sem as três últimas posições.
 // As quatro últimas (para o 💲 Precificador) existem desde 06/11/2026, ver pkmFichaExtra; as de antes recebem as três
-// primeiras pela busca por espécie (pkmCompletarFichas).
+// primeiras por uma busca que o app fazia até 27/12/2026.
 const PKM_DIAS = 90;
 // Um arquivo por dia, desde 20/12/2026 (ver vendas-arquivo.js)
 const { Arquivo: VendasArquivo } = require('./vendas-arquivo.js');
 let pkmArq = null;
 const pkmArquivo = () => (pkmArq ??= new VendasArquivo(app.getPath('userData'), m => appLog(m)));
-let pkmCache = null, pkmWin = null, pkmOcupado = false, pkmAviso = '';
-const pkmUlt = { vendas: 0, grade: 0, avaliar: 0 };
-
-const pkmOpcoes = () => {
-  cfg.pokemons ??= {};
-  const o = cfg.pokemons;
-  return Object.assign(o, {
-    vendasMin: Math.max(10, Number(o.vendasMin) || 20),
-    gradeMin: Math.max(30, Number(o.gradeMin) || 60),
-    avaliarMin: Math.max(10, Number(o.avaliarMin) || 30),
-    alertaPct: Math.min(90, Math.max(5, Number(o.alertaPct) || 30)),
-    minVendas: Math.max(3, Number(o.minVendas) || 6),
-    alertas: o.alertas !== false,
-    observadas: Array.isArray(o.observadas) ? o.observadas.map(Number).filter(Boolean).slice(0, 8) : []
-  });
-};
+let pkmCache = null, pkmWin = null;
 
 function pkmLer() {
   if (pkmCache) return pkmCache;
@@ -2659,12 +1244,12 @@ function pkmLer() {
   pkmCache.vendas ??= [];
   pkmCache.ultimaVenda ??= 0;
   pkmCache.gradeDia ??= {};       // dia -> especie -> [anuncios, menorCoin, menorGema]
-  pkmCache.gradeAtual ??= null;   // { em, esp: { id: [anuncios, menorCoin, menorGema, shinys] } }
+  pkmCache.gradeAtual ??= null;   // a última lista de anúncios (até 27/12/2026; o app não busca mais): fica só para o arquivo antigo abrir
   pkmCache.ofertas ??= {};        // especie -> { em, linhas: [[idAnuncio, preco, moeda, nota, nivel, shiny, potencia, vendedor, compravelEm, tm, ivTotal, qualidade]] }
   pkmCache.alertas ??= [];
   pkmCache.avisados ??= {};       // idAnuncio -> preço avisado
   pkmCache.contas ??= [];         // nomes de vendedor/comprador; as vendas guardam o índice
-  pkmCache.buracos ??= [];        // [[de, ate]]: trechos em que faltam vendas (ver pkmColetarVendas)
+  pkmCache.buracos ??= [];        // [[de, ate]]: trechos em que faltam vendas
   // A mesma venda duas vezes (achado em 06/11/2026: 31 vendas repetidas, linha igual, de antes): fica a primeira
   const vistas = new Set(), antes = pkmCache.vendas.length;
   pkmCache.vendas = pkmCache.vendas.filter(v => (vistas.has(v[0]) ? false : (vistas.add(v[0]), true)));
@@ -2759,212 +1344,73 @@ const pkmFichaExtra = (f, em, lidaEm) => [PR.ivsParaTexto(f.ivs), f.tmElemental 
   ((f.tmAoe ?? f.tm_aoe) ? 1 : 0) | (f.tmFisico === true ? 2 : 0) | (temRefino(f.refino) ? 4 : 0),
   Math.max(0, Math.round((lidaEm - em) / 60000))];
 
-// COMPLETAR AS FICHAS (06/11/2026): as vendas guardadas antes do Precificador têm só a SOMA dos IVs, e o Poder
-// precisa dos seis. A Tabela de preços do jogo busca por espécie (`busca`) nos últimos 30 dias, até 41 páginas de 30
-// (shared/tabela-precos.mjs), e cada venda volta com a ficha inteira: o app procura cada venda guardada pelo id e
-// completa os IVs. Uma espécie por vez, uma página a cada 4 s, nunca junto com a coleta do Monitor; é uma vez só
-// (cada espécie fica marcada em `completar`), e as vendas novas já chegam completas. Espécie com mais de 41 páginas
-// tenta também a ordem das mais caras e a das mais baratas. Do Z-Move e do AoE, a ficha de hoje só vale se a venda
-// já tinha TM quando foi lida (posição 11); se hoje ela tem os dois, ou nenhum, o TM fica incerto (marca 8).
-const PKM_COMPLETAR_MS = process.env.PKM_COMPLETAR_TESTE === '1' ? 50 : 4000;
-let pkmCompletando = false;
-async function pkmCompletarFichas() {
-  return; // edição de venda: desligada
-  if (pkmCompletando || pkmOcupado || !jogoLer()) return;
-  const p = pkmLer();
-  const c = (p.completar ??= { especies: {}, linhas: 0 });
-  if (c.desligado) return;
-  const corte = Date.now() - 30 * 864e5;
-  const faltam = new Map(), maisVelha = new Map();
-  for (const v of p.vendas) {
-    if (v[4] !== 1 || v[1] < corte || v[15] != null || c.especies[v[2]]) continue;
-    faltam.set(v[0], v);
-    maisVelha.set(v[2], Math.min(maisVelha.get(v[2]) ?? Infinity, v[1]));
-  }
-  if (!faltam.size) return;
-  pkmCompletando = true;
-  let paginas = 0, achadas = 0, feitas = 0;
-  try {
-    // As espécies com mais vendas primeiro (o nome mais longo antes, quando um nome está dentro do outro)
-    const fila = [...maisVelha.keys()].map(id => ({ id, nome: p.especies[id] || jogoLer()?.especies?.[id]?.n || '', n: [...faltam.values()].filter(v => v[2] === id).length }))
-      .filter(e => e.nome).sort((a, b) => b.n - a.n || b.nome.length - a.nome.length);
-    for (const e of fila) {
-      if (c.especies[e.id]) continue; // completada junto com outra
-      let achouAqui = 0, parou = '', seguir = false;
-      for (const ordem of ['recentes', 'baratos', 'caros']) {
-        // A próxima ordem só quando a anterior bateu nas 41 páginas sem cobrir tudo, e ainda falta venda desta espécie
-        if (ordem !== 'recentes' && (!seguir || ![...faltam.values()].some(v => v[2] === e.id))) break;
-        for (let pg = 0; pg < 41; pg++) {
-          while (pkmOcupado) await espera(2000);
-          const msg = { t: 'market.historicoGlobal', tipo: 'pokemon', moeda: 'orb', busca: e.nome, pagina: pg, seq: ++pkmSeq };
-          if (ordem !== 'recentes') msg.ordem = ordem;
-          const r = await pkmPedir(msg, 'historicoGlobal');
-          paginas++;
-          if (r?.erro) { parou = r.erro; break; }
-          const linhas = (r.linhas || []).filter(l => l.tipo === 'pokemon' && l.ficha);
-          // A busca tem de filtrar: se nenhuma venda da página tem o nome buscado, o jogo ignorou a busca
-          if (linhas.length && !linhas.some(l => String(l.ficha.nome || '').toLowerCase().includes(e.nome.toLowerCase()))) {
-            c.desligado = `a busca por espécie não filtrou (${e.nome})`;
-            appLog(`pokémons: completar fichas DESLIGADO: ${c.desligado}`);
-            return;
-          }
-          let velha = Infinity;
-          for (const l of linhas) {
-            velha = Math.min(velha, l.em);
-            const v = faltam.get(l.id);
-            if (!v || !pkmCompletarLinha(v, l.ficha)) continue;
-            faltam.delete(l.id);
-            achadas++; achouAqui++;
-          }
-          // Chegou às mais velhas que faltam, ou acabaram as vendas: a busca cobriu tudo. Na 41ª página o jogo para (e
-          // diz que não tem mais): com a página cheia e sem ter chegado às mais velhas, bateu no teto.
-          if (!linhas.length || (ordem === 'recentes' && velha < (maisVelha.get(e.id) ?? 0))) { seguir = false; break; }
-          if (pg === 40) { seguir = linhas.length >= 30; break; }
-          if (!r.temMais) { seguir = false; break; }
-          await espera(PKM_COMPLETAR_MS);
-        }
-        if (parou) break;
-      }
-      if (parou) { appLog(`pokémons: completar fichas parou em ${e.nome} (${parou}); tenta de novo depois`); break; }
-      c.especies[e.id] = 1;
-      feitas++;
-      c.linhas = (c.linhas || 0) + achouAqui;
-      if (feitas % 10 === 0) { pkmGravar(); prEnviar(); }
-      await espera(PKM_COMPLETAR_MS);
-    }
-  } finally {
-    pkmCompletando = false;
-    if (feitas || achadas) {
-      pkmGravar();
-      prEnviar();
-      appLog(`pokémons: completei a ficha de ${achadas} vendas (${feitas} espécies, ${paginas} páginas); faltam ${faltam.size}`);
-    }
-  }
-}
-// Uma venda guardada ganha os IVs (e o TM, se ela já tinha TM quando foi lida) da ficha de hoje
-function pkmCompletarLinha(v, f) {
-  const ivs = PR.ivsParaTexto(f.ivs);
-  if (!ivs) return false;
-  const zHoje = f.tmElemental ? String(f.tmElemental) : '', aoeHoje = !!(f.tmAoe ?? f.tm_aoe);
-  let z = '', marcas = 16 | (temRefino(f.refino) ? 4 : 0);
-  if (v[11] === 1) {
-    if (zHoje && aoeHoje || !zHoje && !aoeHoje) marcas |= 8;
-    z = zHoje;
-    if (aoeHoje) marcas |= 1;
-    if (f.tmFisico === true) marcas |= 2;
-  }
-  while (v.length < 15) v.push(v.length === 14 ? 0 : null);
-  v[15] = ivs; v[16] = z; v[17] = marcas; v[18] = null;
-  pkmArquivo().mudou(v[1]);
-  return true;
-}
-
-async function pkmPedir(msg, aba) {
-  const wc = views[PRECO_CONTA]?.webContents;
-  if (!wc || wc.isDestroyed()) return { erro: 'sem a conta 1' };
-  return wc.executeJavaScript(`window.__pkmPedir ? window.__pkmPedir(${JSON.stringify(msg)}, ${JSON.stringify(aba)}) : { erro: 'jogo ainda carregando' }`).catch(e => ({ erro: e.message }));
-}
-const pkmMercadoAberto = () => views[PRECO_CONTA]?.webContents.executeJavaScript('window.__pkmMercadoAberto?.() ?? false').catch(() => false);
 const espera = ms => new Promise(r => setTimeout(r, ms));
-let pkmSeq = 900000;
 
-// 1. Vendas novas da Tabela de preços global
-// Lê até encostar nas vendas já guardadas. Antes eram no máximo 12 páginas (360 vendas) por coleta, e no
-// pico do meio-dia de 26/10/2026 saíram até 88 vendas por MINUTO: o app perdeu ~500 vendas, e como a marca
-// avançava mesmo assim, nenhuma coleta voltava para buscá-las. Agora a marca (`ultimaVenda`) só avança
-// quando a leitura chega nela, ou quando não há mais como chegar (ver `buracos` abaixo); fora do pico
-// continua sendo 1 a 3 páginas. Devolve quantas páginas leu.
-async function pkmColetarVendas() {
-  const p = pkmLer();
-  const primeira = !p.vendas.length;
-  const maxPaginas = primeira ? 40 : 120;
-  // Só as de depois da marca importam (as outras nem passam daqui)
-  const conhecidas = new Set(), chegaram = [];
-  for (const v of p.vendas) if (v[0] > p.ultimaVenda) conhecidas.add(v[0]);
-  let novas = 0, maior = p.ultimaVenda, parou = '', chegou = false, encostou = false, pg = 0, maisVelha = Infinity;
-  for (; pg < maxPaginas; pg++) {
-    const r = await pkmPedir({ t: 'market.historicoGlobal', tipo: 'pokemon', pagina: pg, seq: ++pkmSeq }, 'historicoGlobal');
-    if (r?.erro) { parou = r.erro; break; }
-    const lidaEm = Date.now();
-    for (const v of r.linhas || []) {
-      if (v.tipo !== 'pokemon' || !v.ficha) continue;
-      if (v.id <= p.ultimaVenda) { encostou = true; continue; }
-      maisVelha = Math.min(maisVelha, v.em);
-      if (conhecidas.has(v.id)) continue;
-      conhecidas.add(v.id);
-      const f = v.ficha;
-      p.especies[f.speciesId] ??= f.nome;
-      const linha = [v.id, v.em, f.speciesId, Number(v.bruto) || 0, v.moeda === 'orb' ? 1 : 0, f.nota ?? null, f.level ?? null,
-        f.shiny ? 1 : 0, f.potencia ?? null, f.ivTotal ?? null, f.quality ?? null, (f.tmElemental || f.tmAoe) ? 1 : 0,
-        idxConta(p, v.vendedor), idxConta(p, v.comprador), 0, ...pkmFichaExtra(f, v.em, lidaEm)];
-      p.vendas.push(linha);
-      chegaram.push(linha);
-      pkmArquivo().mudou(v.em);
-      maior = Math.max(maior, v.id);
-      novas++;
-    }
-    if (encostou || !r.temMais) { chegou = true; pg++; break; }
-    await espera(1200);
+// As vendas de uma página da Tabela de preços que a PESSOA abriu. A mesma venda pode vir muitas vezes (ela volta a página, troca o
+// filtro): entra uma vez só, pelo id.
+let pkmIds = null;
+function pkmReceberVendas(linhas) {
+  const p = pkmLer(), chegaram = [], lidaEm = Date.now();
+  if (!pkmIds || pkmIds.de !== p) { pkmIds = new Set(p.vendas.map(v => v[0])); pkmIds.de = p; }
+  const corte = lidaEm - PKM_DIAS * 864e5;
+  for (const v of linhas) {
+    if (v?.tipo !== 'pokemon' || !v.ficha || !(v.id > 0) || !(v.em >= corte) || pkmIds.has(v.id)) continue;
+    pkmIds.add(v.id);
+    const f = v.ficha;
+    p.especies[f.speciesId] ??= f.nome;
+    const linha = [v.id, v.em, f.speciesId, Number(v.bruto) || 0, v.moeda === 'orb' ? 1 : 0, f.nota ?? null, f.level ?? null,
+      f.shiny ? 1 : 0, f.potencia ?? null, f.ivTotal ?? null, f.quality ?? null, (f.tmElemental || f.tmAoe) ? 1 : 0,
+      idxConta(p, v.vendedor), idxConta(p, v.comprador), 0, ...pkmFichaExtra(f, v.em, lidaEm)];
+    p.vendas.push(linha);
+    chegaram.push(linha);
+    pkmArquivo().mudou(v.em);
+    p.ultimaVenda = Math.max(p.ultimaVenda, v.id);
   }
-  // A leitura acabou sem encostar nas guardadas: o app ficou fechado tempo demais (mais de 120 páginas de vendas)
-  // ou o histórico do jogo já não tem as mais velhas. As vendas entre a marca e a mais velha lida ficam faltando.
-  // A marca avança assim mesmo (parada, toda coleta releria as 120 páginas, para sempre), e o trecho vai para
-  // `buracos`: o "Por dia" da janela avisa que esses dias estão incompletos.
-  const buraco = !encostou && !primeira && !parou && maisVelha < Infinity;
-  if (buraco) {
-    const de = p.vendas.reduce((m, v) => v[0] <= p.ultimaVenda && v[1] > m ? v[1] : m, 0);
-    if (de && de < maisVelha) {
-      p.buracos.push([de, maisVelha]);
-      appLog(`pokémons: faltam as vendas de ${new Date(de).toLocaleString('pt-BR')} a ${new Date(maisVelha).toLocaleString('pt-BR')} (a leitura não alcançou as guardadas)`);
-    }
-  }
-  if (chegou || primeira || buraco) p.ultimaVenda = maior;
-  const corte = Date.now() - PKM_DIAS * 864e5;
-  if (novas) p.vendas.sort((a, b) => a[1] - b[1]);
+  if (!chegaram.length) return 0;
+  p.vendas.sort((a, b) => a[1] - b[1]);
   let velhas = 0;
   while (velhas < p.vendas.length && p.vendas[velhas][1] < corte) velhas++;
   if (velhas) { p.vendas = p.vendas.slice(velhas); pkmArquivo().apagarAntes(diaDe(corte)); }
   p.buracos = p.buracos.filter(b => b[1] >= corte);
-  if (novas) {
-    const mudaram = pkmMarcarTransferencias(p);
-    pkmDelta.novas.push(...chegaram);
-    pkmDelta.marcas.push(...mudaram);
-    const jaVao = new Set(chegaram.map(v => v[0]));
-    GT.pokemons(p, chegaram, mudaram.filter(m => !jaVao.has(m[0]))).catch(e => appLog(`gastos: ${e.message}`)); // 🧾
-  }
-  if (novas || parou) appLog(`pokémons: ${novas} vendas novas em ${pg} página(s)${parou ? ` (parou: ${parou})` : ''}${!chegou && !primeira && !buraco ? ' — ainda falta encostar nas guardadas' : ''}, ${p.vendas.length} guardadas`);
-  return chegou ? pg : maxPaginas;
+  const mudaram = pkmMarcarTransferencias(p);
+  pkmDelta.novas.push(...chegaram);
+  pkmDelta.marcas.push(...mudaram);
+  const jaVao = new Set(chegaram.map(v => v[0]));
+  GT.pokemons(p, chegaram, mudaram.filter(m => !jaVao.has(m[0]))).catch(e => appLog(`gastos: ${e.message}`)); // 🧾
+  return chegaram.length;
 }
 
-// 2. A grade de espécies (anúncios e menor preço) -> diário
-async function pkmColetarGrade() {
-  const p = pkmLer();
-  const esp = {};
-  let total = Infinity, pg = 0;
-  while (pg * 24 < total && pg < 40) {
-    if (await pkmMercadoAberto()) return 'adiada (mercado aberto)';
-    const r = await pkmPedir({ t: 'market.especies', tipo: 'pokemon', moeda: '', busca: '', ordem: 'recentes', criterios: [], elementos: [], pagina: pg }, 'especies');
-    if (r?.erro) return r.erro;
-    total = Number(r.total) || 0;
-    for (const e of r.linhas || []) {
-      esp[e.speciesId] = [e.anuncios ?? 0, e.minGold ?? null, e.minOrb ?? null, e.shinys ?? 0];
-      p.especies[e.speciesId] ??= e.nome;
+// 👂 A página de uma conta avisa que a pessoa abriu uma tela do Mercado: junta aos monitores o que ela mostrou. Só lê a cópia que
+// a escuta guardou na página; não pede, não abre e não clica em nada.
+const mkColhendo = new Set();
+async function mkColher(i) {
+  if (mkColhendo.has(i)) return;
+  mkColhendo.add(i);
+  try {
+    await espera(300); // junta as páginas que chegam em sequência
+    const wc = views[i]?.webContents;
+    if (!wc || wc.isDestroyed()) return;
+    const r = await rodarNaPagina(wc, '(() => { const o = { paginas: (window.__pkmMercado || []).splice(0), itens: window.__pkmItensResp || null }; window.__pkmItensResp = null; return o; })()');
+    if (!r) return;
+    let novas = 0;
+    for (const pg of Array.isArray(r.paginas) ? r.paginas : []) {
+      novas += pkmReceberVendas(pg.linhas || []);
+      const deItem = (pg.linhas || []).filter(l => l?.tipo === 'item' && l.id && l.comprador);
+      if (deItem.length) GT.itens(deItem.map(l => ({ l, ref: Number(l.itemId) || 0, qtd: vendQtd(l) }))).catch(e => appLog(`gastos: ${e.message}`));
     }
-    pg++;
-    await espera(1200);
+    if (novas) {
+      appLog(`pokémons: ${novas} vendas novas da Tabela de preços aberta no jogo, ${pkmLer().vendas.length} guardadas`);
+      pkmGravar();
+      pkmEnviar();
+      ecEnviar();
+      prEnviar();
+    }
+    if (r.itens) await precoReceber(wc, r.itens);
+  } catch (e) {
+    appLog(`mercado: erro ao ler o que a pessoa abriu (${e.message})`);
+  } finally {
+    mkColhendo.delete(i);
   }
-  p.gradeAtual = { em: Date.now(), esp };
-  const dia = (p.gradeDia[diaDe(Date.now())] ??= {});
-  for (const [id, [n, g, o]] of Object.entries(esp)) {
-    const d = (dia[id] ??= [n, g, o]);
-    d[0] = n;
-    if (g != null) d[1] = d[1] == null ? g : Math.min(d[1], g);
-    if (o != null) d[2] = d[2] == null ? o : Math.min(d[2], o);
-  }
-  const dias = Object.keys(p.gradeDia).sort();
-  for (const k of dias.slice(0, Math.max(0, dias.length - 365))) delete p.gradeDia[k];
-  appLog(`pokémons: grade com ${Object.keys(esp).length} espécies`);
-  return '';
 }
 
 // O VALOR de um pokemon: a mediana do preço das vendas MAIS PARECIDAS com ele (mesma espécie e moeda,
@@ -2987,153 +1433,7 @@ function pkmAvaliar(vendas, especie, moeda, alvo, minVendas) {
   return { valor: p.length % 2 ? p[k] : (p[k - 1] + p[k]) / 2, n: viz.length, distancia: dm };
 }
 
-// Linha compacta de um anúncio de pokemon (a janela lê pelas posições):
-//   [idAnuncio, preco, moeda(0 coins, 1 gemas), nota, nivel, shiny, potencia, vendedor, compravelEm, tm, ivTotal, qualidade,
-//    ivs [hp, atk, def, spAtk, spDef, speed] | null, tipo do Z-Move | '', Z-Move físico (1/0), especie]
-// O IV de cada stat e o Z-Move vêm na ficha do anúncio (é o que a ficha do jogo desenha); anúncio antigo pode vir sem.
 const IV_CHAVES = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
-function linhaDoAnuncio(a) {
-  const f = a.ficha;
-  return [a.id, Number(a.preco) || 0, a.moeda === 'orb' ? 1 : 0, f.nota ?? null, f.level ?? null, f.shiny ? 1 : 0, f.potencia ?? null,
-    a.vendedor ?? '', a.compravelEm ?? 0, (f.tmElemental || f.tmAoe) ? 1 : 0, f.ivTotal ?? null, f.quality ?? null,
-    f.ivs && typeof f.ivs === 'object' ? IV_CHAVES.map(k => Number(f.ivs[k]) || 0) : null,
-    f.tmElemental ? String(f.tmElemental) : '', f.tmFisico === true ? 1 : 0, Number(f.speciesId) || 0];
-}
-// O Mercado do jogo ORDENA por estes critérios (ORDER BY ... DESC, e o "mais baratos" fecha); são os do
-// menu "Filtrar por" da vitrine. A janela usa o IV de ATK ou de SP.ATK, conforme os golpes da espécie.
-const PKM_CRITERIOS = new Set(['ivAtk', 'ivSpAtk', 'ivSpd', 'nota', 'iv', 'qualidade', 'potencia', 'nivel']);
-const pkmErroDaConta = erro => erro === 'sem conexão com o jogo' || erro === 'jogo ainda carregando'
-  ? 'A Conta 1 não está conectada ao jogo agora (entrando ou reconectando). Tente de novo em instantes.'
-  : `o jogo não respondeu (${erro}). Tente de novo.`;
-
-// 3. Avalia os anúncios das espécies observadas e avisa as pechinchas
-// Os filtros que o próprio servidor aceita no `market.listar` (as faixas da barra do Mercado do jogo e
-// o "Só shiny"): com eles a busca recorta TODOS os anúncios da espécie, e não só as primeiras páginas.
-function pkmFiltrosServidor(f) {
-  if (!f || typeof f !== 'object') return {};
-  const out = {};
-  const num = (v, dec) => { const n = Number(String(v ?? '').replace(',', '.')); return v === '' || v == null || !Number.isFinite(n) ? '' : dec ? String(n) : Math.round(n); };
-  for (const [c, dec] of [['nivelMin', 0], ['nivelMax', 0], ['potenciaMin', 0], ['potenciaMax', 0], ['ivMin', 0], ['ivMax', 0], ['qualidadeMin', 1], ['qualidadeMax', 1], ['notaMin', 1], ['notaMax', 1]]) {
-    const v = num(f[c], dec);
-    if (v !== '') out[c] = v;
-  }
-  if (f.shiny === 'so') out.soShiny = true;
-  return out;
-}
-
-async function pkmAvaliarObservadas(soEstas = null, filtros = null) {
-  const p = pkmLer(), o = pkmOpcoes();
-  const lista = soEstas ?? o.observadas;
-  const novos = [];
-  const fs_ = pkmFiltrosServidor(filtros);
-  // "⚔ Atacantes" na janela: os anúncios com o maior IV de ATK (ou SP.ATK) primeiro, em vez dos mais baratos
-  const criterios = PKM_CRITERIOS.has(filtros?.criterio) ? [filtros.criterio] : [];
-  for (const especie of lista) {
-    if (await pkmMercadoAberto()) return 'adiada (mercado aberto)';
-    const linhas = [];
-    for (let pg = 0; pg < 3; pg++) {
-      const r = await pkmPedir({ t: 'market.listar', tipo: 'pokemon', moeda: '', busca: '', ordem: 'baratos', criterios, elementos: [], pagina: pg, especieId: especie, ...fs_ }, 'vitrine');
-      // Falhou já na 1ª página: não grava lista vazia por cima da que existia, e diz o porquê
-      if (r?.erro && pg === 0) return pkmErroDaConta(r.erro);
-      if (r?.erro) break;
-      for (const a of r.linhas || []) {
-        if (a.tipo !== 'pokemon' || !a.ficha) continue;
-        p.especies[a.ficha.speciesId] ??= a.ficha.nome;
-        linhas.push(linhaDoAnuncio(a));
-      }
-      if ((pg + 1) * 24 >= (Number(r.total) || 0)) break;
-      await espera(1200);
-    }
-    p.ofertas[especie] = { em: Date.now(), linhas, filtros: fs_, pedido: filtros ?? {} };
-    // Aviso de pechincha só nas espécies observadas ★ (olhar uma espécie na janela não dispara aviso)
-    if (!o.observadas.includes(especie)) { await espera(1200); continue; }
-    for (const moeda of [0, 1]) {
-      for (const l of linhas) {
-        if (l[2] !== moeda || l[3] == null) continue;
-        const av = pkmAvaliar(p.vendas, especie, moeda, { nota: l[3], nivel: l[4], shiny: l[5], potencia: l[6], tm: l[9] }, o.minVendas);
-        if (!av) continue;
-        const est = av.valor;
-        const desconto = (est - l[1]) / est * 100;
-        if (desconto < o.alertaPct) continue;
-        if (p.avisados[l[0]] != null && l[1] >= p.avisados[l[0]]) continue;
-        p.avisados[l[0]] = l[1];
-        novos.push({ em: Date.now(), especie, anuncio: l[0], preco: l[1], moeda, nota: l[3], nivel: l[4], estimado: Math.round(est), desconto: Math.round(desconto), vendedor: l[7] });
-      }
-    }
-    await espera(1200);
-  }
-  if (novos.length) {
-    p.alertas.push(...novos);
-    if (p.alertas.length > 200) p.alertas.splice(0, p.alertas.length - 200);
-    const ids = new Set(Object.values(p.ofertas).flatMap(x => x.linhas.map(l => String(l[0]))));
-    for (const k of Object.keys(p.avisados)) if (!ids.has(k)) delete p.avisados[k]; // anúncio que sumiu
-    const fmt = v => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-    for (const a of novos) appLog(`pokémons: PECHINCHA ${p.especies[a.especie]} N${a.nota} a ${a.preco} (estimado ${a.estimado}, -${a.desconto}%)`);
-    if (o.alertas && Notification.isSupported()) {
-      const n = new Notification({
-        title: novos.length === 1 ? '🐉 Pechincha de pokémon no RMT' : `🐉 ${novos.length} pechinchas de pokémon no RMT`,
-        body: novos.slice(0, 4).map(a => `${p.especies[a.especie]} N${(a.nota ?? 0).toFixed(2)}: ${fmt(a.preco)} ${a.moeda ? 'gemas' : 'coins'} (vale ~${fmt(a.estimado)}, −${a.desconto}%)`).join('\n')
-      });
-      dcAviso('mercado', n.title, n.body);
-      n.on('click', () => abrirPokemons({ especie: novos[0].especie }));
-      n.show();
-    }
-  }
-  return '';
-}
-
-// ⚔ ATACANTES de todas as espécies: os anúncios com o MAIOR IV de ATK e os com o maior IV de SP.ATK (o
-// próprio Mercado ordena por IV de cada stat), 3 páginas de cada — os mais baratos dentro do mesmo IV.
-// Se o IV alto está no stat que os golpes da espécie usam, quem julga é a janela (pokemons.html).
-// São 6 pedidos, 1,2 s entre eles, e só quando a pessoa clica.
-async function pkmBuscarAtacantes(moeda, filtros) {
-  const p = pkmLer();
-  const fs_ = pkmFiltrosServidor(filtros);
-  const linhas = new Map();
-  for (const criterio of ['ivAtk', 'ivSpAtk']) {
-    for (let pg = 0; pg < 3; pg++) {
-      if (await pkmMercadoAberto()) return 'adiada (mercado aberto)';
-      const r = await pkmPedir({ t: 'market.listar', tipo: 'pokemon', moeda, busca: '', ordem: 'baratos', criterios: [criterio], elementos: [], pagina: pg, especieId: 0, ...fs_ }, 'vitrine');
-      if (r?.erro && !linhas.size) return pkmErroDaConta(r.erro);
-      if (r?.erro) break;
-      for (const a of r.linhas || []) {
-        if (a.tipo !== 'pokemon' || !a.ficha) continue;
-        p.especies[a.ficha.speciesId] ??= a.ficha.nome;
-        linhas.set(a.id, linhaDoAnuncio(a));
-      }
-      if ((pg + 1) * 24 >= (Number(r.total) || 0)) break;
-      await espera(1200);
-    }
-  }
-  p.atacantes = { em: Date.now(), moeda, linhas: [...linhas.values()], pedido: filtros ?? {} };
-  return '';
-}
-
-// ✨ SHINY e P5 de todas as espécies (13/11/2026): os anúncios só de shiny e os só de potência 5, os mais baratos
-// primeiro, 3 páginas de cada. São até 6 pedidos, 1,2 s entre eles, e só quando a pessoa clica. Quem separa e
-// avalia cada um é a janela (pokemons.html).
-async function pkmBuscarRaros(moeda) {
-  const p = pkmLer();
-  const linhas = new Map();
-  for (const filtro of [{ shiny: 'so' }, { potenciaMin: 5, potenciaMax: 5 }]) {
-    const fs_ = pkmFiltrosServidor(filtro);
-    for (let pg = 0; pg < 3; pg++) {
-      if (await pkmMercadoAberto()) return 'adiada (mercado aberto)';
-      const r = await pkmPedir({ t: 'market.listar', tipo: 'pokemon', moeda, busca: '', ordem: 'baratos', criterios: [], elementos: [], pagina: pg, especieId: 0, ...fs_ }, 'vitrine');
-      if (r?.erro && !linhas.size) return pkmErroDaConta(r.erro);
-      if (r?.erro) break;
-      for (const a of r.linhas || []) {
-        if (a.tipo !== 'pokemon' || !a.ficha) continue;
-        p.especies[a.ficha.speciesId] ??= a.ficha.nome;
-        linhas.set(a.id, linhaDoAnuncio(a));
-      }
-      if ((pg + 1) * 24 >= (Number(r.total) || 0)) break;
-      await espera(1200);
-    }
-  }
-  p.raros = { em: Date.now(), moeda, linhas: [...linhas.values()] };
-  return '';
-}
 
 // ---------- Dados do jogo: golpes, tipos e stats-base de cada espécie, e os ícones ----------
 // O catálogo de espécies é montado no CLIENTE do jogo, a partir de vários arquivos públicos e ajustes
@@ -3193,30 +1493,6 @@ function pkmJogoEnviar() {
   pkmWin.webContents.send('pkjogo', d ? { em: d.em, especies: d.especies, icones: png ? { ...d.icones, png } : null } : null);
 }
 
-// Uma coleta por vez; a cada minuto vê o que está vencido
-async function pkmTalvezColetar(forcar = null) {
-  if (pkmOcupado || (!forcar && (semJogo() || !cfg.pokemonsUsado))) return;
-  const o = pkmOpcoes(), agora = Date.now();
-  const venc = k => forcar === k || forcar === 'tudo' || agora - pkmUlt[k] >= o[`${k}Min`] * 60000 - 5000;
-  if (!venc('vendas') && !venc('grade') && !(venc('avaliar') && o.observadas.length)) return;
-  pkmOcupado = true;
-  pkmEnviar();
-  try {
-    // Mercado agitado (muitas páginas, ou a leitura não chegou nas guardadas): a próxima coleta vem em 5 min
-    if (venc('vendas')) { pkmUlt.vendas = agora; if (await pkmColetarVendas() > 8) pkmUlt.vendas = agora - Math.max(0, o.vendasMin - 5) * 60000; }
-    if (venc('grade')) { const r = await pkmColetarGrade(); if (!r) pkmUlt.grade = agora; else appLog(`pokémons: grade ${r}`); }
-    if (venc('avaliar') && o.observadas.length) { const r = await pkmAvaliarObservadas(); if (!r) pkmUlt.avaliar = agora; else appLog(`pokémons: avaliação ${r}`); }
-    pkmGravar();
-  } catch (e) {
-    appLog(`pokémons: erro (${e.message})`);
-  } finally {
-    pkmOcupado = false;
-    pkmEnviar();
-    ecEnviar();
-    pkmRodarPendente(); // um pedido da janela que chegou durante a coleta
-    prEnviar();
-  }
-}
 
 // As janelas do Monitor e da Economia leem só as 15 primeiras posições de cada venda (as do Precificador ficam aqui)
 const pkmCurta = v => (v.length > 15 ? v.slice(0, 15) : v);
@@ -3225,18 +1501,16 @@ const pkmCurta = v => (v.length > 15 ? v.slice(0, 15) : v);
 const pkmDelta = { cheia: false, novas: [], marcas: [] };
 function pkmEnviar(foco) {
   if (!pkmWin || pkmWin.isDestroyed()) { pkmDelta.cheia = false; pkmDelta.novas = []; pkmDelta.marcas = []; return; }
-  const p = pkmLer(), o = pkmOpcoes();
+  const p = pkmLer();
   const vendas = pkmDelta.cheia ? { vendasNovas: pkmDelta.novas.map(pkmCurta), marcas: pkmDelta.marcas } : { vendas: p.vendas.map(pkmCurta) };
   pkmDelta.cheia = true; pkmDelta.novas = []; pkmDelta.marcas = [];
   pkmWin.webContents.send('pkstate', {
-    especies: p.especies, ...vendas, contas: p.contas, buracos: p.buracos, gradeAtual: p.gradeAtual, gradeDia: p.gradeDia,
-    ofertas: p.ofertas, atacantes: p.atacantes ?? null, raros: p.raros ?? null, alertas: p.alertas, opcoes: o, ocupado: pkmOcupado, ult: pkmUlt, foco: foco ?? null,
-    aviso: pkmAviso, jogo: { em: jogoLer()?.em ?? 0, montando: jogoMontando }
+    especies: p.especies, ...vendas, contas: p.contas, buracos: p.buracos, gradeDia: p.gradeDia,
+    foco: foco ?? null, jogo: { em: jogoLer()?.em ?? 0, montando: jogoMontando }
   });
 }
 
 function abrirPokemons(foco) {
-  if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); }
   if (pkmWin && !pkmWin.isDestroyed()) {
     if (pkmWin.isMinimized()) pkmWin.restore();
     pkmWin.focus();
@@ -3255,30 +1529,18 @@ function abrirPokemons(foco) {
   if (!jogoLer()) jogoMontar();
 }
 
-function pkmSalvarOpcoes(novo) {
-  const o = pkmOpcoes();
-  for (const k of ['vendasMin', 'gradeMin', 'avaliarMin', 'alertaPct', 'minVendas']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
-  if ('alertas' in (novo ?? {})) o.alertas = !!novo.alertas;
-  if (Array.isArray(novo?.observadas)) o.observadas = novo.observadas;
-  pkmOpcoes();
-  saveCfg();
-  pkmEnviar();
-}
-
 // ---------- 📡 Radar do Mercado: cada anúncio de pokémon avaliado pelas vendas reais (21/11/2026, pedido do dono) ----------
 // A conta (veredito, oportunidade, lucro) mora em radar.js; aqui ficam os dados e o caminho até a tela.
-// De onde vêm os anúncios: TODA vitrine de pokémon que passa pelo socket de qualquer conta (a pessoa navegando no Mercado,
-// o Sniper, o Monitor de Pokémons) cai na fila do RADAR_SCRIPT da página; ela avisa pelo console e o app vem buscar,
-// avalia e devolve as avaliações, que a página desenha como etiqueta em cada card. Para os alertas, a VARREDURA pergunta
-// pela Conta 1, a cada `varrerMin` minutos, as 2 primeiras páginas dos anúncios mais recentes (48 anúncios, 2 pedidos com
-// 1,2 s entre eles): bem menos que o Sniper. Nada vai para servidor nenhum além do próprio jogo.
+// De onde vêm os anúncios: SÓ das páginas do Mercado que a pessoa abre no jogo, em qualquer conta (27/12/2026). Elas caem na
+// fila do RADAR_SCRIPT da página; ela avisa pelo console e o app vem buscar, avalia e devolve as avaliações, que a página
+// desenha como etiqueta em cada card. O app não procura, não favorita e não manda nada ao jogo.
 // O valor de referência: em gemas, o do 💲 Precificador (vendas parecidas pela força, com os Adicionais); sem os 6 IVs,
-// em coins ou quando o Precificador não acha nada, a mediana das vendas mais parecidas do Monitor (pkmAvaliar).
+// em coins ou quando o Precificador não acha nada, a mediana das vendas mais parecidas do Monitor.
 const RD = require('./radar.js');
 const RD_MAX = 2500;                  // anúncios guardados para a janela (os vistos há mais tempo saem primeiro)
 const RD_VALIDADE = 3 * 3600e3;       // anúncio não visto há 3 h sai da lista (pode ter sido vendido)
 const RD_RETENCAO = 120e3;            // a retenção do anúncio novo: ele foi posto ~2 min antes do `compravelEm`
-let rdWin = null, rdCtxCache = null, rdUltVarredura = 0, rdVarrendo = false, rdAviso = '';
+let rdWin = null, rdCtxCache = null;
 const rdAnuncios = new Map();         // id -> { visto, a (o anúncio compacto), av (a avaliação), precoAv }
 const rdAvisados = new Map();         // id -> preço avisado (o mesmo anúncio só avisa de novo se baixar o preço)
 
@@ -3289,15 +1551,10 @@ const rdOpcoes = () => {
     etiquetas: o.etiquetas !== false,
     alertas: o.alertas !== false,
     alertaMin: RD.NIVEL[o.alertaMin] >= RD.NIVEL.bom ? o.alertaMin : 'otimo',
-    varrer: o.varrer !== false,
-    varrerMin: Math.min(30, Math.max(2, Number(o.varrerMin) || 3)),
     minVendas: Math.min(20, Math.max(2, Number(o.minVendas) || 4)),
     semOutland: o.semOutland === true,
     soPassiva: o.soPassiva === true,
-    pots: Array.isArray(o.pots) ? [...new Set(o.pots.map(Number).filter(p => p >= 1 && p <= 5))].sort() : [],
-    favAuto: o.favAuto === true,
-    favMin: o.favMin === 'otimo' ? 'otimo' : 'excepcional',
-    favConta: Number.isInteger(o.favConta) && o.favConta >= 0 && o.favConta < TOTAL ? o.favConta : 0
+    pots: Array.isArray(o.pots) ? [...new Set(o.pots.map(Number).filter(p => p >= 1 && p <= 5))].sort() : []
   });
 };
 // 🛡 Passivas do PvP (26/11/2026, pedido do dono): a passiva da espécie (jogo-especies.json, `pv`, do
@@ -3328,7 +1585,7 @@ function pvDe(sp) {
 // Com "Só com passiva de PvP", a lista e os avisos do Radar ficam só com elas (as etiquetas no jogo continuam)
 const rdForaDaPassiva = a => rdOpcoes().soPassiva && !pvDe(a?.especie).length;
 // 💪 Só as potências marcadas (17/12/2026, pedido do dono: "opção de escolher somente P4 P3"). Nenhuma marcada = todas.
-// Vale para a lista, os avisos e o favoritar, como a passiva.
+// Vale para a lista e os avisos, como a passiva.
 const rdForaDaPotencia = a => { const p = rdOpcoes().pots; return p.length > 0 && !p.includes(Number(a?.potencia)); };
 const rdForaDoFiltro = a => rdForaDaPassiva(a) || rdForaDaPotencia(a);
 // Pokémon de Outland (shared/outland.mjs: isOutlandPokeId, e os ids antigos de antes do remapeamento). Com "Sem Outland"
@@ -3439,7 +1696,7 @@ async function rdColher(i) {
     const lista = await wc.executeJavaScript('window.__pkmRadar ? window.__pkmRadar.tirar() : []').catch(() => []);
     if (!Array.isArray(lista) || !lista.length) return;
     if (!jogoLer()) { if (!jogoMontando) jogoMontar(); }
-    const c = rdCtx(), agora = Date.now(), novos = [], marcas = [], paraFav = [];
+    const c = rdCtx(), agora = Date.now(), novos = [], marcas = [];
     const chegaram = lista.map(rdCompactar).filter(a => a.id > 0 && a.especie > 0 && a.preco > 0);
     const outros = [...chegaram, ...[...rdAnuncios.values()].map(x => x.a)];
     let feitos = 0;
@@ -3454,10 +1711,7 @@ async function rdColher(i) {
       if (rdEscondido(a)) continue; // Sem Outland: nem etiqueta nem aviso
       marcas.push({ k: rdChaveCard(a), p: a.preco, av: { v: av.v, vs: av.vs, med: av.med, n: av.n, rar: av.rar, iu: av.iu, f: av.f, op: av.op, lucro: av.lucro, aprox: av.aprox, motivos: av.motivos } });
       if (!rdForaDoFiltro(a) && RD.atende(av.v, rdOpcoes().alertaMin) && !(rdAvisados.get(a.id) <= a.preco)) { rdAvisados.set(a.id, a.preco); novos.push({ a, av }); }
-      const of = rdOpcoes();
-      if (of.favAuto && !rdForaDoFiltro(a) && RD.atende(av.v, of.favMin) && !rdFavoritados.has(a.id)) paraFav.push({ a, av });
     }
-    if (paraFav.length) await rdFavoritar(paraFav);
     // Lista e avisos que já não servem: o que não é visto há 3 h, e o que passou do limite
     for (const [id, x] of rdAnuncios) if (agora - x.visto > RD_VALIDADE) { rdAnuncios.delete(id); rdAvisados.delete(id); }
     if (rdAnuncios.size > RD_MAX) for (const [id] of [...rdAnuncios].sort((x, y) => x[1].visto - y[1].visto).slice(0, rdAnuncios.size - RD_MAX)) rdAnuncios.delete(id);
@@ -3476,47 +1730,6 @@ async function rdColher(i) {
 
 const rdFmt = v => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 
-// ⭐ Favoritar automático (26/11/2026, pedido do dono): o anúncio com o veredito escolhido (ÓTIMO ou só EXCEPCIONAL) vai
-// para os favoritos do Mercado da conta escolhida, o mesmo pedido do botão ⭐ do jogo (market.favoritar). O jogo guarda
-// até 60 por conta: cheio, o app para e avisa uma vez. Um anúncio é favoritado uma vez só (mesmo que a pessoa tire).
-const rdFavoritados = new Map(); // id -> quando
-let rdFavCheioAvisado = 0;
-async function rdFavoritar(lista) {
-  const o = rdOpcoes(), i = o.favConta, wc = views[i]?.webContents;
-  if (!wc || wc.isDestroyed()) return;
-  const ids = lista.map(x => x.a.id);
-  const r = await wc.executeJavaScript(`(ids => {
-    const eu = window.__pkmEu, au = eu && eu.automation;
-    if (!au || !window.__pkmEnviar || !(window.__pkmSock && window.__pkmSock.readyState === 1)) return { erro: 'a conta não está conectada ao jogo' };
-    const fav = (au.mercadoFavoritos = Array.isArray(au.mercadoFavoritos) ? au.mercadoFavoritos : []);
-    const feitos = [], ja = [];
-    let cheio = false;
-    for (const id of ids) {
-      if (fav.includes(id)) { ja.push(id); continue; }
-      if (fav.length >= 60) { cheio = true; break; }
-      window.__pkmEnviar({ t: 'market.favoritar', id: id, ativo: true });
-      fav.push(id);
-      feitos.push(id);
-    }
-    return { feitos, ja, cheio, total: fav.length };
-  })(${JSON.stringify(ids)})`).catch(e => ({ erro: e.message }));
-  const nome = cfg.names[i] || `Conta ${i + 1}`;
-  if (r?.erro) { appLog(`radar: não favoritei na ${nome} (${r.erro})`); return; }
-  const agora = Date.now();
-  for (const id of [...(r.feitos || []), ...(r.ja || [])]) rdFavoritados.set(id, agora);
-  for (const { a, av } of lista) if ((r.feitos || []).includes(a.id)) {
-    appLog(`radar: ⭐ favoritei na ${nome}: ${RD.ROTULO[av.v]} ${a.shiny ? 'shiny ' : ''}${a.nome} Nv ${a.nivel} N${a.nota} a ${a.preco} ${a.moeda === 'orb' ? 'gemas' : 'coins'}`);
-  }
-  if (r.cheio && agora - rdFavCheioAvisado > 3600e3) {
-    rdFavCheioAvisado = agora;
-    appLog(`radar: os favoritos do Mercado da ${nome} estão cheios (60)`);
-    if (Notification.isSupported()) {
-      const n = new Notification({ title: '⭐ Favoritos do Mercado cheios', body: `A ${nome} já tem 60 favoritos, o limite do jogo. Tire alguns na aba Favoritos do Mercado para o Radar continuar favoritando.` });
-      n.on('click', () => abrirRadar());
-      n.show();
-    }
-  }
-}
 
 function rdAvisar(novos) {
   for (const { a, av } of novos) appLog(`radar: ${RD.ROTULO[av.v]} ${a.shiny ? 'shiny ' : ''}${a.nome} Nv ${a.nivel} N${a.nota} a ${a.preco} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ${av.med}, ${av.vs}%)`);
@@ -3525,36 +1738,13 @@ function rdAvisar(novos) {
   novos.sort((x, y) => RD.NIVEL[y.av.v] - RD.NIVEL[x.av.v] || y.av.op - x.av.op);
   const n = new Notification({
     title: novos.length === 1 ? `📡 ${RD.ROTULO[novos[0].av.v]} no Mercado` : `📡 ${novos.length} oportunidades no Mercado`,
-    body: novos.slice(0, 4).map(({ a, av }) => `${rdFavoritados.has(a.id) ? '⭐ ' : ''}${RD.ROTULO[av.v]} · ${a.shiny ? '✨ ' : ''}${a.nome} Nv ${rdFmt(a.nivel)}: ${rdFmt(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ~${rdFmt(av.med)}, ${av.vs}%)`).join('\n')
+    body: novos.slice(0, 4).map(({ a, av }) => `${RD.ROTULO[av.v]} · ${a.shiny ? '✨ ' : ''}${a.nome} Nv ${rdFmt(a.nivel)}: ${rdFmt(a.preco)} ${a.moeda === 'orb' ? 'gemas' : 'coins'} (mercado ~${rdFmt(av.med)}, ${av.vs}%)`).join('\n')
   });
   dcAviso('mercado', n.title, n.body);
   n.on('click', () => abrirRadar());
   n.show();
 }
 
-// A VARREDURA dos anúncios novos (pela Conta 1). As respostas passam pela página dela e voltam pela fila, como as outras.
-// Espera o Monitor de Pokémons (usa o mesmo canal de pedido e resposta) e o Mercado aberto na tela da Conta 1.
-async function rdVarrer(forcar = false) {
-  const o = rdOpcoes();
-  if (rdVarrendo || !cfg.radarUsado || (!forcar && semJogo())) return;
-  if (!forcar && (!o.varrer || Date.now() - rdUltVarredura < o.varrerMin * 60000 - 5000)) return;
-  if (pkmOcupado) return;
-  if (await pkmMercadoAberto()) { rdAviso = 'Varredura esperando: o Mercado está aberto na Conta 1 (os anúncios que você vê lá já são avaliados).'; return rdEnviarLogo(); }
-  rdVarrendo = pkmOcupado = true;
-  rdUltVarredura = Date.now();
-  rdAviso = '';
-  try {
-    for (let pg = 0; pg < 2; pg++) {
-      const r = await pkmPedir({ t: 'market.listar', tipo: 'pokemon', moeda: '', busca: '', ordem: 'recentes', criterios: [], elementos: [], pagina: pg, especieId: 0 }, 'vitrine');
-      if (r?.erro) { rdAviso = `Varredura: ${pkmErroDaConta(r.erro)}`; break; }
-      if ((pg + 1) * 24 >= (Number(r.total) || 0)) break;
-      await espera(1200);
-    }
-  } finally {
-    rdVarrendo = pkmOcupado = false;
-    rdEnviarLogo();
-  }
-}
 
 // A janela recebe tudo de uma vez, no máximo 1 vez por segundo
 let rdEnvioRelogio = null;
@@ -3566,19 +1756,14 @@ function rdEnviar() {
   if (!rdWin || rdWin.isDestroyed()) return;
   const o = rdOpcoes();
   rdWin.webContents.send('rdstate', {
-    anuncios: [...rdAnuncios.values()].filter(x => !rdEscondido(x.a) && !rdForaDoFiltro(x.a)).map(x => ({ ...x.a, ...x.av, pv: pvDe(x.a.especie), fav: rdFavoritados.has(x.a.id), visto: x.visto, desde: x.desde })),
+    anuncios: [...rdAnuncios.values()].filter(x => !rdEscondido(x.a) && !rdForaDoFiltro(x.a)).map(x => ({ ...x.a, ...x.av, pv: pvDe(x.a.especie), visto: x.visto, desde: x.desde })),
     passivas: jogoLer()?.passivas || {}, nomes: cfg.names.slice(0, TOTAL),
-    opcoes: o, rotulos: RD.ROTULO, motivos: RD.MOTIVOS, ultVarredura: rdUltVarredura, varrendo: rdVarrendo, aviso: rdAviso,
+    opcoes: o, rotulos: RD.ROTULO, motivos: RD.MOTIVOS,
     vendas: pkmLer().vendas.length, agora: Date.now()
   });
 }
 
 function abrirRadar() {
-  // O Radar precisa das vendas do Monitor de Pokémons: abrir um liga a coleta das vendas (pela Conta 1)
-  let mudou = false;
-  if (!cfg.radarUsado) { cfg.radarUsado = true; mudou = true; }
-  if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; mudou = true; }
-  if (mudou) saveCfg();
   if (rdWin && !rdWin.isDestroyed()) { if (rdWin.isMinimized()) rdWin.restore(); return rdWin.focus(); }
   rdWin = new BrowserWindow({
     width: 1280, height: 840, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
@@ -3590,15 +1775,12 @@ function abrirRadar() {
   rdWin.webContents.on('did-finish-load', rdEnviar);
   rdWin.on('closed', () => { rdWin = null; });
   if (!jogoLer()) jogoMontar();
-  setTimeout(() => rdVarrer(true), 2000);
 }
 
 function rdSalvarOpcoes(novo) {
   const o = rdOpcoes();
-  for (const k of ['etiquetas', 'alertas', 'varrer', 'semOutland', 'soPassiva', 'favAuto']) if (k in (novo ?? {})) o[k] = !!novo[k];
-  if (typeof novo?.favMin === 'string') o.favMin = novo.favMin;
-  if (Number.isInteger(novo?.favConta)) o.favConta = novo.favConta;
-  for (const k of ['varrerMin', 'minVendas']) if (k in (novo ?? {})) o[k] = Number(novo[k]);
+  for (const k of ['etiquetas', 'alertas', 'semOutland', 'soPassiva']) if (k in (novo ?? {})) o[k] = !!novo[k];
+  if ('minVendas' in (novo ?? {})) o.minVendas = Number(novo.minVendas);
   if (typeof novo?.alertaMin === 'string') o.alertaMin = novo.alertaMin;
   if (Array.isArray(novo?.pots)) o.pots = novo.pots;
   rdOpcoes();
@@ -3610,7 +1792,6 @@ function rdSalvarOpcoes(novo) {
 }
 ipcMain.on('rd:abrir', () => abrirRadar());
 ipcMain.on('rd:opcoes', (_e, novo) => rdSalvarOpcoes(novo));
-ipcMain.on('rd:agora', () => rdVarrer(true));
 ipcMain.on('rd:limpar', () => { rdAnuncios.clear(); rdAvisados.clear(); rdEnviar(); });
 
 // ---------- 🛡 Preços das passivas do PvP (26/11/2026, pedido do dono) ----------
@@ -3684,9 +1865,8 @@ ipcMain.handle('pv:dados', (_e, shiny) => pvPainel(!!shiny));
 // UM OVO SHINY"), com o nick, o nome e o id do pokémon (m.shinyCaptura), e o lendário/mítico shiny (m.lendarioCaptura
 // com shiny). A escuta das 4 contas pega esses anúncios e o histórico do chat que chega na entrada (chat.historico); o
 // mesmo anúncio visto por várias contas entra uma vez só. Registrar não pede nada ao jogo: só lê o que já chega.
-// A ficha: um pedido por clique, o mesmo do jogo (chat.verPokemon), com `dica: true` para o jogo não abrir a ficha na
-// tela da conta (a resposta, ranking.ficha, cai no cache de dicas da guerra de guilds, que só desenha se pedida lá).
-// "Abrir no jogo" manda o pedido sem a dica: aí o próprio jogo abre a ficha dele na conta.
+// A ficha (27/12/2026): o app não pede mais. Quando a PESSOA abre no jogo a ficha de um pokémon anunciado, a escuta vê a resposta
+// (ranking.ficha) e ela fica guardada no registro.
 const SH_MAX = 30000;
 const shPath = () => path.join(app.getPath('userData'), 'shiny-capturas.json');
 let shDados = null, shWin = null, shSalvarRelogio = null, shCatCache = null, shEspCache = null;
@@ -3729,7 +1909,8 @@ async function shColher(i) {
     await espera(300); // junta o que chega em sequência (o histórico vem de uma vez)
     const wc = views[i]?.webContents;
     if (!wc || wc.isDestroyed()) return;
-    const lista = await wc.executeJavaScript('window.__pkmShinyTirar ? window.__pkmShinyTirar() : []').catch(() => []);
+    const r = await rodarNaPagina(wc, 'window.__pkmShinyTirar ? window.__pkmShinyTirar() : null'), lista = r?.anuncios;
+    for (const x of Array.isArray(r?.fichas) ? r.fichas : []) shFichaVista(x);
     if (!Array.isArray(lista) || !lista.length) return;
     const d = shLer(), vistos = new Set(d.lista.map(shChave)), novos = [];
     for (const c of lista) {
@@ -3748,7 +1929,6 @@ async function shColher(i) {
     shSalvar();
     const recentes = novos.filter(x => Date.now() - x.em < 10 * 60000);
     shAvisar(recentes); // o histórico antigo entra calado
-    for (const x of recentes) shPedirFichaDepois(x);
     shEnviarLogo();
   } catch (e) {
     appLog(`shiny: erro (${e.message})`);
@@ -3772,17 +1952,6 @@ function shAvisar(novos) {
   n.show();
 }
 
-// A conta que faz o pedido da ficha: a que viu o anúncio, se ainda estiver no jogo; senão a primeira conectada
-async function shContaConectada(preferida) {
-  const ordem = [preferida, ...views.map((_, k) => k)].filter((k, n, a) => Number.isInteger(k) && k >= 0 && k < TOTAL && a.indexOf(k) === n);
-  for (const k of ordem) {
-    const wc = views[k]?.webContents;
-    if (!wc || wc.isDestroyed() || wc.isLoading()) continue;
-    const ok = await wc.executeJavaScript('!!(window.__pkmSock && window.__pkmSock.readyState === 1 && window.__pkmShinyFicha)').catch(() => false);
-    if (ok) return k;
-  }
-  return -1;
-}
 function shCat() {
   const d = jogoLer();
   if (!d?.especies) return null;
@@ -3845,63 +2014,21 @@ function shRetratoDe(ids) {
   for (const id of ids) { const img = d.img[d.looks[id]]; if (img) r[id] = img; }
   return r;
 }
-async function shFicha(nick, pk, conta) {
-  if (typeof nick !== 'string' || !nick || !(Number(pk) > 0)) return { erro: 'Esse anúncio não trouxe o número do pokémon.' };
-  const i = await shContaConectada(conta);
-  if (i < 0) return { erro: 'Nenhuma conta conectada ao jogo agora: a ficha é pedida por uma conta aberta.' };
-  const r = await views[i].webContents.executeJavaScript(`window.__pkmShinyFicha(${JSON.stringify(nick)}, ${Number(pk)})`).catch(e => ({ erro: e.message }));
-  if (!r?.pokemon) return { erro: r?.erro || 'O jogo não mandou a ficha.' };
-  const p = r.pokemon;
-  if (Number(p.speciesId) > 0) shinyPedir([Number(p.speciesId)]); // o retrato shiny, se ainda não estiver guardado
-  const notaJogo = p.nota != null && Number.isFinite(Number(p.nota)) ? Number(p.nota) : null;
-  const nota = notaJogo ?? shNota(p);
-  const guardada = shGuardarFicha(nick, pk, p, nota);
-  return { pokemon: p, nota, conta: i, em: Date.now(), guardada };
-}
-// A ficha fica guardada no registro (x.f) a cada pedido que dá certo: se o pokémon for vendido, solto ou trocado
+// A ficha que a pessoa abriu no jogo fica guardada no registro (x.f): se o pokémon for vendido, solto ou trocado
 // depois, a janela mostra como ele era (29/11/2026, pedido do dono)
-function shGuardarFicha(nick, pk, p, nota) {
+function shFichaVista(p) {
+  const pk = Number(p?.id), x = pk > 0 ? shLer().lista.find(y => y.pk === pk) : null;
+  if (!x) return; // só as dos shinies anunciados
+  if (Number(p.speciesId) > 0) shinyPedir([Number(p.speciesId)]); // o retrato shiny, se ainda não estiver guardado
+  const nota = p.nota != null && Number.isFinite(Number(p.nota)) ? Number(p.nota) : shNota(p);
   const ivs = p.ivs && typeof p.ivs === 'object' ? Object.fromEntries(IV_CHAVES.map(k => [k, Number(p.ivs[k]) || 0])) : null;
   const f = { em: Date.now(), speciesId: Number(p.speciesId) || 0, nome: String(p.nome || '').slice(0, 60), apelido: String(p.apelido || '').slice(0, 40),
     level: Number(p.level) || 0, potencia: Number(p.potencia) || 0, quality: Number(p.quality ?? p.qualidade) || 0, ivs,
     ivTotal: p.ivTotal != null ? Number(p.ivTotal) : null, tmElemental: p.tmElemental ? String(p.tmElemental) : '', tmAoe: !!(p.tmAoe ?? p.tm_aoe),
     nota: nota != null && Number.isFinite(Number(nota)) ? Math.round(Number(nota) * 1000) / 1000 : null };
-  const n = String(nick).toLowerCase();
-  const x = shLer().lista.find(y => y.pk === Number(pk) && y.nick.toLowerCase() === n);
-  if (x) { x.f = f; shSalvar(); shEnviarLogo(); }
-  return f;
-}
-// Logo depois da captura, enquanto o pokémon ainda é do dono: a ficha de cada shiny novo, um de cada vez, com 3 s entre
-// um e outro (o mesmo pedido de quem clica no nome dele no chat; uns 300 por dia)
-const shFilaFicha = [];
-let shFilaRodando = false;
-function shPedirFichaDepois(x) {
-  if (!x.pk || x.f || shFilaFicha.length > 200) return;
-  shFilaFicha.push({ nick: x.nick, pk: x.pk, conta: x.conta, em: Date.now() });
-  shRodarFila();
-}
-async function shRodarFila() {
-  if (shFilaRodando) return;
-  shFilaRodando = true;
-  try {
-    await espera(5000); // o pokémon acabou de entrar na conta do dono
-    while (shFilaFicha.length) {
-      const c = shFilaFicha.shift();
-      if (Date.now() - c.em > 30 * 60000) continue; // ficou para trás (sem conta conectada)
-      const r = await shFicha(c.nick, c.pk, c.conta).catch(e => ({ erro: e.message }));
-      if (r?.erro && /Nenhuma conta conectada/.test(r.erro)) { shFilaFicha.unshift(c); await espera(60000); continue; }
-      await espera(3000);
-    }
-  } finally {
-    shFilaRodando = false;
-  }
-}
-async function shAbrirNoJogo(nick, pk, conta) {
-  const i = await shContaConectada(conta);
-  if (i < 0) return false;
-  select(i);
-  win?.focus();
-  return views[i].webContents.executeJavaScript(`window.__pkmEnviar && window.__pkmEnviar(${JSON.stringify({ t: 'chat.verPokemon', nick, pokemonId: Number(pk) })})`).catch(() => false);
+  x.f = f;
+  shSalvar();
+  shEnviarLogo();
 }
 
 let shEnvioRelogio = null;
@@ -3936,8 +2063,6 @@ function abrirShiny() {
 }
 ipcMain.on('sh:abrir', () => abrirShiny());
 ipcMain.on('sh:retratos', (_e, ids) => shinyPedir(Array.isArray(ids) ? ids.slice(0, 600) : []));
-ipcMain.handle('sh:ficha', (_e, nick, pk, conta) => shFicha(nick, pk, conta));
-ipcMain.handle('sh:abrirNoJogo', (_e, nick, pk, conta) => shAbrirNoJogo(nick, pk, conta));
 ipcMain.on('sh:opcoes', (_e, novo) => {
   const o = shOpcoes();
   if (typeof novo?.avisar === 'string') o.avisar = novo.avisar;
@@ -3947,10 +2072,10 @@ ipcMain.on('sh:opcoes', (_e, novo) => {
   shEnviar();
 });
 
-// Na página de cada conta: junta os anúncios de shiny que a escuta (WS_ESCUTA) entrega e faz o pedido da ficha
+// Na página de cada conta: junta os anúncios de shiny que a escuta (WS_ESCUTA) entrega e as fichas que a pessoa abriu
 const SHINY_SCRIPT = `(() => {
   if (window.__pkmShinyChat) return;
-  const F = [];
+  const F = [], P = [];
   const um = (x, canal) => {
     const s = x && x.shinyCaptura, l = x && x.lendarioCaptura;
     const c = s || (l && l.shiny ? l : null);
@@ -3965,23 +2090,14 @@ const SHINY_SCRIPT = `(() => {
     if (F.length > 600) F.splice(0, F.length - 600);
     if (F.length) console.debug('__pkmShinyFila');
   };
-  window.__pkmShinyTirar = () => F.splice(0);
-  let pedido = null;
-  window.__pkmShinyFicha = (nick, pid) => new Promise(ok => {
-    if (!window.__pkmEnviar) return ok({ erro: 'a conta ainda não conectou ao jogo' });
-    if (pedido) pedido.ok({ erro: 'outro pedido de ficha passou na frente' });
-    const eu = { pid: Number(pid), ok };
-    pedido = eu;
-    window.__pkmEnviar({ t: 'chat.verPokemon', nick: nick, pokemonId: Number(pid), dica: true });
-    setTimeout(() => { if (pedido === eu) { pedido = null; ok({ erro: 'o jogo não respondeu (o pokémon pode ter sido vendido, solto ou trocado)' }); } }, 8000);
-  });
-  window.__pkmShinyFichaResp = m => {
-    const pid = Number((m.pokemon && m.pokemon.id) || m.pokemonId);
-    if (!pedido || pid !== pedido.pid) return;
-    const p = pedido;
-    pedido = null;
-    p.ok(m.pokemon ? { pokemon: m.pokemon } : { erro: 'o pokémon não existe mais (vendido, solto ou trocado)' });
+  window.__pkmShinyFichaVista = m => {
+    const p = m && m.pokemon;
+    if (!p || !p.id || !p.shiny) return;
+    P.push(p);
+    if (P.length > 100) P.shift();
+    console.debug('__pkmShinyFila');
   };
+  window.__pkmShinyTirar = () => ({ anuncios: F.splice(0), fichas: P.splice(0) });
 })();`;
 
 // Na página de cada conta: a fila das vitrines (a escuta WS_ESCUTA chama `vitrine`) e as etiquetas nos cards do Mercado.
@@ -4127,47 +2243,37 @@ const RADAR_SCRIPT = `(() => {
   setInterval(() => { vigiar(); passar(); }, 3000);
 })();`;
 
-// 💲 NA FICHA DO JOGO (07/11/2026, pedido do usuário): ao lado do "Copiar p/ ChatGPT" de qualquer ficha (a sua, a de um
-// anúncio, a do ranking), um "💲 Precificar". Ele aperta o botão do próprio jogo, que copia a ficha em texto, e avisa o
-// app pelo console; o app lê a área de transferência e abre o Precificador com a ficha colada. O Z-Move e o AoE não vêm
-// no texto: saem dos selos da ficha (o cristal /img/itens/zmove/<tipo>.png e o selo .tm-selo.aoe).
+// ---- 💲 O preço dentro da ficha do jogo ----
+// A PESSOA clica no "Copiar p/ ChatGPT" da ficha do jogo; o texto que o próprio jogo copia vai para o app, que mostra o preço ali
+// mesmo, abaixo dos botões. O app não clica em nada da página (27/12/2026): só deixa uma linha dizendo o que fazer. O Z-Move e o AoE
+// não vêm no texto: saem dos selos da ficha (o cristal /img/itens/zmove/<tipo>.png e o selo .tm-selo.aoe).
 const FICHA_PRECO_SCRIPT = `(() => {
   if (window.__pkmFichaPreco) return;
   window.__pkmFichaPreco = true;
-  let espera = null;
+  let ultimo = 0;
   const pegar = texto => {
-    if (!espera || typeof texto !== 'string') return;
-    const p = espera;
-    espera = null;
-    console.debug('__pkmPrecoFicha:' + JSON.stringify({ ...p, texto }));
+    const gpt = document.getElementById('fi-gpt');
+    if (!gpt || typeof texto !== 'string' || Date.now() - ultimo < 400) return; // só com a ficha de um pokémon aberta
+    ultimo = Date.now();
+    const caixa = gpt.closest('[role="dialog"], .dlg, .modal, .fi-ficha, .ficha') || document;
+    const img = caixa.querySelector('.tm-selo img[src*="/zmove/"]');
+    const z = img ? ((img.getAttribute('src') || '').split('/zmove/')[1] || '').split('.')[0] || 'sim' : '';
+    const aoe = !!caixa.querySelector('.tm-selo.aoe');
+    caixaRes('<div style="opacity:.8">Calculando o preço…</div>');
+    console.debug('__pkmPrecoFicha:' + JSON.stringify({ z: z.toUpperCase(), aoe, texto }));
   };
   try {
     const cb = navigator.clipboard, orig = cb.writeText.bind(cb);
-    cb.writeText = t => { pegar(t); return orig(t); };
+    cb.writeText = t => { try { pegar(t); } catch (e) {} return orig(t); };
   } catch (e) {}
   document.addEventListener('copy', () => { const el = document.activeElement; if (el && el.tagName === 'TEXTAREA') pegar(el.value); }, true);
   const por = () => {
     const gpt = document.getElementById('fi-gpt');
     if (!gpt || document.getElementById('pkm-preco')) return;
-    const b = document.createElement('button');
-    b.type = 'button';
+    const b = document.createElement('div');
     b.id = 'pkm-preco';
-    b.className = gpt.className.replace('btn-apagado', '').replace(/ +/g, ' ').trim();
-    b.title = 'Mostra aqui o preço em gemas desta ficha: Vender rápido, Preço justo e Esperar (copia a ficha, como o botão ao lado)';
-    b.innerHTML = '<span>💲 Precificar</span>';
-    b.onclick = ev => {
-      ev.stopPropagation();
-      const caixa = gpt.closest('[role="dialog"], .dlg, .modal, .fi-ficha, .ficha') || document;
-      const img = caixa.querySelector('.tm-selo img[src*="/zmove/"]');
-      const z = img ? ((img.getAttribute('src') || '').split('/zmove/')[1] || '').split('.')[0] || 'sim' : '';
-      const aoe = !!caixa.querySelector('.tm-selo.aoe');
-      caixaRes('<div style="opacity:.8">Calculando o preço…</div>');
-      // O texto é pego na hora em que o jogo copia (a leitura da área de transferência pelo app falhava no jogo de verdade)
-      const pedido = { z: z.toUpperCase(), aoe };
-      espera = pedido;
-      gpt.click();
-      setTimeout(() => { if (espera === pedido) { espera = null; console.debug('__pkmPrecoFicha:' + JSON.stringify(pedido)); } }, 2500);
-    };
+    b.style.cssText = 'flex-basis:100%;grid-column:1/-1;font-size:12px;opacity:.8;margin:2px 0';
+    b.textContent = '💲 Clique no botão de copiar a ficha para ver aqui o preço em gemas';
     gpt.after(b);
   };
   // A caixa do resultado, logo abaixo dos botões, ocupando a linha inteira
@@ -4244,7 +2350,6 @@ function prLerFicha(texto) {
 }
 // Atualizado em 07/11/2026 (pedido do usuário): o preço aparece na própria ficha do jogo; a janela só abre no "Ver detalhes"
 async function prFichaDoJogo(i, json) {
-  if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); }
   let f = {};
   try { f = JSON.parse(json); } catch {}
   const wc = views[i]?.webContents;
@@ -4325,7 +2430,7 @@ function prModelo() {
 }
 function prTreinar(forcar = false) {
   const m = prModelo(), agora = Date.now();
-  if (prTreino || pkmOcupado || !jogoLer() || (!forcar && ((m && agora - m.em < PR_MODELO_MS) || agora - prTreinoTentou < 3600e3))) return;
+  if (prTreino || !jogoLer() || (!forcar && ((m && agora - m.em < PR_MODELO_MS) || agora - prTreinoTentou < 3600e3))) return;
   prTreinoTentou = agora;
   let fim = false;
   const acabou = erro => {
@@ -4354,7 +2459,7 @@ const prOpcoes = () => { cfg.precificador ??= {}; cfg.precificador.unidades ??= 
 function prPrecificar(alvo, leve = false) {
   const c = prCtx();
   if (c.erro) return { erro: c.erro };
-  if (!c.rows.length) return { erro: 'Ainda não há vendas em gemas guardadas. O app começa a ler as vendas do Mercado (pela Conta 1) alguns minutos depois que você abre o Precificador ou o Monitor de Pokémons.' };
+  if (!c.rows.length) return { erro: 'Ainda não há vendas em gemas guardadas pelo Monitor de Pokémons.' };
   const cal = prCalibLer();
   try {
     const ivs = typeof alvo?.ivs === 'string' ? PR.ivsDeTexto(alvo.ivs) : alvo?.ivs;
@@ -4435,7 +2540,7 @@ function prEnviar() {
     erro: c.erro || '', vendas: c.rows?.length ?? 0, aprox: c.rows?.filter(r => r.aprox).length ?? 0, pulou: c.pulou ?? {},
     primeira: c.rows?.length ? Math.min(...c.rows.map(r => r.at)) : null, ultima: c.rows?.length ? Math.max(...c.rows.map(r => r.at)) : null,
     calib: cal, calibrando: prCalibrando, calibProg: prCalibProg, unidades: prOpcoes().unidades,
-    completar: { faltam, feitas: p.completar?.linhas ?? 0, rodando: pkmCompletando, desligado: 'edição de venda' }
+    faltam
   });
 }
 function prJogoEnviar() {
@@ -4449,7 +2554,6 @@ function prJogoEnviar() {
   prWin.webContents.send('prjogo', d ? { em: d.em, especies, icones: ico ? { ...d.icones, png: ico } : null, sprites: spr ? { ...d.sprites, png: spr } : null } : null);
 }
 function abrirPrecificador() {
-  if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); }
   if (prWin && !prWin.isDestroyed()) { if (prWin.isMinimized()) prWin.restore(); return prWin.focus(); }
   prWin = new BrowserWindow({
     width: 1280, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
@@ -4477,7 +2581,7 @@ function ecEnviar() {
   const dias = Object.keys(p.diario ?? {}).sort().slice(-8); // o diário dos itens: o porquê das stones ficarem fora
   ecWin.webContents.send('ecstate', {
     precos: { atual: p.atual ?? null, nomes: p.nomes, diario: Object.fromEntries(dias.map(d => [d, p.diario[d]])) },
-    pk: { vendas: k.vendas.filter(v => v[1] >= corte).map(pkmCurta), especies: k.especies, gradeAtual: k.gradeAtual }
+    pk: { vendas: k.vendas.filter(v => v[1] >= corte).map(pkmCurta), especies: k.especies }
   });
 }
 function abrirEconomia() {
@@ -4495,24 +2599,14 @@ function abrirEconomia() {
 
 // ---------- 🧾 Gastos dos jogadores (20/12/2026, pedido do dono) ----------
 // Quanto cada jogador gasta no Mercado, e cada compra. A conta e o banco moram em gastos.js e gastos-db.js; as compras chegam
-// das leituras que o Monitor de Pokémons e o Monitor de Preços já fazem (pkmColetarVendas, vendLerNovas, vendLerFila).
+// das páginas da Tabela de preços que a pessoa abre no jogo (mkColher).
 const GT = require('./gastos.js');
-function abrirGastos(nome) { if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); } GT.abrir(nome); }
+function abrirGastos(nome) { GT.abrir(nome); }
 // O mesmo nome tirando números, símbolos e sufixo de conta reserva (a 1ª regra de pkmMarcarTransferencias)
 const mesmaPessoa = (a, b) => { const ra = raizConta(a), rb = raizConta(b); return a === b || (ra.length >= 4 && ra === rb); };
 function gastosLigar() {
-  GT.ligar({ cfg, saveCfg, appLog, janelaPrincipal: () => win, pkmLer, pkmPedir, mesmaPessoa, qtdDe: vendQtd,
-    // O histórico dos itens só anda com a Conta 1 no jogo e os dois monitores parados
-    podeHistorico: () => !vendOcupado && !pkmOcupado && !precoColetando && !vendEstado(precosLer()).fila.length && !semJogo(), seq: () => ++pkmSeq, nicks: async () => [...await dcNossos()], marcasAoLer: () => pkmMarcasAoLer.splice(0),
-    // [item, moeda] do que mais movimenta para o que menos, sem as pedras
-    itensDoHistorico: () => {
-      const p = precosLer(), l = [];
-      for (const [id, x] of Object.entries(p.atual?.itens ?? {})) {
-        if (ehStone(p.nomes[id])) continue;
-        for (const [moeda, c] of Object.entries(COL_PRECO)) if (x[c.uni]) l.push([Number(id), moeda, (x[c.med] || 0) * x[c.uni] * (moeda === 'orb' ? 6e6 : 1)]);
-      }
-      return l.sort((a, b) => b[2] - a[2]).map(x => [x[0], x[1]]);
-    },
+  GT.ligar({ cfg, saveCfg, appLog, janelaPrincipal: () => win, pkmLer, mesmaPessoa,
+    nicks: async () => [...await dcNossos()], marcasAoLer: () => pkmMarcasAoLer.splice(0),
     // Os nomes e os desenhos, para a janela: espécies (com o lugar na folha de ícones) e itens
     nomes: () => {
       const d = jogoLer(), p = precosLer(), esp = { ...pkmLer().especies }, lugar = {};
@@ -4719,7 +2813,7 @@ function huRitmoEnviar() {
 function abrirHunts({ oculta = false } = {}) {
   if (huWin && !huWin.isDestroyed()) {
     if (oculta) return;
-    if (!huWin.isVisible()) huWin.show(); // estava aberta escondida pela Caça do Top Catch
+    if (!huWin.isVisible()) huWin.show(); // estava aberta escondida pela ida sozinha à melhor hunt
     if (huWin.isMinimized()) huWin.restore();
     return huWin.focus();
   }
@@ -4743,7 +2837,7 @@ function abrirHunts({ oculta = false } = {}) {
   if (d?.v !== JOGO_VERSAO) jogoMontar(true);
 }
 // O "Ir" da Melhor hunt (20/11/2026, pedido do usuário): leva a conta escolhida na janela para a hunt, pelo MESMO
-// caminho da 🏆 Caça do Top Catch: a foto da conta (__pkmTc: conexão, nível, trava do combate, tempo entre trocas) e o
+// caminho da ida sozinha: a foto da conta (__pkmFoto: conexão, nível, trava do combate, tempo entre trocas) e o
 // pedido do botão "Caçar" do mapa (hunt.select). Uma troca só, na mão da pessoa: com uma trava valendo, não pede nada
 // e diz quanto falta. Espera o jogo confirmar (a conta aparece na hunt) ou o erro que ele mandar.
 const HU_TESTE = process.env.PKM_HU_TESTE === '1';
@@ -4754,11 +2848,9 @@ async function huIr(i, slug) {
   if (!(Number.isInteger(i) && i >= 0 && i < TOTAL) || typeof slug !== 'string' || !slug) return { ok: false, msg: 'pedido inválido' };
   const nome = cfg.names[i] || `Conta ${i + 1}`;
   if (huIndo.has(i)) return { ok: false, msg: `a ${nome} já está indo para uma hunt; espere a resposta` };
-  const c = tcCfg();
-  if (c.ligado && c.conta === i) return { ok: false, msg: `a Caça do Top Catch está ligada na ${nome} e troca de hunt sozinha; desligue a caça antes` };
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed() || wc.isLoading()) return { ok: false, msg: `a ${nome} ainda está carregando o jogo` };
-  const foto = () => Promise.race([wc.executeJavaScript('window.__pkmTc ? window.__pkmTc() : null'), espera(8000).then(() => null)]).catch(() => null);
+  const foto = () => Promise.race([wc.executeJavaScript('window.__pkmFoto ? window.__pkmFoto() : null'), espera(8000).then(() => null)]).catch(() => null);
   huIndo.add(i);
   try {
     const r = await foto();
@@ -4770,7 +2862,7 @@ async function huIr(i, slug) {
     if (r.huntSlug === slug && !r.noCentro) return { ok: true, msg: `a ${nome} já está em ${h.nome}` };
     if (r.ocupada) return { ok: false, msg: `a ${nome} está em ${r.ocupada}; saia de lá antes` };
     // A trava do combate renova a cada luta (sempre "falta 2 s"): em vez de recusar, espera a brecha entre uma luta e a
-    // outra, como a Caça do Top Catch faz, por até HU_ESPERA_MS (22/11/2026: o Ir recusava sempre).
+    // outra, por até HU_ESPERA_MS (22/11/2026: o Ir recusava sempre).
     const desde = Date.now();
     let f = r;
     while (f.travaMs > 0 || f.trocaLivreMs > 0) {
@@ -4786,7 +2878,7 @@ async function huIr(i, slug) {
       f = n;
     }
     const em = Date.now();
-    const foi = await wc.executeJavaScript(`!window.__pkmEu?.torre && window.__pkmEnviar(${JSON.stringify({ t: 'hunt.select', slug })})`).catch(() => false);
+    const foi = await wc.executeJavaScript(`!!window.__pkmIrPara && window.__pkmIrPara(${JSON.stringify(slug)})`).catch(() => false);
     if (!foi) return { ok: false, msg: `não consegui falar com o jogo da ${nome}` };
     appLog(`melhor hunt: ${nome} pediu para ir a ${h.nome}`);
     while (Date.now() - em < HU_CONFIRMA_MS) {
@@ -4809,31 +2901,7 @@ async function huIr(i, slug) {
   }
 }
 ipcMain.handle('hu:ir', (_e, i, slug) => huIr(i, slug));
-// 📖 Abre a ficha de uma espécie na Pokédex do jogo, na tela da conta (11/12/2026, pedido do dono). O mesmo caminho do link
-// de Pokédex do chat (um `.m-dex-link` clicado dentro de #chat-msgs, que o jogo trata abrindo a ficha da espécie). Só abre
-// a tela do jogo: não pede nada ao servidor. A janela do Melhor hunt minimiza para a ficha aparecer (ela fica por cima).
-ipcMain.handle('hu:dex', async (_e, i, sp) => {
-  i = Number(i); sp = Number(sp);
-  const wc = views[i]?.webContents;
-  if (!Number.isSafeInteger(sp) || sp <= 0) return { ok: false, msg: 'espécie desconhecida' };
-  if (!wc || wc.isDestroyed()) return { ok: false, msg: 'a conta não está aberta' };
-  const ok = await wc.executeJavaScript(`(() => {
-    const box = document.querySelector('#chat-msgs');
-    if (!box) return false;
-    const a = document.createElement('span');
-    a.className = 'm-dex-link'; a.dataset.especie = '${sp}'; a.style.display = 'none';
-    box.appendChild(a); a.click(); a.remove();
-    return true;
-  })()`).catch(() => false);
-  if (!ok) return { ok: false, msg: 'a conta ainda não carregou o jogo' };
-  select(i);
-  if (win.isMinimized()) win.restore();
-  if (huWin && !huWin.isDestroyed()) huWin.minimize();
-  win.focus();
-  return { ok: true };
-});
 // Onde a conta está agora (leve, a cada 4 s com a janela aberta): se mudou desde a última leitura, a janela refaz a conta.
-// 30/11/2026: depois de sair da hunt pelo jogo, o Ir dela ficava desligado ("já está aqui") até o próximo recálculo.
 ipcMain.handle('hu:onde', async (_e, i) => {
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed() || wc.isLoading()) return null;
@@ -4865,7 +2933,7 @@ async function eqDados() {
   }
   return { nomes: cfg.names.slice(0, TOTAL), especies, anuncios, reais: etTodos(), flags: boa.flags, matriz: boa.matriz, passivas: boa.passivas, regras: boa.regras,
     contas: contas.map(c => ({ erro: c.erro || '', nick: c.nick || '', lista: c.lista || null, torneios: c.torneios || [] })),
-    passados: [...etOficiais(), ...(contas.find(c => c.passados?.length)?.passados || [])].map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
+    passados: (contas.find(c => c.passados?.length)?.passados || []).map(t => { let n = 0; try { n = fs.readdirSync(etPasta(t.id)).filter(f => f.endsWith('.json.gz')).length; } catch {} return { ...t, guardadas: n }; }) };
 }
 function abrirEquipes() {
   if (eqWin && !eqWin.isDestroyed()) { if (eqWin.isMinimized()) eqWin.restore(); return eqWin.focus(); }
@@ -4934,32 +3002,6 @@ async function pvpDados(nick, forcar) {
 }
 ipcMain.handle('eq:pvp', (_e, nick, forcar) => pvpDados(nick, !!forcar));
 ipcMain.handle('eq:dados', () => eqDados());
-// 🛒 Só à venda (11/12/2026, pedido do dono): os anúncios de uma espécie AGORA no Mercado, pela Conta 1 (as 24 mais baratas
-// que passam nos filtros do próprio servidor: potência e shiny). A janela pede uma espécie de cada vez, com 1,2 s entre elas.
-ipcMain.handle('eq:vendaDe', async (_e, especie, f) => {
-  especie = Number(especie);
-  if (!(especie > 0)) return { erro: 'espécie inválida' };
-  for (let k = 0; pkmOcupado && k < 30; k++) await espera(1000);
-  if (pkmOcupado) return { erro: 'o Monitor de Pokémons está usando o Mercado agora; tente de novo em instantes' };
-  if (await pkmMercadoAberto()) return { erro: 'o Mercado está aberto na tela da Conta 1; feche para a busca não trocar a página que você está vendo' };
-  const fs_ = {};
-  if (f?.potMin > 1) fs_.potenciaMin = Math.round(f.potMin);
-  if (f?.potMax < 5) fs_.potenciaMax = Math.round(f.potMax);
-  if (f?.soShiny) fs_.soShiny = true;
-  pkmOcupado = true;
-  try {
-    const r = await pkmPedir({ t: 'market.listar', tipo: 'pokemon', moeda: '', busca: '', ordem: 'baratos', criterios: [], elementos: [], pagina: 0, especieId: especie, ...fs_ }, 'vitrine');
-    if (r?.erro) return { erro: pkmErroDaConta(r.erro) };
-    const lista = [];
-    for (const l of r.linhas || []) {
-      if (l.tipo !== 'pokemon' || !l.ficha) continue;
-      const a = rdCompactar(l);
-      if (a.especie !== especie || !a.ivs || !(a.qualidade > 0) || !(a.preco > 0)) continue;
-      lista.push({ id: a.id, preco: a.preco, moeda: a.moeda, sp: a.especie, lv: a.nivel, shiny: a.shiny, pot: a.potencia || 1, q: a.qualidade, ivs: Object.fromEntries(IV_CHAVES.map((k, j) => [k, a.ivs[j]])), z: a.z, aoe: a.aoe, ref: null, temRef: false, nota: a.nota, compravelEm: a.compravelEm });
-    }
-    return { lista, total: Number(r.total) || lista.length };
-  } finally { await espera(1200); pkmOcupado = false; }
-});
 // O preço do meio, em gemas, das vendas de P3 e P4 sem shiny nem TM de 14 dias para cá, de cada espécie pedida
 ipcMain.handle('eq:precos', (_e, ids) => {
   const quer = new Set((Array.isArray(ids) ? ids : []).slice(0, 10).map(Number)), desde = Date.now() - 14 * 864e5, g = {};
@@ -4967,60 +3009,10 @@ ipcMain.handle('eq:precos', (_e, ids) => {
   return Object.fromEntries(Object.entries(g).map(([id, l]) => [id, { med: l.sort((a, b) => a - b)[l.length >> 1], n: l.length }]));
 });
 
-// ---- 📚 Estudo dos torneios (03/12/2026, pedido do dono): guarda no PC a chave, os times do pódio e os replays dos torneios da
-// comunidade que já acabaram (o jogo os mostra a qualquer um por 1 dia). Um pedido a cada 2 s, só quando a pessoa clica; o que
-// já foi baixado não é pedido de novo. Fica em torneios/<id>/ na pasta de dados.
-// Desde 07/12/2026 também os campeonatos oficiais (Amador e Mundial), de id = a data: as mesmas lutas do PvP Ranqueado
-const ET_ENTRE_MS = 2000, ET_ID = /^(?:tc-[1-9]\d{0,11}|20\d\d-[01]\d-[0-3]\d)$/, ET_PARTIDA = /^(?:[VP]\d{1,2}-\d{1,4}|GF\d?)$/;
-const etOficial = id => /^\d/.test(id);
+// ---- 📚 Estudo dos torneios (03/12/2026, pedido do dono): os times do pódio e os replays já guardados em torneios/<id>/ na pasta de
+// dados. SÓ LEITURA (27/12/2026): o app não baixa mais replays do jogo.
+const ET_ID = /^(?:tc-[1-9]\d{0,11}|20\d\d-[01]\d-[0-3]\d)$/;
 const etPasta = id => path.join(app.getPath('userData'), 'torneios', id);
-let etRodando = null;
-const etEnviar = () => { if (eqWin && !eqWin.isDestroyed()) eqWin.webContents.send('etestado', etRodando ? { ...etRodando, parar: undefined } : null); };
-async function etPedir(msg, tipo, chave) {
-  const i = await shContaConectada();
-  if (i < 0) return { erro: 'nenhuma conta conectada' };
-  return Promise.race([views[i].webContents.executeJavaScript(`window.__pkmEstudoPedir ? window.__pkmEstudoPedir(${JSON.stringify(msg)}, ${JSON.stringify(tipo)}, ${JSON.stringify(chave)}) : null`), espera(20000).then(() => null)])
-    .then(r => r || { erro: 'a página do jogo não respondeu' }, e => ({ erro: e.message }));
-}
-async function etBaixar(id) {
-  if (!ET_ID.test(id) || etRodando) return;
-  const p = etPasta(id), zlib = require('zlib');
-  fs.mkdirSync(p, { recursive: true });
-  etRodando = { id, feito: 0, total: 0, txt: 'lendo a chave…', parar: false };
-  etEnviar();
-  let fim = '';
-  try {
-    const tp = etOficial(id) ? 'campeonato' : 'comunidade';
-    const r = await etPedir({ t: tp + '.info', id }, 'info', id);
-    if (!r.ok) throw new Error(r.erro);
-    const { lista, eu, criador, ...info } = r.ok;
-    fs.writeFileSync(path.join(p, 'info.json'), JSON.stringify(info));
-    const L = (info.partidas || []).filter(x => x.temReplay && ET_PARTIDA.test(x.id)), falta = L.filter(x => !fs.existsSync(path.join(p, x.id + '.json.gz')));
-    Object.assign(etRodando, { total: L.length, feito: L.length - falta.length, txt: 'baixando as lutas' });
-    etEnviar();
-    let erros = 0;
-    // As finais primeiro: se parar no meio, ficam as lutas dos melhores
-    falta.sort((a, b) => (b.onda || 0) - (a.onda || 0));
-    for (const x of falta) {
-      if (etRodando.parar) { fim = 'parado'; break; }
-      await espera(ET_ENTRE_MS);
-      const f = await etPedir({ t: tp + '.fita', id, partida: x.id }, 'fita', x.id);
-      if (!f.ok) { if (++erros >= 5) throw new Error(f.erro); await espera(5000); continue; }
-      erros = 0;
-      const arq = path.join(p, x.id + '.json.gz');
-      fs.writeFileSync(arq + '.novo', zlib.gzipSync(JSON.stringify(f.ok)));
-      fs.renameSync(arq + '.novo', arq);
-      etRodando.feito++;
-      etEnviar();
-    }
-    if (!L.length && info.campeonato?.replaysAbertos === false) fim = 'os replays deste já fecharam (o jogo só mostra até fecharem as inscrições do campeonato seguinte); a chave ficou guardada';
-    fim ||= `pronto: ${etRodando.feito} de ${L.length} lutas guardadas`;
-  } catch (e) { fim = `parou: ${e.message}`; }
-  appLog(`estudo: ${id} ${fim}`);
-  etRodando = { ...etRodando, acabou: true, txt: fim };
-  etEnviar();
-  etRodando = null;
-}
 // Os times de um torneio baixado, com as vitórias de cada um, num arquivo só (times.json): ler 400 replays toda vez demora
 function etTimes(id) {
   const p = etPasta(id), zlib = require('zlib');
@@ -5050,34 +3042,19 @@ function etTodos() {
   try { l = fs.readdirSync(path.join(app.getPath('userData'), 'torneios')).filter(x => ET_ID.test(x)); } catch {}
   return l.map(id => { try { return etTimes(id); } catch { return null; } }).filter(Boolean);
 }
-// Os campeonatos oficiais que já acabaram: Amador todo dia 15 (desde 10/2026) e Mundial no último dia do mês (desde 09/2026), à meia-noite de Brasília
-function etOficiais() {
-  const out = [], agora = Date.now(), d2 = n => String(n).padStart(2, '0');
-  for (let k = 0; k < 4; k++) {
-    const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - k);
-    const a = d.getUTCFullYear(), m = d.getUTCMonth() + 1, ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
-    for (const [tipo, dia, desde] of [['Amador', 15, 2026 * 12 + 10], ['Mundial', ultimo, 2026 * 12 + 9]]) {
-      const n = a * 12 + m - desde + 1, id = `${a}-${d2(m)}-${d2(dia)}`, lutasEm = Date.parse(`${id}T03:00:00Z`);
-      if (n >= 1 && lutasEm < agora - 36e5) out.push({ id, nome: `Campeonato ${tipo} #${n}`, lutasEm, inscritos: 0, replays: true, campeao: '', regras: {} });
-    }
-  }
-  return out.sort((x, y) => y.lutasEm - x.lutasEm);
-}
-ipcMain.on('et:baixar', (_e, id) => { etBaixar(String(id)); });
-ipcMain.on('et:parar', () => { if (etRodando) etRodando.parar = true; });
 
 // ---------- 🗼 Painel da Torre Eterna (02/12/2026, pedido do dono) ----------
 // Chefes de hoje e de amanhã, até que andar a equipe de cada conta deve aguentar (simulado na janela, torre.html), o ganho
 // esperado com os preços do Monitor de Preços e quem ainda não entrou. Só consulta: quem entra na Torre é a pessoa.
 let trWin = null, trAvisou = 0, trConferindo = false;
-async function trColher(i, pedir) {
+async function trColher(i) {
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed() || wc.isLoading()) return { erro: 'a conta ainda está carregando o jogo' };
-  const r = await Promise.race([wc.executeJavaScript(`window.__pkmTorre ? window.__pkmTorre(${!!pedir}) : null`), espera(10000).then(() => null)]).catch(e => ({ erro: e.message }));
+  const r = await Promise.race([wc.executeJavaScript(`window.__pkmTorre ? window.__pkmTorre() : null`), espera(10000).then(() => null)]).catch(e => ({ erro: e.message }));
   return r || { erro: 'a conta ainda não entrou no jogo' };
 }
-async function trDados(pedir) {
-  const contas = await Promise.all(Array.from({ length: TOTAL }, (_, i) => trColher(i, pedir)));
+async function trDados() {
+  const contas = await Promise.all(Array.from({ length: TOTAL }, (_, i) => trColher(i)));
   const p = precosLer(), itens = p.atual?.itens || p.registros.at(-1)?.itens || {}, precos = {}, nomes = {};
   for (const c of contas) for (const l of Object.values(c.drops || {})) for (const d of l) nomes[d.itemId] = d.nome;
   for (const c of contas) if (c.tokenId) nomes[c.tokenId] = 'Boss Token';
@@ -5089,7 +3066,7 @@ async function trDados(pedir) {
     for (const r of [c.hoje, c.amanha]) for (const a of r?.andares || []) for (const id of [...a.especies, ...a.chefes, ...a.acompanhantes]) quer.add(id);
   }
   for (const id of quer) { const e = d?.especies?.[id]; if (e) especies[id] = { n: e.n, t: e.t, b: e.b, g: e.g, l: e.l }; }
-  return { nomes: cfg.names.slice(0, TOTAL), contas, precos, especies, avisar: cfg.torre?.avisar !== false };
+  return { nomes: cfg.names.slice(0, TOTAL), contas, precos, especies, avisar: cfg.torre?.avisar !== false, avisarPasse: psAvisa() };
 }
 function abrirTorre() {
   if (trWin && !trWin.isDestroyed()) { if (trWin.isMinimized()) trWin.restore(); return trWin.focus(); }
@@ -5102,62 +3079,10 @@ function abrirTorre() {
   trWin.on('closed', () => { trWin = null; });
 }
 ipcMain.on('tr:abrir', () => abrirTorre());
-ipcMain.handle('tr:dados', (_e, pedir) => trDados(!!pedir));
+ipcMain.handle('tr:dados', () => trDados());
 ipcMain.on('tr:avisar', (_e, liga) => { (cfg.torre ??= {}).avisar = !!liga; saveCfg(); });
-// 🔴 Beast Ball na Torre (14/12/2026): por conta, em cfg.torre.beast[i]; soFalta em cfg.torre.beastSoFalta (padrão: só as que
-// faltam no Top Catch da semana). A cada 3 s olha as contas ligadas (window.__pkmBeast decide e manda o auto.set); desligar o modo com a
-// Beast Ball ligada devolve as bolas de antes na hora.
-const bbTxt = Array.from({ length: TOTAL }, () => ''), bbVisto = Array.from({ length: TOTAL }, () => '');
-let bbRodando = false;
-const bbLigada = i => !!cfg.torre?.beast?.[i];
-const bbSoFalta = () => cfg.torre?.beastSoFalta !== false;
-function bbEnviar() {
-  if (trWin && !trWin.isDestroyed()) trWin.webContents.send('trbeast', { ligada: Array.from({ length: TOTAL }, (_, i) => bbLigada(i)), soFalta: bbSoFalta(), txt: bbTxt.slice() });
-}
-async function bbConta(i, desligar) {
-  const wc = views[i]?.webContents, nome = cfg.names[i] || `Conta ${i + 1}`;
-  if (!wc || wc.isDestroyed() || wc.isLoading()) { bbTxt[i] = 'esperando o jogo carregar'; return; }
-  const r = await Promise.race([wc.executeJavaScript(`window.__pkmBeast ? window.__pkmBeast(${bbSoFalta()}, ${!!desligar}) : null`), espera(8000).then(() => null)]).catch(e => ({ erro: e.message }));
-  if (!r?.pronto) { bbTxt[i] = r?.erro ? `erro: ${r.erro}` : 'esperando a conta entrar no jogo'; return; }
-  const nm = id => jogoLer()?.especies?.[id]?.n || `#${id}`;
-  const alvos = (r.alvos || []).map(a => nm(a.id) + (a.tem ? ' (já pegou na semana)' : '')).join(', ');
-  if (r.acao === 'ligou') {
-    appLog(`beast ball: ${nome} no andar ${r.andar} da Torre, liguei só a Beast Ball (${alvos}); antes: bolas ${r.antes.join(',') || 'nenhuma'}`);
-    if (Notification.isSupported()) new Notification({ title: `🔴 Beast Ball ligada na ${nome}`, body: `Andar ${r.andar}: ${alvos}.${r.lancando ? '' : ' O Lançar até Capturar e o Lançar sem Parar estão desligados.'}` }).show();
-  } else if (r.acao === 'desligou') appLog(`beast ball: ${nome} ${r.motivo}, voltei as bolas ${r.antes.join(',') || 'nenhuma'}`);
-  if (r.erro) bbTxt[i] = `erro: ${r.erro}`;
-  else if (desligar) bbTxt[i] = '';
-  else if (r.ligada) bbTxt[i] = `🔴 Beast Ball ligada no andar ${r.andar}: ${alvos || '…'}${r.lancando ? '' : ' · ⚠ o lançamento automático está desligado'}`;
-  else if (r.andar == null) bbTxt[i] = 'fora da Torre: esperando entrar';
-  else if (r.esperaLista) bbTxt[i] = `andar ${r.andar}: pedindo ao jogo a lista do Top Catch da semana`;
-  else if (r.semBola) bbTxt[i] = `andar ${r.andar}: ${alvos}, mas a conta não tem Beast Ball`;
-  else bbTxt[i] = `andar ${r.andar}: nenhum pokémon fora do seu alcance`;
-  // Por que cada um dos outros ficou de fora (14/12/2026: no andar 16 o Wiglett e o Wugtrio não ligaram e não dava para saber)
-  const fora = (r.fora || []).map(f => `${nm(f.id)} ${f.hunt ? `aparece em ${f.hunt}` : 'já pegou no Top Catch da semana'}`).join('; ');
-  if (fora && r.andar != null && !r.erro) bbTxt[i] += ` · fora: ${fora} · treinador Nv ${r.nivel}`;
-  const chaveAndar = `${r.andar}|${fora}`;
-  if (fora && r.andar != null && bbVisto[i] !== chaveAndar) { bbVisto[i] = chaveAndar; appLog(`beast ball: ${nome} andar ${r.andar}, não ligou para: ${fora} (treinador Nv ${r.nivel})`); }
-}
-async function bbTick() {
-  if (bbRodando || !cfg.torre?.beast?.some(Boolean)) return;
-  bbRodando = true;
-  try { for (let i = 0; i < TOTAL; i++) if (bbLigada(i)) await bbConta(i, false); } finally { bbRodando = false; bbEnviar(); }
-}
-setInterval(() => { bbTick().catch(e => appLog(`beast ball: ${e.message}`)); }, 3000);
-ipcMain.on('tr:beast', async (_e, i, liga) => {
-  i = Number(i);
-  if (!(Number.isInteger(i) && i >= 0 && i < TOTAL)) return;
-  const t = (cfg.torre ??= {});
-  t.beast = Array.from({ length: TOTAL }, (_, k) => k === i ? !!liga : !!t.beast?.[k]);
-  saveCfg();
-  appLog(`beast ball: ${cfg.names[i] || `Conta ${i + 1}`} ${liga ? 'ligou' : 'desligou'} o modo da Torre`);
-  if (!liga) { while (bbRodando) await espera(100); bbRodando = true; try { await bbConta(i, true); } finally { bbRodando = false; } }
-  bbEnviar();
-});
-ipcMain.on('tr:beastSoFalta', (_e, v) => { (cfg.torre ??= {}).beastSoFalta = !!v; saveCfg(); bbEnviar(); });
-ipcMain.on('tr:beastPedir', () => bbEnviar());
-// O aviso: uma vez por dia, entre 60 e 10 min antes da virada, com as contas que ainda não entraram. Fora dessa
-// faixa não pede nada ao jogo. A virada é às 18:00 de Brasília (21:00 UTC).
+// O aviso: uma vez por dia, entre 60 e 10 min antes da virada, com as contas que ainda não entraram. Não
+// pergunta nada ao jogo. A virada é às 18:00 de Brasília (21:00 UTC).
 async function trTalvezAvisar() {
   if (cfg.torre?.avisar === false || trConferindo || !Notification.isSupported()) return;
   const DIA = 864e5, virada = Math.ceil((Date.now() - 21 * 3600e3) / DIA) * DIA + 21 * 3600e3, falta = virada - Date.now();
@@ -5166,83 +3091,73 @@ async function trTalvezAvisar() {
   try {
     const contas = [];
     for (let i = 0; i < TOTAL; i++) {
-      const c = await trColher(i, true);
-      if (c.info?.ligada && !c.info.usada && !c.info.ativa && !c.dentro && c.tokens > 0) contas.push(cfg.names[i]);
+      const c = await trColher(i);
+      // Sem a janela da Torre aberta hoje no jogo, `info` é null: o app não pergunta, só não viu a conta entrar
+      if (c.erro || c.dentro || c.esteveHoje || !(c.tokens > 0)) continue;
+      if (!c.info || (c.info.ligada && !c.info.usada && !c.info.ativa)) contas.push(cfg.names[i]);
     }
     trAvisou = virada;
     if (!contas.length) return;
     appLog(`torre: avisei que falta entrar: ${contas.join(', ')}`);
-    const n = new Notification({ title: '🗼 A Torre renova às 18:00', body: `Ainda não entrou hoje: ${contas.join(', ')}.` });
+    const n = new Notification({ title: '🗼 A Torre renova às 18:00', body: `O app não viu entrar hoje: ${contas.join(', ')}.` });
     dcAviso('lembretes', n.title, n.body);
     n.on('click', () => abrirTorre());
     n.show();
   } finally { trConferindo = false; }
 }
 
-// ---------- 🎟 Passe de Batalha automático (07/12/2026, pedido do dono) ----------
-// Com a caixa marcada na janela 🛒, a cada 10 min o app lê o passe de cada conta (window.__pkmPasse) e, se o dia ainda
-// não foi resgatado (ou se o Premium do dia ficou pendente, para quem já tem o Premium), manda o mesmo resgate do botão
-// "Resgatar o dia". O dia do passe vira à meia-noite de Brasília. Só resgata: não compra o Premium nem gasta nada.
-// No máximo 3 tentativas por conta e por dia, 20 min entre elas. Liga por conta em cfg.passe.contas[i].
-const psTentou = new Map(); // "conta|dia|free/vip" -> { n, em }
-const psUlt = [];           // o último resgate de cada conta, para a janela
-let psRodando = false;
-function psCfg() { const p = (cfg.passe ??= {}); if (!Array.isArray(p.contas)) p.contas = []; return p; }
-const psLer = (wc, js, ms) => Promise.race([wc.executeJavaScript(js), espera(ms).then(() => null)]).catch(e => ({ erro: e.message }));
-async function psRodar() {
-  const P = psCfg();
-  if (psRodando || !P.contas.some(Boolean)) return;
-  psRodando = true;
+
+// ---------- 🎟 Lembrete do Passe de Batalha ----------
+// SÓ LEITURA (27/12/2026): quem resgata o dia é a pessoa, no jogo. O app só olha o passe que o jogo já mandou no estado de cada
+// conta (window.__pkmPasse) e, se o dia ainda não foi resgatado, avisa: uma vez a partir das 9h e outra a partir das 22h.
+const psAvisou = new Set(); // "dia|manha" e "dia|noite"
+const psAvisa = () => cfg.passe?.avisar !== false;
+let psConferindo = false;
+async function psTalvezAvisar() {
+  if (!psAvisa() || psConferindo || !Notification.isSupported()) return;
+  const h = new Date().getHours();
+  if (h < 9) return;
+  psConferindo = true;
   try {
+    const pend = [];
+    let dia = '';
     for (let i = 0; i < TOTAL; i++) {
       const wc = views[i]?.webContents;
-      if (!P.contas[i] || !wc || wc.isDestroyed() || wc.isLoading()) continue;
-      const st = await psLer(wc, 'window.__pkmPasse ? window.__pkmPasse() : null', 10000);
+      if (!wc || wc.isDestroyed() || wc.isLoading()) continue;
+      const st = await rodarNaPagina(wc, 'window.__pkmPasse ? window.__pkmPasse() : null', 10000);
       if (!st || st.erro || st.nivel < st.nivelMin) continue;
-      const tipo = !st.jaPegouHoje ? 'free' : st.vipPendenteHoje ? 'vip' : '';
-      if (!tipo) continue;
-      const k = `${i}|${st.dia}|${tipo}`, t = psTentou.get(k) || { n: 0, em: 0 };
-      if (t.n >= 3 || Date.now() - t.em < 20 * 60000) continue;
-      psTentou.set(k, { n: t.n + 1, em: Date.now() });
-      const r = await psLer(wc, 'window.__pkmPasseResgatar ? window.__pkmPasseResgatar() : null', 15000);
-      const dia = r?.ok?.degrau ?? st.degrau;
-      const txt = r?.ok ? `resgatei o dia ${dia} do passe${tipo === 'vip' ? ' (Premium)' : ''}` : `o resgate do passe não saiu (${r?.erro || 'sem resposta'})`;
-      if (r?.ok) psTentou.set(k, { n: 3, em: Date.now() });
-      psUlt[i] = { em: Date.now(), txt, ok: !!r?.ok };
-      appLog(`passe: ${cfg.names[i] || 'conta ' + (i + 1)} ${txt}`);
-      repEnviar();
-      await espera(3000);
+      dia = st.dia || dia;
+      if (!st.jaPegouHoje || st.vipPendenteHoje) pend.push(i);
     }
-  } finally { psRodando = false; }
+    const chave = `${dia}|${h >= 22 ? 'noite' : 'manha'}`;
+    if (!dia || !pend.length || psAvisou.has(chave)) return;
+    psAvisou.add(chave);
+    const n = new Notification({ title: '🎟 Passe de Batalha: falta resgatar o dia', body: pend.map(i => cfg.names[i]).join(', ') });
+    appLog(`passe: lembrei de ${n.body}`);
+    dcAviso('lembretes', n.title, n.body);
+    n.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); select(pend[0]); });
+    n.show();
+  } finally { psConferindo = false; }
 }
-ipcMain.on('passe:salvar', (_e, i, ligado) => {
-  i = Number(i);
-  if (!(i >= 0 && i < TOTAL)) return;
-  psCfg().contas[i] = !!ligado;
-  saveCfg();
-  repEnviar();
-  if (ligado) setTimeout(() => psRodar().catch(e => appLog(`passe: ${e.message}`)), 1500);
-});
+ipcMain.on('passe:avisar', (_e, liga) => { (cfg.passe ??= {}).avisar = !!liga; saveCfg(); });
 
 // ---------- 🔔 Avisos no Discord (09/12/2026, pedido do dono, ideia vinda do Hubzy) ----------
 // A pessoa cria um webhook num canal do Discord dela (Editar canal → Integrações → Webhooks), cola o link na janela 🔔
 // e escolhe quais avisos quer. O app manda para lá os mesmos avisos que mostra no Windows (cada tipo ligado à parte) e
-// três que só existem aqui: shiny pego pelas suas contas, mensagem privada recebida e compra do Sniper. Sem servidor
+// dois que só existem aqui: shiny pego pelas suas contas, e mensagem privada recebida. Sem servidor
 // nosso: o PC fala direto com o Discord. Um envio a cada 2,5 s no máximo (o Discord aceita 30 por minuto por webhook),
 // e menção nenhuma (@everyone escrito numa mensagem privada não chama ninguém).
 const DC_TIPOS = [
   ['shinyMeu', '✨ Shiny pego pelas suas contas', true],
   ['dm', '💬 Mensagem privada recebida', true],
-  ['sniper', '🎯 Compra do Sniper', true],
-  ['voto', '🗳 Voto liberado no IdleHub', true],
   ['parou', '🛟 Conta caiu ou travou', true],
-  ['lembretes', '🗼 Lembretes da Torre, da Prey e do Top Catch', true],
-  ['mercado', '📡 Oportunidades do Mercado (Radar, Pechinchas e Preços)', false],
+  ['lembretes', '🗼 Lembretes da Torre, da Prey e do Passe', true],
+  ['mercado', '📡 Oportunidades do Mercado (Radar e Preços)', false],
   ['shiny', '✨ Shinies do servidor (o filtro do Monitor de Shiny)', false],
   ['caixa', '🏦 Alarmes da Caixa do projeto', false]
 ];
 const DC_URL = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d{5,25}\/[\w-]{20,120}$/;
-const DC_COR = { shinyMeu: 0xf2c94c, dm: 0x8b5cf6, sniper: 0x3fb950, voto: 0x5865f2, parou: 0xe5484d, lembretes: 0xd9a441, mercado: 0x2f81f7, shiny: 0xf2c94c, caixa: 0xe5484d, teste: 0x8b5cf6 };
+const DC_COR = { shinyMeu: 0xf2c94c, dm: 0x8b5cf6, parou: 0xe5484d, lembretes: 0xd9a441, mercado: 0x2f81f7, shiny: 0xf2c94c, caixa: 0xe5484d, teste: 0x8b5cf6 };
 function dcCfg() {
   const c = (cfg.discord ??= {});
   if (typeof c.url !== 'string') c.url = '';
@@ -5369,7 +3284,7 @@ ipcMain.on('dc:teste', () => dcAviso('teste', '🔔 Teste do PokeMulti', `Os avi
 
 // ---------- 🏠 Início (09/12/2026, pedido do dono, no estilo do Hubzy) ----------
 // Uma camada por cima da área das contas (que seguem caçando por baixo), aberta pela aba 🏠 da barra: o resumo de cada
-// conta (onde está, pokémon em campo, saldos, abates e shinies de hoje, drops raros), as lives (pontos e baús de hoje), o
+// conta (onde está, pokémon em campo, saldos, abates e shinies de hoje, drops raros), as lives (pontos de hoje), o
 // monitor de CPU e memória por parte, e "Meus jogos". Só lê:
 // a cada 5 s com a aba aberta, nada com ela fechada.
 let inicioView = null, inicioTimer = null;
@@ -5433,10 +3348,10 @@ async function inicioDados() {
   const topHoje = [];
   for (const c of contas) {
     const a = ab.contas[c.i];
+    c.fora = contaFora[c.i]?.texto || '';
     c.abates = a?.ult ? abEntre(a, hoje).n : null;
     const nick = String(c.nick || '').toLowerCase();
     c.shinies = nick ? sh.filter(s => s.em >= dia0.getTime() && String(s.nick).toLowerCase() === nick).map(s => String(s.nome || '')) : [];
-    c.voto = !!votos[c.i]?.pode;
     c.shHoje = c.dex ? abShHoje(a, { sv: c.dex.shVistos, sc: c.dex.shPegos }, hoje) : null;
     // 🎯 As melhores de hoje: shiny primeiro, depois a nota (a mesma da Calculadora), depois a potência e o nível
     const cap = Array.isArray(c.capHoje) ? c.capHoje : null;
@@ -5465,7 +3380,7 @@ async function inicioDados() {
   for (let i = 0; i < TOTAL; i++) for (const c of cfg.twitch.canais[i] || []) {
     const id = canalId(c), plat = c.plat === 'kick' ? 'kick' : 'twitch', pts = twAutos[i].pontos[id] ?? null;
     const aberta = !!twViews[i]?.has(id) && !cfg.twitch.pausado; // só com vídeo dá pontos: a que está só no chat não conta como tocando
-    lives.push({ conta: i, nome: cfg.names[i], login: c.login, plat, tocando: aberta && c.video !== false, chat: aberta && c.video === false, fixo: !!c.fixo, pontos: pts });
+    lives.push({ conta: i, nome: cfg.names[i], login: c.login, plat, tocando: aberta && c.video !== false, chat: aberta && c.video === false, pontos: pts });
   }
   // CPU (o tempo acumulado entre duas leituras) e memória, por parte
   const met = app.getAppMetrics(), porPid = new Map(met.map(m => [m.pid, m]));
@@ -5550,15 +3465,14 @@ function inicioAnalise(p) {
   if (p.shiny) { p.media = shMedia(p.sp); p.acima = shAcima(p.sp, p.nota); p.retratos = shRetratoDe([p.sp, ...(p.finais || []).map(f => f.sp)]); }
 }
 // ✨ A ficha de um shiny do servidor (22/12/2026, pedido do dono: clicar nele no Início e ver os atributos): a que o Monitor
-// guardou logo depois da captura; só quando não há nenhuma é que uma conta aberta pede ao jogo.
-ipcMain.handle('inicio:shiny', async (_e, nick, id) => {
+// guardou quando a pessoa abriu essa ficha no jogo.
+ipcMain.handle('inicio:shiny', (_e, nick, id) => {
   id = Number(id); nick = String(nick || '');
   const acha = () => shLer().lista.find(y => y.pk === id && String(y.nick).toLowerCase() === nick.toLowerCase());
-  let x = id > 0 ? acha() : null;
+  const x = id > 0 ? acha() : null;
   if (!x) return { erro: 'Esse anúncio não trouxe o número do pokémon, então não dá para ver a ficha.' };
-  if (!x.f) { const r = await shFicha(x.nick, x.pk, x.conta).catch(() => null); if (!r?.pokemon) return { erro: r?.erro || 'O jogo não mandou a ficha agora. Tente de novo.' }; x = acha() || x; }
   const f = x.f, cat = shCat();
-  if (!f) return { erro: 'O jogo não mandou a ficha agora. Tente de novo.' };
+  if (!f) return { erro: 'O app não tem a ficha deste shiny. Clique nele no chat do jogo: quando a ficha abrir lá, ela fica guardada aqui.' };
   const sp = cat ? cat.numero(f.speciesId || x.sp) : Number(f.speciesId || x.sp), e = cat?.species.get(sp);
   const p = { id, sp, nome: f.nome || x.nome, apelido: f.apelido || '', nivel: f.level, shiny: true, pot: f.potencia || 1, q: f.quality, ivs: f.ivs, hpMax: 0, tipos: (e?.t || []).map(String),
     zmove: f.tmElemental || '', aoe: !!f.tmAoe, refino: 0, em: x.em, ovo: !!x.ovo, nick: x.nick, conta: x.conta, lidaEm: f.em, nota: f.nota ?? null };
@@ -5568,9 +3482,9 @@ ipcMain.handle('inicio:shiny', async (_e, nick, id) => {
   return { pk: p };
 });
 ipcMain.on('inicio:ferramenta', (_e, qual) => {
-  const f = { hunts: () => abrirHunts(), previsao: () => abrirPrevisao(), topcatch: () => abrirTopCatch(), torre: () => abrirTorre(), equipes: () => abrirEquipes(), pokedex: () => abrirPokedex(),
-    precos: () => abrirPrecos(), pokemons: () => abrirPokemons(), precificar: () => abrirPrecificador(), economia: () => abrirEconomia(), gastos: () => abrirGastos(), sniper: () => abrirSniper(), caixa: () => abrirCaixa(),
-    reposicao: () => abrirReposicao(), temas: () => abrirTemas(), radar: () => abrirRadar(), shiny: () => abrirShiny(), abates: () => abrirAbates(), avisos: () => abrirAvisos(), lives: () => { if (!cfg.twitch.open) toggleTwitch(); } }[qual];
+  const f = { hunts: () => abrirHunts(), previsao: () => abrirPrevisao(), torre: () => abrirTorre(), equipes: () => abrirEquipes(), pokedex: () => abrirPokedex(),
+    precos: () => abrirPrecos(), pokemons: () => abrirPokemons(), precificar: () => abrirPrecificador(), economia: () => abrirEconomia(), gastos: () => abrirGastos(), caixa: () => abrirCaixa(),
+    temas: () => abrirTemas(), radar: () => abrirRadar(), shiny: () => abrirShiny(), abates: () => abrirAbates(), avisos: () => abrirAvisos(), lives: () => { if (!cfg.twitch.open) toggleTwitch(); } }[qual];
   if (f) f();
 });
 
@@ -5756,7 +3670,7 @@ async function nvEnviar() {
   if (!nvWin || nvWin.isDestroyed()) return;
   const contas = await Promise.all(Array.from({ length: TOTAL }, async (_, i) => {
     const wc = views[i]?.webContents;
-    const d = wc && !wc.isDestroyed() && !wc.isLoading() ? await sniperJs(wc, NV_JS, 5000) : null;
+    const d = wc && !wc.isDestroyed() && !wc.isLoading() ? await rodarNaPagina(wc, NV_JS, 5000) : null;
     return { nome: cfg.names[i] || `Conta ${i + 1}`, ...(d || {}) };
   }));
   if (nvWin && !nvWin.isDestroyed()) nvWin.webContents.send('nvstate', { contas, ativa: active, em: Date.now() });
@@ -5777,94 +3691,10 @@ function abrirPrevisao() {
 ipcMain.on('nv:abrir', () => abrirPrevisao());
 ipcMain.on('nv:atualizar', () => nvEnviar().catch(() => {}));
 ipcMain.on('ab:atualizar', () => abColetar().catch(e => appLog(`abates: ${e.message}`)));
-
-// ---------- 🏆 Caça do Top Catch (19/11/2026, pedido do usuário; por enquanto só no app pessoal) ----------
-// Numa conta escolhida, vai de hunt em hunt atrás das espécies que ainda faltam no Top Catch da semana. A lista da
-// semana vem do próprio jogo (topcatch.pedir, a mesma da tela do Top Catch) e cada captura nova chega no evento
-// topCatchNova. A fila são as hunts liberadas para o nível da conta com espécie faltando, primeiro as que têm MAIS
-// espécies faltando (uma hunt costuma ter várias). Fica numa hunt até fechar o que falta ali ou até o tempo máximo;
-// estourou, pula para a próxima e só volta a ela quando as outras acabarem.
-// A TRAVA: depois de dano, o jogo não deixa sair da hunt por um tempo (o "Ir para o Centro Pokemon" fica desligado,
-// com a contagem), e há um tempo mínimo entre trocas de hunt. A caça só pede a troca com as duas livres, e o pedido é
-// o MESMO do botão "Caçar" do mapa (hunt.select). Se o jogo não trocar em 20 s, tenta de novo; na 3ª, pula a hunt.
-// Se a conta voltar ao Centro sozinha (o pokémon caiu), pula aquela hunt. No boss, ou se a pessoa for à cidade, a caça
-// PAUSA (ver tcPausa). Os Termos (seção 5) permitem automação que
-// siga as regras de quem joga na mão: é uma troca de hunt de vez em quando, respeitando as travas do próprio jogo.
-// Não captura: quem lança as bolas é o próprio jogo (o "Lançar sem parar" do VIP).
-const TC_TESTE = process.env.PKM_TC_TESTE === '1'; // o teste isolado encurta as esperas
-const TC_CADA_MS = TC_TESTE ? 300 : 5000;
-const TC_CONFIRMA_MS = TC_TESTE ? 1500 : 20000;
-const TC_LISTA_MS = TC_TESTE ? 3000 : 10 * 60000;   // pede a lista inteira de novo (as novas chegam no evento)
-const TC_LISTA_FALTA_MS = TC_TESTE ? 800 : 30000;  // sem a lista ainda: pede de novo depois disto
-const TC_CIDADE_MS = TC_TESTE ? 1500 : 60000;      // parada na cidade por este tempo: a caça volta sozinha
-const tc = { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: 0, pedida: null, listaEm: 0,
-  espera: '', esperaDesde: 0, saiu: 0, fora: '', // ⏸ a pausa do boss e da cidade (ver tcPausa)
-  situacao: 'desligada', fila: [], log: [], ocupado: false, minUnidade: TC_TESTE ? 1000 : 60000 };
-const tcCfg = () => (cfg.topCatch = { ligado: false, conta: 0, minutos: 20, depois: true, ...(cfg.topCatch || {}) });
-const tcNomeEsp = id => jogoLer()?.especies?.[id]?.n || `#${id}`;
-let tcWin = null;
-function tcLog(msg) {
-  const linha = `${new Date().toLocaleString('pt-BR')}  ${msg}`;
-  tc.log.push(linha);
-  if (tc.log.length > 300) tc.log.shift();
-  try { fs.appendFileSync(path.join(app.getPath('userData'), 'topcatch.log'), linha + '\n'); } catch {}
-}
-function tcAvisar(corpo) {
-  if (!Notification.isSupported()) return;
-  const c = tcCfg(), n = new Notification({ title: `Top Catch: ${cfg.names[c.conta]}`, body: corpo });
-  dcAviso('lembretes', n.title, n.body);
-  n.on('click', () => abrirTopCatch());
-  n.show();
-}
-// A luz do 🏆 na barra: '' (desligada), 'ligada' ou 'pausada' (no boss, na cidade ou noutra atividade)
-const tcLuz = () => (!tcCfg().ligado ? '' : tc.espera || tc.fora ? 'pausada' : 'ligada');
-let tcLuzAntes = '';
-function tcEnviar() {
-  const c = tcCfg(), luz = tcLuz() + c.conta;
-  if (luz !== tcLuzAntes) { tcLuzAntes = luz; pushState(); }
-  if (!tcWin || tcWin.isDestroyed()) return;
-  tcWin.webContents.send('tcstate', { cfg: c, luz: tcLuz(), nomes: cfg.names, situacao: tc.situacao, hunt: tc.hunt, semana: tc.semana, capturadas: tc.capt.size,
-    alcance: tc.alcance || null, fila: tc.fila.slice(0, 30).map(h => ({ ...h, faltam: h.faltam.map(tcNomeEsp) })), pulos: tc.pulos, log: tc.log.slice(-80) });
-}
-// A fila: hunts liberadas com espécie faltando. As puladas por TEMPO voltam quando não sobra outra; as outras (não
-// entra, o pokémon caiu) ficam de fora até religar a caça.
-function tcMontarFila(r) {
-  const lista = [];
-  for (const h of r.hunts) {
-    if (h.nivel > r.nivel) continue;
-    const vistos = new Set(), faltam = [];
-    let total = 0, peso = 0;
-    for (const e of h.especies) {
-      total += e.pontos;
-      if (tc.capt.has(e.chave) || vistos.has(e.chave)) continue;
-      vistos.add(e.chave);
-      faltam.push(e.id);
-      peso += e.pontos;
-    }
-    if (faltam.length) lista.push({ slug: h.slug, nome: h.nome, nivel: h.nivel, faltam, peso: total ? peso / total : 0, pulo: tc.pulos[h.slug]?.motivo || '' });
-  }
-  return lista.sort((a, b) => b.faltam.length - a.faltam.length || b.peso - a.peso);
-}
-// O máximo da semana com o nível de agora (04/12/2026, pedido do dono): as espécies diferentes (a chave da Pokédex, a mesma
-// do Top Catch) das hunts que o nível do treinador libera. Conta também as que só aparecem em hunts de nível maior, e o
-// nível que falta para a próxima hunt que traria espécie nova.
-function tcAlcance(r) {
-  const libera = new Set(), acima = new Map(); // chave -> menor nível de hunt em que aparece
-  for (const h of r.hunts) for (const e of h.especies) {
-    if (h.nivel <= r.nivel) libera.add(e.chave);
-    else if (!acima.has(e.chave) || h.nivel < acima.get(e.chave)) acima.set(e.chave, h.nivel);
-  }
-  for (const k of libera) acima.delete(k);
-  let pegas = 0;
-  for (const k of libera) if (tc.capt.has(k)) pegas++;
-  const prox = [...acima.values()].sort((a, b) => a - b)[0] ?? null;
-  return { nivel: r.nivel, maximo: libera.size, pegas, faltam: libera.size - pegas, acima: acima.size, proxNivel: prox,
-    proxNovas: prox == null ? 0 : [...acima.values()].filter(n => n === prox).length };
-}
-// O fim da caça (04/12/2026, pedido do dono): a conta vai para a "Melhor para XP do pokémon" da 🗺 Melhor hunt, a mesma
+// A ida sozinha (ver huParadaTick): a conta vai para a "Melhor para XP do pokémon" da 🗺 Melhor hunt, a mesma
 // do cartão da janela (liberada, sem cair e, se houver, sem risco). O cálculo é o da janela (hunts.html): se ela estiver
 // fechada, o app a abre escondida, pede a conta, lê o cartão e fecha. A troca é a do botão "Ir" (huIr: espera a trava).
-async function tcIrParaMelhor(i) {
+async function huIrParaMelhor(i) {
   const abri = !huWin || huWin.isDestroyed();
   if (abri) abrirHunts({ oculta: true });
   const w = huWin;
@@ -5894,8 +3724,8 @@ async function tcIrParaMelhor(i) {
 }
 // 🔁 Parada na cidade, vai sozinha (13/12/2026, pedido do usuário: "acabei de fazer boss e o personagem ta parado na
 // cidade"): com a caixa ligada na 🗺 Melhor hunt, a conta que fica HU_PARADA_MS no Centro Pokémon (ou fora de hunt) vai
-// para a "Melhor para XP do pokémon", pelo mesmo caminho do fim da Caça do Top Catch (tcIrParaMelhor). Não mexe em quem
-// está no boss, na Torre, no safari, na casa ou no místico, nem na conta da Caça do Top Catch, que troca de hunt sozinha.
+// para a "Melhor para XP do pokémon", pelo huIrParaMelhor. Não mexe em quem
+// está no boss, na Torre, no safari, na casa ou no místico.
 // Uma conta de cada vez (o cálculo é o da janela). Se não conseguir, espera outros HU_PARADA_MS antes de tentar de novo.
 const HU_PARADA_TESTE = process.env.PKM_HU_PARADA_TESTE === '1';
 const HU_PARADA_MS = HU_PARADA_TESTE ? 6000 : 10 * 60000;
@@ -5912,11 +3742,9 @@ async function huParadaTick() {
     for (let i = 0; i < TOTAL; i++) {
       const p = huParada[i], nome = cfg.names[i] || `Conta ${i + 1}`;
       if (!huAutoLigada(i)) { p.desde = 0; p.txt = ''; continue; }
-      const c = tcCfg();
-      if (c.ligado && c.conta === i) { p.desde = 0; p.txt = 'a Caça do Top Catch está ligada nesta conta'; continue; }
       const wc = views[i]?.webContents;
       if (!wc || wc.isDestroyed() || wc.isLoading()) { p.desde = 0; p.txt = 'esperando o jogo carregar'; continue; }
-      const r = await Promise.race([wc.executeJavaScript('window.__pkmTc ? window.__pkmTc() : null'), espera(8000).then(() => null)]).catch(() => null);
+      const r = await Promise.race([wc.executeJavaScript('window.__pkmFoto ? window.__pkmFoto() : null'), espera(8000).then(() => null)]).catch(() => null);
       if (!r?.pronto || !r.con) { p.desde = 0; p.txt = 'esperando a conta entrar no jogo'; continue; }
       const parada = !r.ocupada && (r.noCentro || !r.huntSlug);
       if (!parada) { p.desde = 0; p.txt = r.ocupada ? `em ${r.ocupada}: espero ela voltar` : 'caçando'; continue; }
@@ -5925,7 +3753,7 @@ async function huParadaTick() {
       if (falta > 0) { p.txt = `parada na cidade: vai em ${Math.ceil(falta / 60000)} min`; continue; }
       p.txt = 'indo para a melhor hunt…';
       huAutoEnviar();
-      const res = await tcIrParaMelhor(i);
+      const res = await huIrParaMelhor(i);
       p.desde = res.ok ? 0 : Date.now(); // não conseguiu: espera de novo antes da próxima tentativa
       p.txt = res.ok ? `foi para ${res.msg} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : `não foi: ${res.msg}`;
       appLog(`parada na cidade: ${nome} ${res.ok ? 'foi para ' : 'não foi para a melhor hunt: '}${res.msg}`);
@@ -5946,184 +3774,7 @@ ipcMain.on('hu:auto', (_e, i, ligada) => {
   huAutoEnviar();
   if (ligada) huParadaFila = huParadaFila.then(huParadaTick).catch(() => {});
 });
-function tcEscolher(fila) {
-  const livres = fila.filter(h => !tc.pulos[h.slug]);
-  if (livres.length) return livres[0];
-  // Cada hunt que estourou o tempo volta UMA vez (uma espécie que nunca aparece não prende a caça para sempre)
-  const porTempo = fila.filter(h => tc.pulos[h.slug]?.tempo && !tc.voltou.has(h.slug));
-  if (!porTempo.length) return null;
-  for (const h of porTempo) { delete tc.pulos[h.slug]; tc.voltou.add(h.slug); }
-  tcLog(`as outras hunts acabaram: volto uma vez às que estouraram o tempo (${porTempo.length})`);
-  return porTempo[0];
-}
-const tcSituacao = s => { tc.situacao = s; };
-// ⏸ Boss e cidade (22/12/2026, pedido do dono: "quando fizer boss, pausar o catch até acabar os boss token ou o boneco
-// ficar 1 minuto parado na cidade"). Antes a caça só esperava com a luta aberta: no Centro, antes e depois de cada boss,
-// achava que o pokémon tinha caído, pulava a hunt e puxava a conta para a próxima em 5 s. Agora o motivo vem do próprio
-// jogo (o evento "centro"): só o nocaute ("morte") pula a hunt; qualquer outra ida à cidade pausa. A pausa acaba com os
-// Boss Tokens no zero (fora da luta), com TC_CIDADE_MS seguidos na cidade, ou se a conta entrar numa hunt (a pessoa ou o
-// "Voltar à hunt" do jogo mandou). Devolve true enquanto a caça deve esperar.
-function tcPausa(r, agora) {
-  const fim = msg => { tcLog(msg); Object.assign(tc, { espera: '', esperaDesde: 0, saiu: 0 }); return false; };
-  const restam = r.tokens == null ? '' : r.tokens === 1 ? 'resta 1 Boss Token' : `restam ${r.tokens.toLocaleString('pt-BR')} Boss Tokens`;
-  tc.fora = r.ocupada || '';
-  if (r.ocupada) {
-    if (r.ocupada === 'Torre') tc.espera = ''; // na volta da Torre segue na hora, como sempre foi
-    else if (r.ocupada !== 'boss') tc.espera ||= 'cidade';
-    else if (tc.espera !== 'boss') { tc.espera = 'boss'; tcLog(`boss: pausei a caça${restam ? ` (${restam})` : ''}`); }
-    // Na volta, estar no Centro não é "o pokémon caiu", e a troca que estava pedida não conta como recusada
-    Object.assign(tc, { hunt: '', pedida: null, esperaDesde: 0, saiu: 0 });
-    tcSituacao(r.ocupada === 'boss' ? `pausada: a conta está no boss${restam ? ` (${restam})` : ''}` : `a conta está em ${r.ocupada}: espero ela sair`);
-    return true;
-  }
-  if (!tc.espera) return false;
-  if (!r.noCentro && r.huntSlug) {
-    // Duas leituras seguidas: na saída da arena o estado pode passar um instante sem o Centro marcado
-    if (++tc.saiu < 2) return true;
-    return fim('a conta entrou numa hunt: a caça segue');
-  }
-  tc.saiu = 0;
-  tc.esperaDesde ||= agora;
-  if (tc.espera === 'boss' && r.tokens === 0) return fim('acabaram os Boss Tokens: a caça segue');
-  const falta = TC_CIDADE_MS - (agora - tc.esperaDesde);
-  if (falta <= 0) return fim('1 min parada na cidade: a caça segue');
-  tcSituacao(`pausada: a conta está na cidade${tc.espera === 'boss' && restam ? ` (${restam})` : ''}; volto a caçar em ${Math.ceil(falta / 1000)} s se ela continuar parada`);
-  return true;
-}
-async function tcTick() {
-  const c = tcCfg();
-  if (!c.ligado || tc.ocupado) return;
-  tc.ocupado = true;
-  try {
-    const i = c.conta, wc = views[i]?.webContents;
-    if (!wc || wc.isDestroyed() || wc.isLoading()) return tcSituacao('esperando a conta carregar');
-    const r = await Promise.race([wc.executeJavaScript('window.__pkmTc ? window.__pkmTc() : null'), espera(8000).then(() => null)]).catch(() => null);
-    if (!r?.pronto) return tcSituacao('esperando o jogo da conta (ela entrou no jogo?)');
-    if (!r.con) return tcSituacao('a conta está sem conexão com o jogo');
-    const agora = Date.now();
-    if (r.semana && r.semana !== tc.semana) {
-      if (tc.semana) tcLog(`virou a semana do Top Catch (${r.semana}): a lista recomeça`);
-      Object.assign(tc, { semana: r.semana, capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), listaEm: 0 });
-    }
-    for (const k of r.capturadas) tc.capt.add(k);
-    for (const n of r.novas) {
-      if (n.s && n.s !== tc.semana) continue;
-      if (!tc.capt.has(n.chave)) {
-        tc.capt.add(n.chave);
-        const h = r.hunts.find(x => x.slug === r.huntSlug), e = h?.especies.find(x => x.chave === n.chave);
-        tcLog(`capturou ${e ? tcNomeEsp(e.id) : 'a espécie ' + n.chave}${h ? ` em ${h.nome}` : ''} (${tc.capt.size} na semana)`);
-      }
-    }
-    const enviar = obj => wc.executeJavaScript(`window.__pkmEnviar(${JSON.stringify(obj)})`).catch(() => false);
-    const pausada = tcPausa(r, agora);
-    if (!r.dadosOk || agora - tc.listaEm > TC_LISTA_MS) {
-      if (agora - tc.listaEm > (r.dadosOk ? TC_LISTA_MS : TC_LISTA_FALTA_MS)) { tc.listaEm = agora; await enviar({ t: 'topcatch.pedir' }); }
-      if (!r.dadosOk) return tcSituacao('pedindo ao jogo a lista do Top Catch da semana');
-    }
-    tc.fila = tcMontarFila(r);
-    tc.alcance = tcAlcance(r);
-    if (pausada) return;
-    // A troca pedida apareceu?
-    const p = tc.pedida;
-    if (p) {
-      const nomeP = tc.fila.find(h => h.slug === p.slug)?.nome || p.slug;
-      if (r.huntSlug === p.slug && !r.noCentro) {
-        tc.pedida = null;
-        tc.hunt = p.slug;
-        tc.huntDesde = agora;
-        delete tc.tentativas[p.slug];
-      } else if (agora - p.em > TC_CONFIRMA_MS) {
-        tc.pedida = null;
-        const n = (tc.tentativas[p.slug] = (tc.tentativas[p.slug] || 0) + 1);
-        const motivo = r.erro && r.erro.em > p.em - 2000 ? (r.erro.msg || r.erro.chave) : 'o jogo não trocou';
-        tcLog(`não entrou em ${nomeP} (${motivo}); tentativa ${n}`);
-        if (n >= 3) { tc.pulos[p.slug] = { motivo: `não entra (${motivo})` }; tcLog(`pulei ${nomeP}: 3 tentativas sem entrar`); }
-        return tcSituacao(`não entrou em ${nomeP}; tento de novo`);
-      } else return tcSituacao(`indo para ${nomeP}…`);
-    }
-    // Mudou de hunt sem a caça pedir: voltou ao Centro (o pokémon caiu) ou a pessoa trocou
-    if (r.huntSlug !== tc.hunt || (r.noCentro && tc.hunt)) {
-      if (tc.hunt && r.noCentro) {
-        const nomeV = r.hunts.find(h => h.slug === tc.hunt)?.nome || tc.hunt;
-        if (!(r.centro?.motivo === 'morte' && r.centro.em >= tc.huntDesde)) {
-          // Não foi nocaute: a pessoa foi à cidade (para o boss, a loja…). Pausa, sem pular a hunt
-          Object.assign(tc, { hunt: '', espera: 'cidade', esperaDesde: agora, saiu: 0 });
-          tcLog(`a conta foi à cidade (saiu de ${nomeV}): pausei a caça`);
-          return tcSituacao(`pausada: a conta está na cidade; volto a caçar em ${Math.ceil(TC_CIDADE_MS / 1000)} s se ela continuar parada`);
-        }
-        tc.pulos[tc.hunt] = { motivo: 'o pokémon caiu ali' };
-        tcLog(`a conta voltou ao Centro em ${nomeV} (o pokémon caiu?): pulei essa hunt`);
-        tcAvisar(`A conta voltou ao Centro em ${nomeV}. Pulei essa hunt e sigo para a próxima.`);
-      }
-      tc.hunt = r.noCentro ? '' : r.huntSlug;
-      tc.huntDesde = agora;
-    }
-    const limite = Math.max(1, Number(c.minutos) || 20) * tc.minUnidade;
-    const atual = tc.fila.find(h => h.slug === tc.hunt && !tc.pulos[h.slug]);
-    if (atual && agora - tc.huntDesde < limite) {
-      const resta = Math.ceil((limite - (agora - tc.huntDesde)) / 60000);
-      return tcSituacao(`caçando em ${atual.nome}: faltam ${atual.faltam.map(tcNomeEsp).join(', ')} (até ${resta} min)`);
-    }
-    if (atual) {
-      tc.pulos[atual.slug] = { motivo: `${c.minutos} min sem fechar`, tempo: true };
-      tcLog(`${atual.nome}: ${c.minutos} min e ainda faltam ${atual.faltam.map(tcNomeEsp).join(', ')}; vou para a próxima`);
-    }
-    const prox = tcEscolher(tc.fila);
-    if (!prox) {
-      c.ligado = false;
-      saveCfg();
-      tcLog(`acabou: não sobrou hunt liberada com espécie faltando (${tc.capt.size} espécies na semana). Desliguei.`);
-      if (c.depois !== false) {
-        tcSituacao('a fila acabou: calculando a Melhor hunt…');
-        tcEnviar();
-        const fim = await tcIrParaMelhor(c.conta);
-        tcLog(fim.ok ? `fui para a Melhor hunt: ${fim.msg}` : `não fui para a Melhor hunt: ${fim.msg}`);
-        tcAvisar(`Acabou a fila (${tc.capt.size} espécies na semana). ${fim.ok ? `Fui para a Melhor hunt de XP: ${fim.msg}.` : `Não fui para a Melhor hunt: ${fim.msg}.`}`);
-        return tcSituacao(fim.ok ? `desligada: a fila acabou e fui para a Melhor hunt (${fim.msg})` : `desligada: a fila acabou (não fui para a Melhor hunt: ${fim.msg})`);
-      }
-      tcAvisar(`Acabou a fila: não sobrou hunt liberada com espécie faltando (${tc.capt.size} espécies na semana).`);
-      return tcSituacao('desligada: a fila acabou');
-    }
-    if (prox.slug === tc.hunt) { tc.huntDesde = agora; return tcSituacao(`caçando em ${prox.nome}`); }
-    if (r.travaMs > 0) return tcSituacao(`esperando a trava do combate (${(r.travaMs / 1000).toFixed(1)} s) para ir a ${prox.nome}`);
-    if (r.trocaLivreMs > 0) return tcSituacao(`esperando o tempo entre trocas (${Math.ceil(r.trocaLivreMs / 1000)} s) para ir a ${prox.nome}`);
-    if (!(await wc.executeJavaScript(`!window.__pkmEu?.torre && window.__pkmEnviar(${JSON.stringify({ t: 'hunt.select', slug: prox.slug })})`).catch(() => false))) return tcSituacao('não consegui falar com o jogo; tento de novo');
-    tc.pedida = { slug: prox.slug, em: agora };
-    tcLog(`indo para ${prox.nome} (nível ${prox.nivel}): faltam ${prox.faltam.map(tcNomeEsp).join(', ')}`);
-    tcSituacao(`indo para ${prox.nome}…`);
-  } finally {
-    tc.ocupado = false;
-    tcEnviar();
-  }
-}
-function tcSalvar(novo) {
-  const c = tcCfg(), antes = c.ligado, contaAntes = c.conta;
-  if (Number.isInteger(novo?.conta) && novo.conta >= 0 && novo.conta < TOTAL) c.conta = novo.conta;
-  if (Number(novo?.minutos) >= 1) c.minutos = Math.min(240, Math.round(Number(novo.minutos)));
-  if (typeof novo?.ligado === 'boolean') c.ligado = novo.ligado;
-  if (typeof novo?.depois === 'boolean') c.depois = novo.depois;
-  if (c.ligado && (!antes || c.conta !== contaAntes)) {
-    // Ligou (ou trocou de conta): começa do zero na conta escolhida
-    Object.assign(tc, { semana: '', capt: new Set(), pulos: {}, tentativas: {}, voltou: new Set(), hunt: '', huntDesde: Date.now(), pedida: null, listaEm: 0, espera: '', esperaDesde: 0, saiu: 0, fora: '' });
-    tcLog(`ligada na ${cfg.names[c.conta]}, ${c.minutos} min por hunt`);
-  } else if (!c.ligado && antes) { Object.assign(tc, { pedida: null, espera: '', esperaDesde: 0, saiu: 0, fora: '' }); tcLog('desligada'); tcSituacao('desligada'); }
-  saveCfg();
-  tcEnviar();
-}
-function abrirTopCatch() {
-  if (tcWin && !tcWin.isDestroyed()) { if (tcWin.isMinimized()) tcWin.restore(); return tcWin.focus(); }
-  tcWin = new BrowserWindow({
-    width: 760, height: 860, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
-    title: 'Caça do Top Catch',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
-  });
-  tcWin.on('page-title-updated', e => e.preventDefault());
-  tcWin.loadFile(path.join(__dirname, 'topcatch.html'));
-  tcWin.webContents.on('did-finish-load', tcEnviar);
-  tcWin.on('closed', () => { tcWin = null; });
-}
-ipcMain.on('tc:abrir', () => abrirTopCatch());
-ipcMain.on('tc:salvar', (_e, novo) => tcSalvar(novo));
+
 
 // ---------- 🎨 Temas: as cores do jogo em cada conta (20/11/2026, pedido do dono) ----------
 // O visual do jogo sai quase todo de uma paleta de variáveis de CSS (no estilo.css, 223 cores e mais de 10 mil usos).
@@ -6312,7 +3963,7 @@ ipcMain.on('tema:salvar', (_e, novo) => temaSalvar(novo));
 //   - manual: saiu USDT sem número de pedido e sem nada em troca, ou seja, dinheiro saindo por outro motivo.
 // Conferido nos 86 dias de 06/08 a 31/10/2026 (as 7.380 transações; o saldo fecha no centavo): só 2 trocas e 3
 // manuais (154 dólares). Esse histórico vem pronto no caixa-historico.json, e é dele que saem os limites (CAIXA_LIM).
-// De hora em hora a Conta 1 também pede o painel de Gemas do jogo (`orbs.painel`, o mesmo da tela de depósito), para
+// Quando a pessoa abre a tela de Gemas do jogo, o painel que veio (`orbs.painel`) fica guardado aqui, para
 // o "aguardando recolha" e para saber se a carteira do projeto mudou. Só os números públicos do caixa ficam no app.
 const CAIXA_CARTEIRA = 'HSuL31wGKDhnX7jx6zYWZ7azJmAUKt7atg4WxNUG5PRc';
 const CAIXA_CONTA = '9Fy644E5oBAhNbzKbWpSM8n341VqeYgS2dS6jmKpUd8G'; // a conta de USDT da carteira
@@ -6321,7 +3972,6 @@ const CAIXA_RPC = 'https://api.mainnet-beta.solana.com';
 // Teste isolado: PKM_CAIXA_TESTE=1 com a rede falsa (tudo rápido); =real com a rede de verdade, no ritmo normal
 const CAIXA_TESTE = process.env.PKM_CAIXA_TESTE || '', CAIXA_RAPIDO = CAIXA_TESTE === '1';
 const CAIXA_MS = 10 * 60000;
-const CAIXA_PAINEL_MS = 60 * 60000;
 // A RPC pública aguenta ~1 transação por segundo: 150 por verificação dão ~3 min (o normal são de 5 a 40 novas)
 const CAIXA_POR_VEZ = CAIXA_RAPIDO ? 3000 : 150, CAIXA_ESPACO = CAIXA_RAPIDO ? 2 : 1100;
 // Os limites, medidos no histórico de 06/08 a 31/10/2026 (entre parênteses, quantas vezes teriam tocado nele)
@@ -6347,7 +3997,7 @@ const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,90}$/;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const caixaPath = () => path.join(app.getPath('userData'), 'caixa.json');
 let caixa = null, caixaWin = null, caixaVerificando = false, caixaErroLog = '', caixaRegrasUlt = [];
-let caixaTimer = null, caixaProxima = 0, caixaTimerPainel = null;
+let caixaTimer = null, caixaProxima = 0;
 const r2 = v => Math.round(v * 100) / 100;
 const caixaDia = ms => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10); // o dia em Brasília
 const caixaUsd = v => `US$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -6544,7 +4194,7 @@ function caixaRegras(c, R = caixaResumo(c)) {
     `aviso a partir de ${caixaUsd(L.saqueGrande)}`, R.saqueGrande24 ? 'amarelo' : null);
   add('permissao', 'Permissões da conta de USDT', R.perm24.length ? `mudou ${caixaQuando(R.perm24.at(-1))}` : 'sem mudança', 'qualquer mudança', R.perm24.length ? 'vermelho' : null);
   const p = c.painel, outra = !!p?.carteira && p.carteira !== c.carteira;
-  add('carteira', 'Carteira no painel do jogo', !p ? 'sem leitura ainda (a Conta 1 confere de hora em hora)' : outra ? `OUTRA: ${caixaCurto(p.carteira)}` : `a mesma (conferida ${caixaQuando(p.em)})`,
+  add('carteira', 'Carteira no painel do jogo', !p ? 'sem leitura ainda (abra a tela de Gemas no jogo)' : outra ? `OUTRA: ${caixaCurto(p.carteira)}` : `a mesma (conferida ${caixaQuando(p.em)})`,
     'outra carteira', outra ? 'laranja' : null);
   return regras;
 }
@@ -6676,50 +4326,22 @@ async function caixaVerificar(motivo = 'agendado') {
   }
 }
 
-// O painel público do caixa, como o jogo mostra na tela de depósito e de saque. Pedido pela Conta 1, pelo socket do
-// próprio jogo. A resposta também passa pela tela do jogo (`aoReceberOrbs`), que atualiza o saldo de gemas e redesenha
-// o depósito, o saque ou a loja se um deles estiver aberto. Por isso, com um deles aberto, não pede. Volta para o app
-// só o bloco `caixa` (números públicos); o saldo, o extrato e o endereço de depósito da conta ficam na página.
-const CAIXA_PAINEL_JS = `new Promise(res => {
-  const s = window.__pkmSock;
-  if (!s || s.readyState !== 1 || !window.__pkmEnviar) return res({ erro: 'sem conexão com o jogo' });
-  if (document.querySelector('#orbs-corpo')?.offsetParent || document.querySelector('.loja-filtros')?.offsetParent) return res({ erro: 'a tela de gemas ou a loja estava aberta' });
-  const fim = setTimeout(() => { s.removeEventListener('message', f); res({ erro: 'o jogo não respondeu' }); }, 12000);
-  function f(ev) {
-    if (typeof ev.data !== 'string' || ev.data.indexOf('"t":"orbs"') < 0) return;
-    try {
-      const m = JSON.parse(ev.data);
-      if (m.t !== 'orbs') return;
-      clearTimeout(fim); s.removeEventListener('message', f); res({ caixa: m.caixa || null });
-    } catch {}
-  }
-  s.addEventListener('message', f);
-  if (!window.__pkmEnviar({ t: 'orbs.painel' })) { clearTimeout(fim); s.removeEventListener('message', f); res({ erro: 'sem conexão com o jogo' }); }
-})`;
-async function caixaPainel() {
-  clearTimeout(caixaTimerPainel);
-  let prox = CAIXA_PAINEL_MS;
-  try {
-    const wc = views[PRECO_CONTA]?.webContents;
-    if (cfg.caixa?.ligado === false || !wc || wc.isDestroyed() || wc.isLoading()) return;
-    const c = caixaLer();
-    const r = await wc.executeJavaScript(CAIXA_PAINEL_JS).catch(e => ({ erro: e.message }));
-    const x = r?.caixa;
-    if (!x || typeof x !== 'object') { c.painelErro = r?.erro || 'o jogo não respondeu'; prox = CAIXA_PAINEL_MS / 6; return caixaEnviar(); }
-    const num = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : r2(Number(v)));
-    const cart = String(x.carteira ?? '');
-    c.painel = {
-      em: Date.now(), carteira: B58.test(cart) ? cart : '', arrecadado: num(x.arrecadadoUsdt), sacado: num(x.sacadoUsdt), taxas: num(x.taxasMercadoUsdt),
-      taxasUsadas: num(x.taxasUsadasUsdt), emCaixa: num(x.emCaixaUsdt), aguardando: num(x.aguardandoRecolhaUsdt)
-    };
-    c.painelErro = '';
-    caixaAlertar(c, caixaAlarmesEstado(c).filter(a => a[1] === 'carteira'));
-    if (!caixaVerificando) caixaGravar(); // no meio de uma verificação, quem grava é ela, no fim
-    caixaEnviar();
-    pushState();
-  } finally {
-    caixaTimerPainel = setTimeout(caixaPainel, prox);
-  }
+
+// Os números do caixa que vieram com a tela de Gemas aberta pela pessoa, em qualquer conta
+async function caixaPainel(i) {
+  const wc = views[i]?.webContents;
+  if (cfg.caixa?.ligado === false || !wc || wc.isDestroyed()) return;
+  const x = await rodarNaPagina(wc, '(() => { const c = window.__pkmOrbsCaixa || null; window.__pkmOrbsCaixa = null; return c; })()').catch(() => null);
+  if (!x || typeof x !== 'object') return;
+  const c = caixaLer(), num = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : r2(Number(v))), cart = String(x.carteira ?? '');
+  c.painel = {
+    em: Date.now(), carteira: B58.test(cart) ? cart : '', arrecadado: num(x.arrecadadoUsdt), sacado: num(x.sacadoUsdt), taxas: num(x.taxasMercadoUsdt),
+    taxasUsadas: num(x.taxasUsadasUsdt), emCaixa: num(x.emCaixaUsdt), aguardando: num(x.aguardandoRecolhaUsdt)
+  };
+  caixaAlertar(c, caixaAlarmesEstado(c).filter(a => a[1] === 'carteira'));
+  if (!caixaVerificando) caixaGravar(); // no meio de uma verificação, quem grava é ela, no fim
+  caixaEnviar();
+  pushState();
 }
 
 // A cor do 🏦 na barra: o pior aviso que ainda não foi visto na janela, ou um alarme de estado que continua valendo
@@ -6744,7 +4366,7 @@ function caixaEnviar() {
     eventos: c.eventos.slice(-60).reverse(),
     maiores: c.maiores.slice(0, 10),
     alertas: c.alertas.slice(-50).reverse(),
-    painel: c.painel || null, painelErro: c.painelErro || '',
+    painel: c.painel || null,
     visto: cfg.caixa?.vistoEm || 0
   });
 }
@@ -6769,7 +4391,7 @@ function abrirCaixa() {
   caixaVisto();
 }
 // Só no teste isolado (PKM_CAIXA_TESTE): o roteiro do teste chama a verificação e o painel quando quer
-if (CAIXA_TESTE) global.__pkmCaixa = { verificar: caixaVerificar, painel: caixaPainel, ocupado: () => caixaVerificando, dados: () => caixa };
+if (CAIXA_TESTE) global.__pkmCaixa = { verificar: caixaVerificar, ocupado: () => caixaVerificando, dados: () => caixa };
 
 const twAutos = Array.from({ length: 4 }, () => ({ ultima: null, abertas: [], noAr: 0, erro: '', pontos: {} })); // por conta
 const twAuto = twAutos[TW_AUTO_CONTA]; // a da Conta 1, com o que é só dela (próxima conferência)
@@ -6814,7 +4436,7 @@ function kkConferirTravadas(i, abertas, pontos, agora = Date.now()) {
 // Lives da Twitch com vídeo ao mesmo tempo, POR CONTA. Até 19/12/2026 eram 2 somando as 4 contas (dizia-se que a Twitch conta 2
 // por rede). Nesse dia, com 3 abertas em duas contas (Conta 1 em rodil e faturetosl, Conta 2 em rodil), as três deram o baú a
 // cada 15 min, das 22:06 às 22:28: o limite é por login.
-const TW_MAX = 2;
+const TW_MAX = 2; // por conta
 
 // Pontos do canal na Twitch: lidos na própria página da live aberta, no número que fica junto do chat. O que ela
 // escreve depende do idioma ("1,2 mil", "1.2K", "1.234"). Da live que não está aberta fica o último visto.
@@ -6843,7 +4465,7 @@ async function twLivesEstado(i) {
   for (const c of cfg.twitch.canais[i]) {
     const v = twViews[i].get(canalId(c));
     if (c.plat !== 'twitch' || !c.video || !v || v.webContents.isDestroyed()) continue;
-    const e = await sniperJs(v.webContents, TW_ESTADO_JS);
+    const e = await rodarNaPagina(v.webContents, TW_ESTADO_JS);
     if (e) out[c.login] = e;
   }
   return out;
@@ -6927,10 +4549,10 @@ async function twSaldoLer(i, login) {
   w.loadURL(`https://www.twitch.tv/popout/${encodeURIComponent(login)}/chat?popout=`).catch(() => {});
   try {
     // Só vale o número que parou de mudar: antes de o saldo chegar, a página pode mostrar um 0 que não é o saldo
-    const fim = Date.now() + (VEND_TESTE ? 4000 : 25000);
+    const fim = Date.now() + (TW_TESTE ? 4000 : 25000);
     let visto = null, desde = 0;
     while (Date.now() < fim && !w.isDestroyed()) {
-      const txt = await sniperJs(w.webContents, TW_SALDO_JS, 3000);
+      const txt = await rodarNaPagina(w.webContents, TW_SALDO_JS, 3000);
       if (txt && /\d/.test(txt)) {
         if (txt !== visto) { visto = txt; desde = Date.now(); } else if (Date.now() - desde >= 1500) return txt;
       }
@@ -6952,7 +4574,7 @@ async function twSaldosLer(i) {
   try {
     const wc = views[i]?.webContents;
     if (!wc || wc.isDestroyed() || !await twUsuario(i)) return;
-    const tw = await sniperJs(wc, 'window.__pkmTwitch?.tw ?? null');
+    const tw = await rodarNaPagina(wc, 'window.__pkmTwitch?.tw ?? null');
     const tentou = (twSaldos(i).saldoTentou ??= {});
     for (const o of Array.isArray(tw?.oficiais) ? tw.oficiais : []) {
       const login = minusculo(o.login);
@@ -6963,7 +4585,7 @@ async function twSaldosLer(i) {
       tentou[login] = Date.now();
       if (twGuardarPontos(i, login, txt)) lidos.push(`${login}=${twSaldos(i).pontosTxt[login]}`); else semNumero.push(login);
       twTelaEnviar(i);
-      await espera(VEND_TESTE ? 50 : 2000);
+      await espera(TW_TESTE ? 50 : 2000);
     }
   } finally {
     if (lidos.length || semNumero.length) {
@@ -6979,9 +4601,9 @@ async function twTelaAberta(i, qual) {
   const wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed()) return;
   if (qual === 'kk') {
-    if (Date.now() - kkTelaEm[i] >= (VEND_TESTE ? 0 : 60000) && await kickLogado(i)) {
+    if (Date.now() - kkTelaEm[i] >= (TW_TESTE ? 0 : 60000) && await kickLogado(i)) {
       kkTelaEm[i] = Date.now();
-      const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
+      const kk = await rodarNaPagina(wc, 'window.__pkmKick?.kk ?? null');
       const p = await kickPontos(i, (kk?.oficiais ?? []).filter(o => o.ativo).map(o => minusculo(o.slug)));
       for (const [s, n] of Object.entries(p)) twAutos[i].pontos[`kick:${s}`] = n;
       twGanhoAnotar();
@@ -6998,7 +4620,7 @@ async function twTelaAberta(i, qual) {
 // live, com ele 320. Só clica nas lives com vídeo, nunca em quem está só no chat nem nas janelas que leem o saldo, e nunca
 // gasta pontos. Liga no 🎁 do painel e vem desligado em instalação nova: os termos da Twitch proíbem meios automáticos de
 // forma geral (item xi de "Prohibited Conduct"), então quem decide é cada um. O seletor e o clique são os do BetterTTV.
-const TW_BAU_MS = VEND_TESTE ? 300 : 60000;
+const TW_BAU_MS = TW_TESTE ? 300 : 60000;
 const TW_BAU_ACHAR = `(() => {
   const el = document.querySelector('.claimable-bonus__icon');
   if (!el) return null;
@@ -7024,7 +4646,7 @@ const twBauEspera = new Map(); // "conta:login" -> não tenta antes disto: o cli
 // 📈 Pontos ganhos hoje, somados a cada leitura dos saldos (16/12/2026): só a subida conta, a queda é gasto (bônus, baú) e é ignorada.
 // Fica no config, então sobrevive a reabrir o app. Na Twitch o saldo vem arredondado ("8,3 mil"), então quedas pequenas são ruído e não mexem na referência.
 function twGanhoAnotar() {
-  const dia = repHoje();
+  const dia = diaHoje();
   let g = cfg.twitch.ganhoDia;
   if (!g || g.dia !== dia) g = cfg.twitch.ganhoDia = { dia, twitch: 0, kick: 0, ult: g?.ult || {} };
   let mudou = false;
@@ -7041,7 +4663,7 @@ function twGanhoAnotar() {
   if (mudou) saveCfg();
   return g;
 }
-const twBauHoje = () => (cfg.twitch.bauDia?.dia === repHoje() ? cfg.twitch.bauDia.n : 0);
+const twBauHoje = () => (cfg.twitch.bauDia?.dia === diaHoje() ? cfg.twitch.bauDia.n : 0);
 async function twBauConferir() {
   if (!cfg.twitch.bau || twBauRodando || cfg.twitch.pausado) return;
   twBauRodando = true;
@@ -7051,16 +4673,16 @@ async function twBauConferir() {
       const wc = twViews[i].get(canalId(c))?.webContents, chave = `${i}:${c.login}`;
       if (c.plat !== 'twitch' || !c.video || !wc || wc.isDestroyed()) continue;
       comVideo ??= wc;
-      if (Date.now() < (twBauEspera.get(chave) ?? 0) || !await sniperJs(wc, TW_BAU_CLICAR_JS)) continue;
+      if (Date.now() < (twBauEspera.get(chave) ?? 0) || !await rodarNaPagina(wc, TW_BAU_CLICAR_JS)) continue;
       twBauVisto = Date.now();
       // A resposta passa pelo servidor da Twitch: dá uns segundos para o baú sair da tela
       let sumiu = false;
       for (let k = 0; k < 3 && !sumiu && !wc.isDestroyed(); k++) {
-        await espera(VEND_TESTE ? 100 : 2000);
-        sumiu = (await sniperJs(wc, TW_BAU_TEM_JS)) === false;
+        await espera(TW_TESTE ? 100 : 2000);
+        sumiu = (await rodarNaPagina(wc, TW_BAU_TEM_JS)) === false;
       }
       if (sumiu) {
-        cfg.twitch.bauDia = { dia: repHoje(), n: twBauHoje() + 1 };
+        cfg.twitch.bauDia = { dia: diaHoje(), n: twBauHoje() + 1 };
         saveCfg();
         twAutoLog(`Conta ${i + 1}: baú da Twitch em ${c.login} resgatado (${cfg.twitch.bauDia.n} hoje)`);
         pushTwitchState();
@@ -7070,9 +4692,9 @@ async function twBauConferir() {
       }
     }
     // 20 min com vídeo e nenhum baú: a live não está contando ou a Twitch mudou a página. Anota como ela está, uma vez só.
-    if (comVideo && !twBauAnotou && Date.now() - twBauVisto > (VEND_TESTE ? 4000 : 20 * 60000)) {
+    if (comVideo && !twBauAnotou && Date.now() - twBauVisto > (TW_TESTE ? 4000 : 20 * 60000)) {
       twBauAnotou = true;
-      twAutoLog(`Baú da Twitch: nenhum em 20 min com vídeo aberto. Como está o resumo de pontos: ${await sniperJs(comVideo, TW_BAU_RESUMO_JS)}`);
+      twAutoLog(`Baú da Twitch: nenhum em 20 min com vídeo aberto. Como está o resumo de pontos: ${await rodarNaPagina(comVideo, TW_BAU_RESUMO_JS)}`);
     }
   } finally { twBauRodando = false; }
 }
@@ -7083,7 +4705,7 @@ async function twBauConferir() {
 // Um por conta a cada rodada (1 min), só em página com vídeo aberta há 20 s: antes disso a Twitch pode mostrar "Seguir" num
 // canal já seguido. Deu errado: tenta de novo em 30 min, no máximo 3 vezes até reabrir o app.
 const twOficiais = new Set(); // ids (login ou kick:slug) da lista do jogo, no ar ou não
-const TW_SEG_MS = 60000, TW_SEG_IDADE = VEND_TESTE ? 0 : 20000;
+const TW_SEG_MS = 60000, TW_SEG_IDADE = TW_TESTE ? 0 : 20000;
 const twSegTent = new Map(); // `${conta}|${id}` -> { n, ate }
 const twSeguidos = i => ((cfg.twitch.seguidos ??= {})[i] ??= {});
 const TW_SEG_ESTADO_JS = `document.querySelector('[data-a-target="unfollow-button"]') ? 'segue' : document.querySelector('[data-a-target="follow-button"]') ? 'nao' : ''`;
@@ -7113,14 +4735,14 @@ async function twSeguirConferir() {
         if (!wc || wc.isDestroyed() || wc.isLoading() || Date.now() - (v.pkmCarregouEm ?? Date.now()) < TW_SEG_IDADE) continue;
         const la = canalDaUrl(wc.getURL());
         if (!la || canalId(la) !== id) continue; // a pessoa foi para outro canal dentro da página
-        const kick = c.plat === 'kick', estado = async () => (kick ? await kkSegue(i, c.login) : ({ segue: true, nao: false })[await sniperJs(wc, TW_SEG_ESTADO_JS)] ?? null);
+        const kick = c.plat === 'kick', estado = async () => (kick ? await kkSegue(i, c.login) : ({ segue: true, nao: false })[await rodarNaPagina(wc, TW_SEG_ESTADO_JS)] ?? null);
         const antes = await estado();
         if (antes) { twSeguidos(i)[id] = Date.now(); saveCfg(); pushTwitchState(); continue; }
         twSegTent.set(k, { n: t.n + 1, ate: Date.now() + 30 * 60000 });
         if (antes === null) { twAutoLog(`❤ Conta ${i + 1}: não consegui ver se já segue ${id}; não mexi`); continue; }
-        const clicou = await sniperJs(wc, kick ? KK_SEG_CLICAR_JS : TW_SEG_CLICAR_JS);
+        const clicou = await rodarNaPagina(wc, kick ? KK_SEG_CLICAR_JS : TW_SEG_CLICAR_JS);
         let ok = false;
-        for (let n = 0; clicou && n < 4 && !ok && !wc.isDestroyed(); n++) { await espera(VEND_TESTE ? 20 : 2500); ok = (await estado()) === true; }
+        for (let n = 0; clicou && n < 4 && !ok && !wc.isDestroyed(); n++) { await espera(TW_TESTE ? 20 : 2500); ok = (await estado()) === true; }
         if (ok) { twSeguidos(i)[id] = Date.now(); twSegTent.delete(k); saveCfg(); pushTwitchState(); }
         twAutoLog(`❤ Conta ${i + 1}: ${ok ? `passou a seguir ${id}` : clicou ? `cliquei em seguir ${id} e a página não confirmou` : `não achei o botão de seguir em ${id}`}`);
         break; // um por conta em cada rodada
@@ -7137,15 +4759,15 @@ async function twSeguirConferir() {
 // de 10 min é resgatado no canal oficial com mais pontos que pague o custo. Ordem: shiny, captura, XP. Os pontos de cada
 // canal são separados, então um canal pobre não segura os outros. O pedido é o mesmo que o site da Kick faz ao clicar
 // em "Resgatar" (POST /api/v2/channels/<canal>/rewards/<id>/redeem com um transaction_id ULID), com o login da conta.
-const KK_RES_MS = VEND_TESTE ? 300 : 2 * 60000;
+const KK_RES_MS = TW_TESTE ? 300 : 2 * 60000;
 const KK_RES_FOLGA = 10 * 60000;        // resgata quando falta menos que isto
 const KK_RES_ORDEM = ['shiny', 'captura', 'xp'];
 const KK_RES_TITULO = { xp: /\bxp\b/i, captura: /captur/i, shiny: /shiny/i };
 let kkResRodando = false;
 const kkRecompensasCache = new Map(); // slug -> { em, lista }
 // Quantos resgates hoje: { dia, n, por: { conta: n } }. Sem a conta, o total
-const diaQtd = (d, i) => (d?.dia !== repHoje() ? 0 : i === undefined ? d.n : d.por?.[i] ?? 0);
-const diaMais = (d, i) => { const h = d?.dia === repHoje() ? d : { dia: repHoje(), n: 0 }; return { ...h, n: h.n + 1, por: { ...h.por, [i]: (h.por?.[i] ?? 0) + 1 } }; };
+const diaQtd = (d, i) => (d?.dia !== diaHoje() ? 0 : i === undefined ? d.n : d.por?.[i] ?? 0);
+const diaMais = (d, i) => { const h = d?.dia === diaHoje() ? d : { dia: diaHoje(), n: 0 }; return { ...h, n: h.n + 1, por: { ...h.por, [i]: (h.por?.[i] ?? 0) + 1 } }; };
 const kkResHoje = i => diaQtd(cfg.twitch.kickResDia, i);
 function ulid(agora = Date.now()) {
   const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -7226,7 +4848,7 @@ async function kkResgatarConta(i) {
   if (!wc || wc.isDestroyed() || wc.isLoading()) return;
   const ses = session.fromPartition(`persist:conta${i + 1}`), tok = await kickToken(ses);
   if (!tok) { a.kickRes = 'sem login da Kick no app'; return; }
-  const kk = await sniperJs(wc, 'window.__pkmKick?.kk ?? null');
+  const kk = await rodarNaPagina(wc, 'window.__pkmKick?.kk ?? null');
   bonusCustosGuardar('kick', kk);
   if (!kk || !(kk.vinculado ?? !!kk.login)) { a.kickRes = 'a Kick não está vinculada no jogo'; return; }
   const local = (twSaldos(i).kickResAte ??= {}), tipos = kkResTipos(i);
@@ -7283,7 +4905,7 @@ async function kkResgatarConferir() {
 // e Pontos", a recompensa de título e custo certos e "Resgatar". Os seletores foram lidos na página em 20/12/2026: na lista,
 // cada recompensa tem o título em p[title] e o custo em [data-test-selector="cost"]; na confirmação, o botão é o que tem
 // [data-test-selector="RequiredPoints"]; o saldo exato vem no rótulo do botão de pontos ("Você tem 3240 ...").
-const TW_RES_MS = VEND_TESTE ? 300 : 2 * 60000;
+const TW_RES_MS = TW_TESTE ? 300 : 2 * 60000;
 let twResRodando = false, twResJanela = null;
 const TW_RES_SEM_MS = 30 * 60000, TW_RES_TENTA = 6, TW_PACOTE_H = 10;
 const twResEspera = new Map(); // `${conta}|${tipo}` -> não tenta antes disto (clicou e o resgate não se confirmou)
@@ -7367,17 +4989,17 @@ async function twResgatarNaPagina(i, login, tipo, custo, horas = 1) {
   w.webContents.setAudioMuted(true);
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.loadURL(`https://www.twitch.tv/popout/${encodeURIComponent(login)}/chat?popout=`).catch(() => {});
-  const js = (c, ms = 3000) => w.isDestroyed() ? Promise.resolve(undefined) : sniperJs(w.webContents, c, ms);
+  const js = (c, ms = 3000) => w.isDestroyed() ? Promise.resolve(undefined) : rodarNaPagina(w.webContents, c, ms);
   const ate = async (fn, ms) => {
-    const fim = Date.now() + (VEND_TESTE ? Math.min(ms, 3000) : ms);
+    const fim = Date.now() + (TW_TESTE ? Math.min(ms, 3000) : ms);
     let r;
-    while (Date.now() < fim && !w.isDestroyed()) { r = await fn(); if (r) return r; await espera(VEND_TESTE ? 100 : 500); }
+    while (Date.now() < fim && !w.isDestroyed()) { r = await fn(); if (r) return r; await espera(TW_TESTE ? 100 : 500); }
     return w.isDestroyed() ? undefined : r;
   };
   try {
     // A página mostra o botão de pontos quando o saldo chega
     if (!await ate(async () => /\d/.test((await js(TW_SALDO_JS)) ?? ''), 25000)) return w.isDestroyed() ? undefined : { erro: 'a página não mostrou os pontos' };
-    await espera(VEND_TESTE ? 100 : 1500);
+    await espera(TW_TESTE ? 100 : 1500);
     let item = await ate(async () => {
       await js(TW_RES_ABRIR_JS);
       const r = await js(twResItemJs(tipo, custo, horas));
@@ -7416,7 +5038,7 @@ function twPacoteConferir(i, tw, local) {
 async function twResgatarConta(i) {
   const a = twAutos[i], wc = views[i]?.webContents;
   if (!wc || wc.isDestroyed() || wc.isLoading()) return true;
-  const tw = await sniperJs(wc, 'window.__pkmTwitch?.tw ?? null');
+  const tw = await rodarNaPagina(wc, 'window.__pkmTwitch?.tw ?? null');
   bonusCustosGuardar('twitch', tw);
   if (!tw || !(tw.vinculado ?? !!tw.login)) { a.twRes = 'a Twitch não está vinculada no jogo'; return true; }
   if (!await twUsuario(i)) { a.twRes = 'sem login da Twitch no app'; return true; }
@@ -7454,7 +5076,7 @@ async function twResgatarConta(i) {
         twResEspera.set(`${i}|${tipo}`, Date.now() + 15 * 60000);
         twAutoLog(`Conta ${i + 1}: Twitch: cliquei em Resgatar (${nome} em ${slug}) e o saldo não caiu; confiro em 15 min. A página: ${r.texto}`);
       }
-      await espera(VEND_TESTE ? 50 : 3000);
+      await espera(TW_TESTE ? 50 : 3000);
     }
   }
   a.twRes = [...notas].join('; ');
@@ -7478,7 +5100,7 @@ async function twResgatarConferir() {
 // fica "claimable" e o site mostra "Resgatar". Não gasta ponto. O app faz o mesmo pedido que o botão do site, com o login
 // da Kick de cada conta que tem: lista os desafios do dia (GET web.kick.com/api/v1/gamification/challenges?recurrence=daily)
 // e resgata os que estão prontos (POST .../challenges/<id>/claim). A cada 15 min. Vem ligado; desliga no menu do ⚡.
-const KK_DIA_MS = VEND_TESTE ? 500 : 15 * 60000;
+const KK_DIA_MS = TW_TESTE ? 500 : 15 * 60000;
 const KK_WEB = 'https://web.kick.com/api';
 let kkDiaRodando = false;
 const kkDiaVisto = new Map(); // conta -> último resumo posto no registro
@@ -7762,7 +5384,7 @@ async function twAutoConferir(i) {
   twDestravar(i, estadosTw);
   twBaixarQualidade(i, estadosTw);
   // A que acabou de abrir só tem vídeo daqui a pouco: confere a qualidade dela em 1 min
-  setTimeout(async () => { if (!win?.isDestroyed()) twBaixarQualidade(i, await twLivesEstado(i)); }, VEND_TESTE ? 800 : 60000);
+  setTimeout(async () => { if (!win?.isDestroyed()) twBaixarQualidade(i, await twLivesEstado(i)); }, TW_TESTE ? 800 : 60000);
   // Se o vídeo das que ficaram está mesmo rodando (é o que dá os pontos)
   const videoTxt = Object.entries(estadosTw).filter(([l]) => cfg.twitch.canais[i].some(c => c.plat === 'twitch' && c.login === l))
     .map(([l, e]) => `${l} ${e.aviso ? 'pede confirmação na página (clique nela no painel)' : e.tocando ? `tocando ${e.altura}p${e.codec ? ` ${e.codec}` : ''}` : 'parada'}`).join(', ');
@@ -7783,135 +5405,28 @@ async function twAutoConferir(i) {
   twSaldosAtualizar(i).catch(() => {});
 }
 
-// ---------- Aviso de voto do IdleHub ----------
-// Em 18/11/2026 o jogo trocou o TopIdle pelo IdleHub.io (tela "Vote & Ganhe": 1 diamante a cada 2 votos, um voto por
-// dia por nick, e o diamante cai sozinho). A mesma consulta que o jogo faz para montar essa tela (`/idlehub/me`, com o
-// token da sessão da conta) diz se o voto está liberado, quanto falta e o link com o nick. O app só AVISA e abre o link;
-// o voto a pessoa faz numa janela do app, na sessão da conta (ver abrirJanelaVoto).
-// (Até 17/11 era `/topidle/me`, e o app conferia a hora também no site do TopIdle; o IdleHub não tem essa consulta,
-// então vale a hora do jogo.)
-const VOTO_JS = `(async () => {
-  try {
-    const s = JSON.parse(localStorage.getItem('sessao') || 'null');
-    if (!s?.token) return null;
-    const r = await fetch('/idlehub/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: s.token }) });
-    if (!r.ok) return null;
-    const d = await r.json();
-    return { ativo: !!d.ativo, esperaMs: Number(d.esperaMs) || 0, url: String(d.url || ''), nick: String(d.identificador || s.nick || '') };
-  } catch { return null; }
-})()`;
-const votos = [null, null, null, null];
-const votoTimers = [];
-
-async function votoChecar(i) {
-  clearTimeout(votoTimers[i]);
-  if (!licenca.contaLiberada(i)) return;
-  const wc = views[i]?.webContents;
-  if (!wc || wc.isDestroyed()) return;
-  let d = null;
-  if (/^https:\/\/pokeidle\.io\//.test(wc.getURL())) d = await wc.executeJavaScript(VOTO_JS).catch(() => null);
-  const antes = !!votos[i]?.pode, primeira = votos[i] === null && !votoTimers[`ok${i}`];
-  votos[i] = d ? { ...d, pode: d.ativo && d.esperaMs <= 0 } : null;
-  if (primeira || antes !== !!votos[i]?.pode) {
-    votoTimers[`ok${i}`] = true;
-    const h = Math.ceil((votos[i]?.esperaMs ?? 0) / 60000);
-    twAutoLog(`Voto Conta ${i + 1}: ${!d ? 'sem resposta (conta logada?)' : !d.ativo ? 'voto desligado no jogo' : votos[i].pode ? 'liberado' : `falta ${Math.floor(h / 60)}h${String(h % 60).padStart(2, '0')}`}`);
-  }
-  if (votos[i]?.pode && !antes) avisarVoto(i);
-  // Olha de novo logo depois de a recarga acabar, ou a cada 15 min
-  const v = votos[i];
-  const prox = v && !v.pode && v.esperaMs > 0 ? Math.min(v.esperaMs + 30000, 15 * 60000) : 15 * 60000;
-  votoTimers[i] = setTimeout(() => votoChecar(i), prox);
-  pushState();
-}
-
-// Voto em 1 clique (22/11/2026, pedido do usuário): quando o voto de uma conta libera, a janela do IdleHub dela já abre
-// escondida, com a página carregada (a verificação do Cloudflare roda enquanto isso). As contas que liberam juntas viram
-// um aviso só; o clique mostra a 1ª, e cada uma que vota fecha sozinha e mostra a próxima. O clique de votar é da pessoa:
-// o app não clica no botão nem mexe na verificação, só prepara, confere no jogo se o voto entrou e passa para a próxima.
-const votoFila = [];
-let votoAvisoT = null;
-function avisarVoto(i) {
-  const v = votos[i];
-  twAutoLog(`Voto liberado na Conta ${i + 1} (${v?.nick || cfg.names[i]})`);
-  if (v?.url && /^https:\/\//i.test(v.url)) {
-    abrirJanelaVoto(i, v.url, { escondida: true });
-    if (!votoFila.includes(i)) votoFila.push(i);
-  }
-  clearTimeout(votoAvisoT);
-  votoAvisoT = setTimeout(votoAvisar, 30000);
-}
-// Desde 08/12/2026 (pedido do dono) a janela da 1ª conta aparece sozinha na frente, já carregada: falta só o clique de
-// votar, que continua sendo da pessoa (a página tem a verificação do Cloudflare). O aviso do Windows segue junto.
-function votoAvisar() {
-  const contas = votoFila.filter(i => votos[i]?.pode);
-  if (!contas.length) return;
-  if (!votoWins.some(w => w && !w.isDestroyed() && w.isVisible())) votoMostrarProxima();
-  if (!Notification.isSupported()) return;
-  const nomes = contas.map(i => cfg.names[i]).join(', ');
-  const n = new Notification({
-    title: contas.length > 1 ? `${contas.length} votos disponíveis no IdleHub` : 'Voto disponível no IdleHub',
-    body: `${nomes}: ${contas.length > 1 ? 'a janela da primeira já abriu na frente. Depois de votar, a próxima abre sozinha.' : 'a janela já abriu na frente. É só clicar em votar.'}`
-  });
-  dcAviso('voto', n.title, n.body);
-  n.on('click', () => votoMostrarProxima());
-  n.show();
-}
-// Mostra a próxima conta da fila que ainda pode votar; as que não podem mais saem da fila e a janela fecha
-function votoMostrarProxima() {
-  while (votoFila.length) {
-    const i = votoFila[0];
-    const w = votoWins[i];
-    if (votos[i]?.pode && w && !w.isDestroyed()) return abrirVoto(i);
-    votoFila.shift();
-    if (w && !w.isDestroyed()) w.close();
-  }
-}
-// Com a janela à vista, confere no jogo a cada 20 s se o voto entrou: entrou, fecha e mostra a próxima
-const votoVigias = [];
-function votoVigiar(i) {
-  clearInterval(votoVigias[i]);
-  let voltas = 0;
-  votoVigias[i] = setInterval(async () => {
-    const w = votoWins[i];
-    if (!w || w.isDestroyed() || ++voltas > 45) return clearInterval(votoVigias[i]); // 15 min no máximo
-    await votoChecar(i);
-    if (votos[i] && !votos[i].pode) {
-      clearInterval(votoVigias[i]);
-      twAutoLog(`Voto Conta ${i + 1}: entrou; fechei a janela`);
-      const k = votoFila.indexOf(i);
-      if (k >= 0) votoFila.splice(k, 1);
-      if (!w.isDestroyed()) w.close();
-      setTimeout(votoMostrarProxima, 1500);
-    }
-  }, VEND_TESTE ? 500 : 20000);
-}
-
-// O voto abre numa janela do app, na SESSÃO DA CONTA (18/11/2026, pedido do usuário): o IdleHub conta 1 voto a cada 24 h
-// por conta de login, então cada conta do jogo precisa do próprio login lá, e a janela guarda o de cada uma. Dá para
-// entrar com o Google ou com o Discord: o usuário testou os dois na janela do app em 18/11/2026 (no TopIdle, em 26/10,
-// o Google tinha recusado). Links que não são do IdleHub, do Discord ou do Google vão para o navegador.
+// O site do voto (o link é clicado pela pessoa, no jogo) abre numa janela do app, na SESSÃO DA CONTA (18/11/2026): o IdleHub conta
+// 1 voto a cada 24 h por conta de login, então cada conta do jogo precisa do próprio login lá, e a janela guarda o de cada uma. O
+// voto é da pessoa: o app só abre a página. Links que não são do IdleHub, do Discord ou do Google vão para o navegador.
 const isVotoHost = host => /(^|\.)idlehub\.io$/.test(host);
 const isLoginVotoHost = host => isVotoHost(host) || /(^|\.)discord\.com$|(^|\.)google\.com$/.test(host);
 const votoWins = [];
-function abrirJanelaVoto(i, url, { escondida = false } = {}) {
+function abrirVoto(i, url) {
+  if (!url || !/^https:\/\//i.test(url)) return;
   const part = `persist:conta${i + 1}`;
   let w = votoWins[i];
   if (w && !w.isDestroyed()) {
-    if (escondida) return w;
-    // A que foi preparada escondida já está na página do voto: só aparece, sem recarregar
-    if (w.isVisible() || w.webContents.getURL() !== url) w.loadURL(url);
+    w.loadURL(url);
     if (w.isMinimized()) w.restore();
     w.show();
     return w.focus();
   }
   w = votoWins[i] = new BrowserWindow({
-    width: 1100, height: 850, parent: win, autoHideMenuBar: true, backgroundColor: '#0e0e10', show: !escondida,
-    title: `Votar no IdleHub · ${cfg.names[i]}${votos[i]?.nick ? ` (${votos[i].nick})` : ''}`,
+    width: 1100, height: 850, parent: win, autoHideMenuBar: true, backgroundColor: '#0e0e10',
+    title: `Votar no IdleHub · ${cfg.names[i]}`,
     webPreferences: { partition: part, contextIsolation: true, sandbox: true, backgroundThrottling: false }
   });
   w.on('page-title-updated', e => e.preventDefault());
-  if (escondida) w.webContents.setAudioMuted(true);
   w.webContents.setWindowOpenHandler(({ url: u }) => {
     try {
       if (isLoginVotoHost(new URL(u).hostname)) {
@@ -7921,16 +5436,7 @@ function abrirJanelaVoto(i, url, { escondida = false } = {}) {
     shell.openExternal(u);
     return { action: 'deny' };
   });
-  w.on('closed', () => { clearInterval(votoVigias[i]); setTimeout(() => votoChecar(i), 5000); });
   w.loadURL(url);
-  return w;
-}
-function abrirVoto(i, url = votos[i]?.url) {
-  if (!url || !/^https:\/\//i.test(url)) return;
-  abrirJanelaVoto(i, url);
-  votoWins[i]?.webContents.setAudioMuted(false);
-  // O IdleHub avisa o jogo em segundos: a vigia vê o voto entrar, fecha a janela e mostra a próxima da fila
-  votoVigiar(i);
 }
 
 // ⏸ PAUSAR AS LIVES (06/11/2026, pedido do usuário depois de fechar as lives à mão às 15:35 e o app reabrir sozinho às
@@ -8191,28 +5697,17 @@ function toggleUltra() {
 }
 
 // ---------- 🍃 Ultra leve: faxina de memória ----------
-// Página ESCONDIDA que passa muito do normal em 3 leituras seguidas (15 min) é recarregada, no máximo 1x por
-// hora cada. Na madrugada de 25 para 26/10/2026 o app foi de 6,1 para 9 GB em 9,5 h com as mesmas 13 lives.
-// Uma conta do jogo recarregada volta em segundos (o servidor segura a caçada por 90 s numa reconexão); cada
-// conta espera o sniper dela ficar livre (a Conta 1, também os monitores). Pela memória PRIVADA de cada página — o
-// normal, em 26/10, era conta 250–550 MB, chat da Twitch ~190 MB e vídeo da Kick ~280 MB.
-const FAXINA_MB = { conta: 1000, twitch: 800, kick: 800 };
+// Live ESCONDIDA que passa muito do normal em 3 leituras seguidas (15 min) é recarregada, no máximo 1x por hora cada. As páginas do
+// jogo ficam de fora (27/12/2026): o app não recarrega conta sozinho. Pela memória PRIVADA de cada página; o normal, em 26/10, era
+// chat da Twitch ~190 MB e vídeo da Kick ~280 MB.
+const FAXINA_MB = { twitch: 800, kick: 800 };
 const faxinaLeituras = new WeakMap(); // webContents -> leituras seguidas acima do limite
 const faxinaFeita = new WeakMap();    // webContents -> quando a faxina recarregou
-async function contaLivre(i) {
-  if (i === PRECO_CONTA && (pkmOcupado || pkmPendente || precoColetando)) return false;
-  const wc = views[i]?.webContents;
-  if (!wc || wc.isDestroyed()) return false;
-  return wc.executeJavaScript('(s => !s || (!Object.keys(s.agendados).length && !Object.keys(s.pendentes).length))(window.__pkmSniper)').catch(() => false);
-}
-async function faxina(de) {
+function faxina(de) {
   const ouvindo = (i, id) => cfg.twitch.ouvir?.conta === i && cfg.twitch.ouvir?.id === id;
-  const paginas = [
-    ...views.map((v, i) => ({ wc: v.webContents, tipo: 'conta', nome: cfg.names[i], i, escondida: !cfg.grid && i !== active })),
-    ...twViews.flatMap((m, i) => [...m].map(([id, v]) => ({
+  const paginas = twViews.flatMap((m, i) => [...m].map(([id, v]) => ({
       wc: v.webContents, tipo: id.startsWith('kick:') ? 'kick' : 'twitch', nome: `a live ${id}`, escondida: !twAVista(i, id) && !ouvindo(i, id)
-    })))
-  ];
+    })));
   for (const p of paginas) {
     const m = de(p.wc);
     if (!m) continue;
@@ -8220,7 +5715,6 @@ async function faxina(de) {
     const n = mb > FAXINA_MB[p.tipo] ? (faxinaLeituras.get(p.wc) ?? 0) + 1 : 0;
     faxinaLeituras.set(p.wc, n);
     if (n < 3 || !p.escondida || p.wc.isLoading() || Date.now() - (faxinaFeita.get(p.wc) ?? 0) < 60 * 60000) continue;
-    if (p.tipo === 'conta' && !(await contaLivre(p.i))) continue;
     faxinaFeita.set(p.wc, Date.now());
     faxinaLeituras.set(p.wc, 0);
     appLog(`ultra leve: recarreguei ${p.nome}, escondida com ${mb} MB de memória privada há 15 min`);
@@ -8235,6 +5729,53 @@ function changeGridZoom(delta) {
   saveCfg();
   views.forEach(v => applyZoom(v.webContents));
   pushState();
+}
+
+// ---------- 🛟 Conta fora do jogo: só avisa ----------
+// SÓ LEITURA (27/12/2026): o app não recarrega a conta. A cada 15 s olha, na própria página, se a conexão com o jogo está aberta; 2 min
+// fora do ar depois de ter entrado, página travada ou 3 min no jogo sem o app conseguir ler, ele mostra e avisa uma vez. Quem
+// recarrega é a pessoa. Desligável em cfg.vigia.ligado.
+const FORA_TESTE = process.env.PKM_FORA_TESTE === '1';
+const FORA_CADA_MS = FORA_TESTE ? 500 : 15000, FORA_MS = FORA_TESTE ? 1500 : 120000, FORA_SEM_LEITURA_MS = FORA_TESTE ? 3000 : 180000;
+const FORA_JS = `(() => { const a = document.querySelector('#app');
+  return { con: window.__pkmSock?.readyState === 1, eu: !!window.__pkmEu, jogo: !!a && !a.classList.contains('hidden') }; })()`;
+const contaCaiu = [];                                   // 'travou' quando o Electron avisa que a página caiu ou parou de responder
+const contaVista = Array.from({ length: TOTAL }, () => ({ entrou: false, foraDesde: 0, cegoDesde: 0 }));
+const contaFora = [];                                   // { motivo, texto, em }: o que a barra e o Início mostram
+let foraOcupado = false;
+async function foraTick() {
+  if (foraOcupado || cfg.vigia?.ligado === false) return;
+  foraOcupado = true;
+  try {
+    let mudou = false;
+    for (let i = 0; i < TOTAL; i++) {
+      const wc = views[i]?.webContents, v = contaVista[i], agora = Date.now();
+      if (!wc || wc.isDestroyed()) continue;
+      let motivo = contaCaiu[i] || '';
+      if (!motivo) {
+        const r = wc.isLoading() ? null : await rodarNaPagina(wc, FORA_JS, 4000);
+        if (r?.con && r.eu) { v.entrou = true; v.foraDesde = 0; v.cegoDesde = 0; }
+        else if (r?.jogo && !r.eu) { v.cegoDesde ||= agora; if (agora - v.cegoDesde >= FORA_SEM_LEITURA_MS) motivo = 'cego'; }
+        if (r && !r.con && v.entrou) { v.foraDesde ||= agora; if (agora - v.foraDesde >= FORA_MS) motivo = 'caiu'; }
+        if (!r) motivo = contaFora[i]?.motivo || ''; // carregando: fica como estava
+      }
+      if ((contaFora[i]?.motivo || '') === motivo) continue;
+      mudou = true;
+      if (!motivo) { contaFora[i] = null; appLog(`${cfg.names[i]}: voltou ao jogo`); continue; }
+      const texto = { travou: 'a página do jogo travou', caiu: 'saiu do jogo', cego: 'o app não está lendo o jogo' }[motivo];
+      contaFora[i] = { motivo, texto, em: agora };
+      appLog(`${cfg.names[i]}: ${texto} (só avisei; quem recarrega é a pessoa)`);
+      foraAvisar(i, texto);
+    }
+    if (mudou) { pushState(); inicioEnviar().catch(() => {}); }
+  } finally { foraOcupado = false; }
+}
+function foraAvisar(i, texto) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: `🛟 ${cfg.names[i]}: ${texto}`, body: 'Abra a conta e aperte F5 (ou o botão de recarregar) quando quiser.' });
+  dcAviso('parou', n.title, n.body);
+  n.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); select(i); });
+  n.show();
 }
 
 ipcMain.on('jogo:escuta', e => { e.returnValue = WS_ESCUTA + HUNT_ESCUTA; }); // pedida pelo jogo-preload.js
@@ -8269,7 +5810,7 @@ function createGameView(i) {
         if (!twAdd(i, url)) appLog(`Conta ${i + 1}: o jogo pediu ${url} e não entrou nas lives do app; o navegador não foi aberto`);
         return { action: 'deny' };
       }
-      // "Votar no IdleHub" do jogo: abre na janela de voto da conta, e o selo da barra volta a conferir em 3 min
+      // "Votar no IdleHub" do jogo: abre na janela de voto da conta
       if (isVotoHost(host)) { abrirVoto(i, url); return { action: 'deny' }; }
       const authLike = /pokeidle\.io$|accounts\.google\.com|google\.com$|discord\.com$|facebook\.com$/.test(host);
       if (authLike) {
@@ -8286,30 +5827,29 @@ function createGameView(i) {
     return { action: 'deny' };
   });
 
-  // Se a página travar/crashar, recarrega sozinha
-  wc.on('render-process-gone', () => setTimeout(() => wc.reload(), 3000));
-  wc.on('unresponsive', () => setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 15000));
+  // A página caiu ou travou: o app avisa e a pessoa recarrega (F5 ou o botão ↻). Ele não recarrega o jogo sozinho (27/12/2026)
+  wc.on('render-process-gone', (_e, d) => { if (d?.reason !== 'clean-exit') contaCaiu[i] = 'travou'; });
+  wc.on('unresponsive', () => { contaCaiu[i] = 'travou'; });
+  wc.on('responsive', () => { contaCaiu[i] = ''; });
+  wc.on('did-start-navigation', e => { if (e.isMainFrame && !e.isSameDocument) contaCaiu[i] = ''; });
   ['did-start-loading', 'did-stop-loading'].forEach(ev => wc.on(ev, pushState));
-  wc.on('did-finish-load', () => { applyZoom(wc); ecoJogoAgendar(i, cfg.ultra && !(cfg.grid || i === active)); }); // 🔋 a página recarregou
+  wc.on('did-finish-load', () => applyZoom(wc));
   wc.on('dom-ready', () => {
     applyFps(wc, i);
     aplicarMovimento(wc); // no Ultra leve; depois de uma queda do processo, prende o debugger de novo
-    // A escuta vai nas 4 contas (a Reposição e a Melhor hunt usam em todas); o Sniper também (cada conta compra a
-    // lista dela); o pedido-e-resposta dos monitores, só na Conta 1
+    wc.executeJavaScript(TELA_PONTOS_SCRIPT).then(() => twTelaEnviar(i)).catch(() => {});
     if (!licenca.contaLiberada(i)) return; // plano grátis: a conta 2, 3 ou 4 está sem o jogo
     wc.executeJavaScript(WS_ESCUTA + HUNT_ESCUTA + FICHA_PRECO_SCRIPT + RADAR_SCRIPT + SHINY_SCRIPT + `;window.__pkmRadar.ligar(${rdOpcoes().etiquetas})`).catch(() => {});
-    wc.executeJavaScript((i === PRECO_CONTA ? PEDIR_SCRIPT : '') + SNIPER_SCRIPT).then(() => sniperEnviarConfig(i)).catch(() => {});
-    wc.executeJavaScript(TELA_PONTOS_SCRIPT).then(() => twTelaEnviar(i)).catch(() => {});
     temaAplicar(i); // 🎨 o tema da conta (a página espera o estilo do jogo carregar)
   });
-  // O Sniper da conta que olha o Mercado avisa pelo console quando tem anúncio para repassar às outras (sniperRepassar),
-  // e a Conta 1 avisa quando a tela de bônus da Twitch ou da Kick abre (twTelaAberta)
+  // A página avisa pelo console quando há algo novo para ler
   wc.on('console-message', e => {
-    if (e.message === '__pkmSnRepasse' && i === sniperOlheiro) sniperRepassar();
-    else if (e.message.startsWith('__pkmTelaPontos:')) twTelaAberta(i, e.message.slice(16)).catch(() => {});
+    if (e.message.startsWith('__pkmTelaPontos:')) twTelaAberta(i, e.message.slice(16)).catch(() => {});
     else if (e.message.startsWith('__pkmPrecoFicha:')) prFichaDoJogo(i, e.message.slice(16));
     else if (e.message.startsWith('__pkmPrecoDetalhe:')) prFichaDetalhe(i);
     else if (e.message === '__pkmRadarFila') rdColher(i);
+    else if (e.message === '__pkmMercadoFila') mkColher(i);
+    else if (e.message === '__pkmCaixaFila') caixaPainel(i).catch(er => appLog(`caixa: ${er.message}`));
     else if (e.message === '__pkmShinyFila') shColher(i);
   });
 
@@ -8512,26 +6052,12 @@ function createWindow() {
 
   gastosLigar(); // 🧾
   setTimeout(() => GT.comecar(), 100000);
-  // Monitor de Preços: primeira conferência 2,5 min depois de abrir (o jogo já logou), depois a cada 10 min
-  setTimeout(precoColetar, 150000);
-  setInterval(precoTalvezColetar, 60000);
   setInterval(() => trTalvezAvisar().catch(e => appLog(`torre: aviso (${e.message})`)), 60000); // 🗼
   setInterval(() => pyTalvezAvisar().catch(e => appLog(`prey: aviso (${e.message})`)), 5 * 60000); // 🎯
-  setTimeout(() => { psRodar().catch(() => {}); setInterval(() => psRodar().catch(e => appLog(`passe: ${e.message}`)), 10 * 60000); }, 120000); // 🎟
+  setTimeout(() => { psTalvezAvisar().catch(() => {}); setInterval(() => psTalvezAvisar().catch(e => appLog(`passe: ${e.message}`)), 10 * 60000); }, 120000); // 🎟
   setInterval(() => dcDms().catch(e => appLog(`discord: mensagens (${e.message})`)), 60000); // 🔔
   setTimeout(() => { abColetar().catch(() => {}); setInterval(() => abColetar().catch(e => appLog(`abates: ${e.message}`)), 10 * 60000); }, 90000); // 🗡
-  // Monitor de Pokémons: começa 3,5 min depois de abrir (depois do de itens), e confere a cada minuto
-  setTimeout(() => { pkmTalvezColetar(); setInterval(pkmTalvezColetar, 60000); }, 210000);
   setTimeout(() => { prTreinar(); setInterval(prTreinar, 10 * 60000, false); }, 10 * 60000); // 🧠 o modelo do 💲 Precificador
-  // 📡 A varredura do Radar confere a cada 30 s se já passou o intervalo dela (e espera o Monitor de Pokémons)
-  setTimeout(() => setInterval(() => rdVarrer().catch(e => appLog(`radar: varredura (${e.message})`)), 30000), 240000);
-  // As fichas das vendas de antes do 💲 Precificador (uma vez só; ver pkmCompletarFichas)
-  setTimeout(() => {
-    const ir = () => pkmCompletarFichas().catch(e => appLog(`pokémons: completar fichas: erro (${e.message})`));
-    ir(); setInterval(ir, 5 * 60000);
-  }, process.env.PKM_COMPLETAR_TESTE === '1' ? 3000 : 330000);
-  // Vendidos por dia: começa 4,5 min depois de abrir (depois dos dois), e confere a cada minuto
-  setTimeout(() => { vendTick(); setInterval(vendTick, VEND_TESTE ? 200 : 60000); }, VEND_TESTE ? 1500 : 270000);
   // Dados do jogo (golpes e ícones das espécies): 5 min depois de abrir, se os guardados tiverem mais de 3 dias
   setTimeout(() => jogoMontar(), 300000);
   // O ritmo medido nas hunts (🗺): as corridas das 4 contas a cada 5 min, mesmo com a janela fechada
@@ -8539,23 +6065,10 @@ function createWindow() {
   // 🔁 Parada na cidade, vai sozinha: olha as contas ligadas a cada 30 s
   setInterval(() => { huParadaFila = huParadaFila.then(huParadaTick).catch(e => appLog(`parada na cidade: ${e.message}`)); }, HU_PARADA_TESTE ? 1000 : 30000);
 
-  // Sniper: guarda as compras e o registro mesmo com a janela dele fechada; e confere o repasse da conta que olha a
-  // cada 5 s, para o caso de o aviso pelo console falhar
-  sniperTimer = setTimeout(sniperLer, 30000);
-  setInterval(() => { if (sniperOutrasComAlvo()) sniperRepassar(); }, 5000);
-  // Reposição (bolas, poções e revives): as contas ligadas conferem o estoque a cada 20 s (a cada 3 s enquanto compram)
-  setInterval(repTick, 3000);
-  // 🛟 Vigia de conexão: a conta que cai é recarregada sozinha (ver vigiaTick)
-  setInterval(() => vigiaTick().catch(e => appLog(`vigia: erro (${e.message})`)), VIGIA_CADA_MS);
-  // 🏆 Caça do Top Catch (só age ligada; ver tcTick)
-  setInterval(() => tcTick().catch(e => { tc.ocupado = false; tcLog(`erro: ${e.message}`); }), TC_CADA_MS);
-  // 🏦 Caixa do projeto: a carteira do jogo na rede Solana a cada 10 min (a cada 2 enquanto houver fila); o painel de
-  // Gemas do jogo, pela Conta 1, de hora em hora
+  // 🛟 Conta fora do jogo: só avisa (ver foraTick)
+  setInterval(() => foraTick().catch(e => appLog(`conta fora: erro (${e.message})`)), FORA_CADA_MS);
+  // 🏦 Caixa do projeto: a carteira do jogo na rede pública Solana a cada 10 min (a cada 2 enquanto houver fila)
   caixaAgendar(CAIXA_TESTE ? 3000 : 45000);
-  caixaTimerPainel = setTimeout(caixaPainel, CAIXA_TESTE ? 8000 : 4 * 60000);
-
-  // Voto do IdleHub: primeira consulta de cada conta ~1,5 min depois de abrir (o jogo já logou)
-  for (let i = 0; i < TOTAL; i++) votoTimers[i] = setTimeout(() => votoChecar(i), 90000 + i * 5000);
 
   // Lives com bônus da Conta 1: primeira conferência 2 min depois de abrir (dá tempo do jogo
   // logar e receber a lista), depois a cada 30 min — e em ~1 min quando a lista do jogo muda
@@ -8573,209 +6086,6 @@ function createWindow() {
   setInterval(() => twResgatarConferir().catch(() => {}), TW_RES_MS);
   setTimeout(() => kkDiariaConferir().catch(() => {}), 3 * 60000);
   setInterval(() => kkDiariaConferir().catch(() => {}), KK_DIA_MS);
-}
-
-// ---------- 🛟 Vigia de conexão: a conta que perde a conexão com o jogo é recarregada sozinha ----------
-// Em 08/11 e 11/11/2026 a Conta 1 ficou ~6 h sem conexão de madrugada (02h–08h51 e 05h–11h39) e só voltou quando
-// alguém recarregou. Agora, a cada minuto, cada conta diz se o WebSocket do jogo está aberto. A conta que JÁ esteve
-// conectada nesta abertura do app e fica 3 min sem conexão é recarregada; se não voltar, de novo depois de 3, 10 e
-// 30 min e, daí em diante, de hora em hora. Não mexe: na conta que nunca conectou (tela de login), sem internet no PC,
-// e quando o jogo fechou a conexão com o código 4001 (a conta entrou em outro lugar: recarregar derrubaria quem
-// entrou, e os dois ficariam se derrubando). Avisa pelo Windows quando a 1ª recarga não resolve e quando a conta volta.
-// Desliga com "vigia": { "ligado": false } no config.json (só a da sessão zumbi, mais abaixo: "zumbi": false).
-const VIGIA_TESTE = process.env.PKM_VIGIA_TESTE === '1'; // o teste isolado encurta as esperas
-const VIGIA_CADA_MS = VIGIA_TESTE ? 300 : 60000;
-const VIGIA_FORA_MS = VIGIA_TESTE ? 1500 : 3 * 60000;
-const VIGIA_ESPERAS_MS = VIGIA_TESTE ? [1500, 3000, 6000] : [3 * 60000, 10 * 60000, 30 * 60000, 60 * 60000];
-const VIGIA_LOGIN_EXTERNO = 4001;
-const vigiaNovo = () => ({ jaConectou: false, foraDesde: 0, tentativas: 0, proxima: 0, avisou: false, externo: false });
-const vigia = Array.from({ length: TOTAL }, vigiaNovo);
-
-// ---- A sessão zumbi (20/11/2026): o WebSocket continua aberto e a conta está numa hunt, mas o jogo parou de mandar o
-// combate (a conta "caça" na tela e não ganha nada). O vigia de conexão não pegava, porque a conexão parece boa. Agora,
-// a conta que JÁ recebeu combate nesta abertura do app e fica 5 min numa hunt sem nenhum pedaço dele é recarregada; se
-// não voltar, de novo depois de 5, 10 e 30 min e, daí em diante, de hora em hora. Não conta o tempo no Centro Pokémon
-// nem fora de hunt (aí o jogo não manda combate mesmo), e a conta que nunca recebeu combate não é mexida (um modo do
-// jogo que não mande combate não vira recarga a cada 5 min). Avisa pelo Windows na 2ª recarga e quando volta.
-const ZUMBI_MS = VIGIA_TESTE ? 1500 : 5 * 60000;
-const ZUMBI_ESPERAS_MS = VIGIA_TESTE ? [1500, 3000, 6000] : [5, 10, 30, 60].map(m => m * 60000);
-const zumbiNovo = () => ({ viuCombate: false, cacaDesde: 0, tentativas: 0, proxima: 0, avisou: false });
-const zumbi = Array.from({ length: TOTAL }, zumbiNovo);
-function vigiaZumbi(i, wc, r, agora) {
-  const z = zumbi[i];
-  if (r.bat) z.viuCombate = true;
-  if (!r.caca) { z.cacaDesde = 0; return; }
-  if (!z.cacaDesde) z.cacaDesde = agora;
-  const quieto = agora - Math.max(r.bat || 0, r.entrou || 0, z.cacaDesde);
-  if (quieto < ZUMBI_MS) {
-    if (z.tentativas && r.bat > agora - ZUMBI_MS) {
-      appLog(`vigia: ${cfg.names[i]} voltou a receber o combate depois de ${z.tentativas} recarga(s) (sessão zumbi)`);
-      if (z.avisou) vigiaAvisar(i, 'O combate voltou nesta conta.');
-      Object.assign(z, { tentativas: 0, proxima: 0, avisou: false });
-    }
-    return;
-  }
-  if (!z.viuCombate || agora < z.proxima) return;
-  z.tentativas++;
-  z.proxima = agora + ZUMBI_ESPERAS_MS[Math.min(z.tentativas, ZUMBI_ESPERAS_MS.length) - 1];
-  const min = Math.max(1, Math.round(quieto / 60000));
-  appLog(`vigia: ${cfg.names[i]} conectada e numa hunt, mas sem combate há ${min} min (sessão zumbi); recarreguei (tentativa ${z.tentativas})`);
-  if (z.tentativas === 2 && !z.avisou) {
-    z.avisou = true;
-    vigiaAvisar(i, `A conta está conectada mas parou de caçar há ${min} min. Já recarreguei uma vez e não voltou; continuo tentando.`);
-  }
-  z.cacaDesde = 0;
-  wc.reload();
-}
-
-// ---- O jogo que não abre (18/11/2026, ideia do PokeIdle Deck): a página carrega, mas o jogo fica na tela de abertura
-// (a barra de carga), sem conectar nem chegar ao login; ou a página nem carregou (site fora, erro de rede). O vigia de
-// conexão não pegava esse caso, porque só age na conta que JÁ conectou. Agora, a conta presa assim por 1 min é
-// recarregada; se não abrir, de novo depois de 2, 3, 4 e 5 min, e daí de 5 em 5. Da 2ª vez em diante, recarrega LIMPO:
-// apaga o cache do jogo (o de disco, o Cache Storage e os service workers do pokeidle.io), mas o login fica (o jogo o
-// guarda no localStorage). Não mexe: na tela de login, de confirmar o e-mail ou de escolher o nick; com um aviso do
-// jogo à vista (conta aberta em outro lugar, limite de contas na rede, sessão inválida); sem internet no PC; e na
-// página que não é a do jogo. Cada recarga vai para o app.log com onde o jogo parou (a % da carga).
-const ABRIR_ESPERA_MS = VIGIA_TESTE ? 1000 : 60000;
-const ABRIR_ESPERAS_MS = VIGIA_TESTE ? [1000, 1500, 2000] : [2, 3, 4, 5].map(m => m * 60000);
-const ABRIR_JS = `(() => {
-  const vis = s => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden'); };
-  if (!document.querySelector('#portal') && !document.querySelector('#app')) return { pagina: false };
-  return {
-    pagina: true,
-    abriu: vis('#app') || vis('#login') || vis('#confirmar-email') || vis('#escolher-nick'),
-    aviso: !!document.querySelector('[role=alertdialog]:not(.hidden)'),
-    pct: vis('#carregando') ? (document.querySelector('#carga-pct')?.textContent || '0') + '%' : 'sem a barra de carga'
-  };
-})()`;
-const abrirNovo = () => ({ travadaDesde: 0, tentativas: 0, proxima: 0, avisou: false });
-const abrir = Array.from({ length: TOTAL }, abrirNovo);
-async function vigiaAbertura(i, wc) {
-  const a = abrir[i];
-  if (!/^https:\/\/pokeidle\.io\//.test(wc.getURL())) return;
-  let r = null;
-  try { r = await Promise.race([wc.executeJavaScript(ABRIR_JS), new Promise(res => setTimeout(res, 5000, null))]); } catch {}
-  if (!r) return; // não respondeu: não dá para saber
-  const agora = Date.now();
-  if (r.pagina && (r.abriu || r.aviso)) {
-    if (a.tentativas) {
-      appLog(`vigia: ${cfg.names[i]} abriu depois de ${a.tentativas} recarga(s)${r.aviso && !r.abriu ? ' (com um aviso do jogo na tela)' : ''}`);
-      if (a.avisou) vigiaAvisar(i, 'O jogo abriu de novo nesta conta.');
-    }
-    Object.assign(a, abrirNovo());
-    return;
-  }
-  if (!a.travadaDesde) { a.travadaDesde = agora; return; }
-  if (agora - a.travadaDesde < ABRIR_ESPERA_MS || agora < a.proxima) return;
-  a.tentativas++;
-  a.proxima = agora + ABRIR_ESPERAS_MS[Math.min(a.tentativas, ABRIR_ESPERAS_MS.length) - 1];
-  const limpo = a.tentativas >= 2;
-  const min = Math.max(1, Math.round((agora - a.travadaDesde) / 60000));
-  appLog(`vigia: ${cfg.names[i]} ${r.pagina ? `presa na abertura do jogo (${r.pct})` : 'sem a página do jogo (não carregou)'} há ${min} min; recarreguei${limpo ? ' limpo' : ''} (tentativa ${a.tentativas})`);
-  if (a.tentativas === 3 && !a.avisou) {
-    a.avisou = true;
-    vigiaAvisar(i, `O jogo não abre nesta conta há ${min} min. Já recarreguei 2 vezes, limpando o cache; continuo tentando.`);
-  }
-  if (limpo) {
-    const ses = wc.session;
-    await Promise.all([
-      ses.clearCache().catch(() => {}),
-      ses.clearStorageData({ origin: 'https://pokeidle.io', storages: ['cachestorage', 'serviceworkers'] }).catch(() => {})
-    ]);
-    if (!wc.isDestroyed()) wc.reloadIgnoringCache();
-  } else wc.reload();
-}
-// ---- A conta que joga sem o app ler (27/12/2026): o jogo está na tela e conectado, mas a escuta não pegou o socket (entrou
-// tarde) ou não remontou o estado. Para os outros vigias parecia "tela de login" ou "conectada", e ninguém mexia. Agora, 1
-// min assim e a conta é recarregada; se continuar, de novo depois de 3, 10, 30 e 60 min. Não mexe com um aviso do jogo à vista.
-const LEITURA_MS = VIGIA_TESTE ? 1500 : 60000;
-const LEITURA_ESPERAS_MS = VIGIA_TESTE ? [1500, 3000, 6000] : [3, 10, 30, 60].map(m => m * 60000);
-const LEITURA_JS = `(() => {
-  const a = document.querySelector('#app'), s = window.__pkmSock;
-  return { cega: !!a && !a.classList.contains('hidden') && !document.querySelector('[role=alertdialog]:not(.hidden)') && (!s || (s.readyState === 1 && !window.__pkmEu)), porque: s ? 'sem o estado' : 'sem o socket' };
-})()`;
-const leituraNovo = () => ({ desde: 0, tentativas: 0, proxima: 0 });
-const leitura = Array.from({ length: TOTAL }, leituraNovo);
-async function vigiaLeitura(i, wc) {
-  const l = leitura[i];
-  if (!/^https:\/\/pokeidle\.io\//.test(wc.getURL())) return false;
-  let r = null;
-  try { r = await Promise.race([wc.executeJavaScript(LEITURA_JS), new Promise(res => setTimeout(res, 5000, null))]); } catch {}
-  if (!r) return false; // não respondeu: não dá para saber
-  const agora = Date.now();
-  if (!r.cega) {
-    l.desde = 0;
-    if (l.tentativas && vigia[i].jaConectou && !vigia[i].foraDesde) {
-      appLog(`vigia: ${cfg.names[i]} voltou a ser lida depois de ${l.tentativas} recarga(s)`);
-      Object.assign(l, leituraNovo());
-    }
-    return false;
-  }
-  if (!l.desde) { l.desde = agora; return false; }
-  if (agora - l.desde < LEITURA_MS || agora < l.proxima) return false;
-  l.tentativas++;
-  l.proxima = agora + LEITURA_ESPERAS_MS[Math.min(l.tentativas, LEITURA_ESPERAS_MS.length) - 1];
-  appLog(`vigia: ${cfg.names[i]} está jogando, mas o app não consegue ler a conta (${r.porque}); recarreguei (tentativa ${l.tentativas})`);
-  l.desde = 0;
-  wc.reload();
-  return true;
-}
-function vigiaAvisar(i, corpo) {
-  if (!Notification.isSupported()) return;
-  const n = new Notification({ title: `PokeMulti: ${cfg.names[i]}`, body: corpo });
-  dcAviso('parou', n.title, n.body);
-  n.on('click', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); select(i); } });
-  n.show();
-}
-let vigiaOcupado = false;
-async function vigiaTick() {
-  if (vigiaOcupado || cfg.vigia?.ligado === false || !net.isOnline()) return;
-  vigiaOcupado = true;
-  try {
-    for (let i = 0; i < TOTAL; i++) {
-      const wc = views[i]?.webContents, v = vigia[i];
-      if (!wc || wc.isDestroyed() || wc.isLoading() || !licenca.contaLiberada(i)) continue;
-      // Conta que ainda não conectou nesta abertura do app: confere se o jogo abriu
-      if (!v.jaConectou) await vigiaAbertura(i, wc);
-      if (wc.isDestroyed() || wc.isLoading()) continue;
-      if (await vigiaLeitura(i, wc) || wc.isDestroyed()) continue;
-      let r = null;
-      try {
-        r = await Promise.race([
-          wc.executeJavaScript('window.__pkmWs ? { con: window.__pkmSock?.readyState === 1, code: window.__pkmFechou?.code ?? 0, bat: window.__pkmBatalhaEm || 0, entrou: window.__pkmEntrouEm || 0, caca: !!(window.__pkmEu && window.__pkmEu.huntSlug && !window.__pkmEu.noCentro) } : null'),
-          new Promise(res => setTimeout(res, 5000, null))
-        ]);
-      } catch {}
-      if (!r) continue; // página sem a escuta ou que não respondeu: não dá para saber
-      const agora = Date.now(), min = () => Math.max(1, Math.round((agora - v.foraDesde) / 60000));
-      if (r.con) {
-        if (v.tentativas || v.externo) appLog(`vigia: ${cfg.names[i]} voltou a conectar depois de ${min()} min${v.tentativas ? ` (${v.tentativas} recarga(s))` : ''}`);
-        if (v.avisou) vigiaAvisar(i, `Voltou a conectar depois de ${min()} min.`);
-        Object.assign(v, vigiaNovo(), { jaConectou: true });
-        if (cfg.vigia?.zumbi !== false) vigiaZumbi(i, wc, r, agora);
-        continue;
-      }
-      if (!v.jaConectou) continue;
-      if (!v.foraDesde) { v.foraDesde = agora; continue; }
-      if (r.code === VIGIA_LOGIN_EXTERNO) {
-        if (!v.externo) {
-          v.externo = true;
-          appLog(`vigia: ${cfg.names[i]} saiu porque a conta entrou em outro lugar (código 4001); não recarrego`);
-          vigiaAvisar(i, 'Esta conta entrou em outro lugar e saiu daqui. Para voltar a jogar aqui, recarregue a conta.');
-        }
-        continue;
-      }
-      if (agora - v.foraDesde < VIGIA_FORA_MS || agora < v.proxima) continue;
-      v.tentativas++;
-      v.proxima = agora + VIGIA_ESPERAS_MS[Math.min(v.tentativas, VIGIA_ESPERAS_MS.length) - 1];
-      appLog(`vigia: ${cfg.names[i]} sem conexão com o jogo há ${min()} min${r.code ? ` (código ${r.code})` : ''}; recarreguei (tentativa ${v.tentativas})`);
-      if (v.tentativas === 2 && !v.avisou) {
-        v.avisou = true;
-        vigiaAvisar(i, `Sem conexão com o jogo há ${min()} min. Já recarreguei uma vez e não voltou; continuo tentando.`);
-      }
-      wc.reload();
-    }
-  } finally { vigiaOcupado = false; }
 }
 
 function flushAll() {
@@ -8813,61 +6123,7 @@ ipcMain.on('fpsVista', () => {
   appLog(`conta à vista: ${cfg.fpsVista ? cfg.fpsVista + ' quadros/s' : 'sem limite de quadros'}`);
   pushState();
 });
-ipcMain.on('sn:abrir', () => abrirSniper());
-// O Sniper abre o Monitor de Preços já no item escolhido (21/12/2026)
 ipcMain.on('pc:abrir', (_e, foco) => abrirPrecos(Number(foco?.item) > 0 ? { item: Number(foco.item), moeda: foco.moeda === 'gold' ? 'gold' : 'orb' } : undefined));
-// Vendas reais de um item (09/11/2026, pedido do usuário: "qual o valor máximo vendido nos últimos 3 dias" do AoE TM):
-// a Tabela de preços do jogo filtrada pelo item e pela moeda (Conta 1). Lê da mais nova para trás até passar do período
-// (o jogo para na 41ª página, ~1.230 vendas), e tenta também a ordem das mais caras para achar o máximo mesmo quando o
-// período não cabe nas 41 páginas. Uma página a cada 0,6 s, esperando as coletas automáticas.
-async function pcVendasReais(id, moeda, dias = 3) {
-  const corte = Date.now() - dias * 864e5, vistas = new Map();
-  let paginas = 0, maisVelha = Infinity, chegou = false, erro = '';
-  const ler = async (pg, ordem) => {
-    while (pkmOcupado) await espera(1500);
-    const msg = { t: 'market.historicoGlobal', tipo: 'item', itemId: Number(id), moeda, pagina: pg, seq: ++pkmSeq };
-    if (ordem) msg.ordem = ordem;
-    const r = await pkmPedir(msg, 'historicoGlobal');
-    paginas++;
-    await espera(600);
-    if (r?.erro) { erro = r.erro; return null; }
-    const linhas = r.linhas || [];
-    for (const l of linhas) {
-      if (l.em >= corte && Number(l.bruto) > 0) vistas.set(l.id ?? `${l.em}:${l.bruto}`, { em: l.em, qtd: vendQtd(l), un: Number(l.bruto) / vendQtd(l) });
-    }
-    return { linhas, temMais: !!r.temMais };
-  };
-  for (let pg = 0; pg < 41; pg++) {
-    const r = await ler(pg);
-    if (!r) break;
-    for (const l of r.linhas) maisVelha = Math.min(maisVelha, l.em);
-    // A 41ª página sempre vem com temMais falso (o jogo para ali): só é o fim de verdade antes dela ou com página incompleta
-    if (r.linhas.some(l => l.em < corte) || (!r.temMais && (pg < 40 || r.linhas.length < 30))) { chegou = true; break; }
-  }
-  // Não coube: as mais caras primeiro (se o jogo aceitar a ordem), até achar algumas do período
-  let porCaras = false;
-  if (!chegou && !erro) {
-    // A ordem pode ser pelo total do lote: o preço por unidade nunca passa do total, então quando o menor total da página
-    // já fica abaixo da maior unidade achada no período, nenhuma venda adiante pode ser mais cara
-    for (let pg = 0; pg < 15; pg++) {
-      const r = await ler(pg, 'caros');
-      if (!r) break;
-      const tot = r.linhas.map(l => Number(l.bruto));
-      if (pg === 0 && tot.some((v, k) => k && v > tot[k - 1])) break; // o jogo ignorou a ordem
-      porCaras = true;
-      const maiorUn = Math.max(0, ...[...vistas.values()].map(x => x.un));
-      if (!r.temMais || !tot.length || Math.min(...tot) < maiorUn) break;
-    }
-  }
-  const v = [...vistas.values()], uns = v.map(x => x.un).sort((a, b) => a - b), unid = v.reduce((s, x) => s + x.qtd, 0);
-  const top = [...v].sort((a, b) => b.un - a.un).slice(0, 5);
-  const res = { id, moeda, dias, n: v.length, unid, max: top[0] ?? null, top, min: uns[0] ?? null, mediana: uns.length ? uns[Math.floor((uns.length - 1) / 2)] : null,
-    chegou, desde: chegou ? corte : maisVelha, porCaras, paginas, erro };
-  appLog(`preços: vendas reais de ${precosLer().nomes?.[id] ?? id} em ${moeda === 'orb' ? 'gemas' : 'coins'}, ${dias} dias: ${v.length} vendas, maior ${res.max ? Math.round(res.max.un) : '–'} (${paginas} páginas${chegou ? '' : ', não coube'}${erro ? `, erro: ${erro}` : ''})`);
-  return res;
-}
-ipcMain.handle('pc:vendasReais', (_e, id, moeda, dias) => pcVendasReais(id, moeda === 'gold' ? 'gold' : 'orb', Math.min(30, Math.max(1, Number(dias) || 3))));
-ipcMain.on('pc:agora', async () => { await precoColetar('pedido na janela'); precosEnviar(); vendUlt = 0; vendTick(); });
 ipcMain.on('pc:opcoes', (_e, novo) => precoSalvarOpcoes(novo));
 ipcMain.on('pk:abrir', () => abrirPokemons());
 ipcMain.on('pr:abrir', () => abrirPrecificador());
@@ -8883,9 +6139,8 @@ ipcMain.on('pr:unidades', (_e, id, valor) => {
   saveCfg();
   prEnviar();
 });
-ipcMain.on('ec:abrir', () => { if (!cfg.pokemonsUsado) { cfg.pokemonsUsado = true; saveCfg(); } abrirEconomia(); });
+ipcMain.on('ec:abrir', () => abrirEconomia());
 ipcMain.on('pd:abrir', () => abrirPokedex());
-ipcMain.on('rep:abrir', () => abrirReposicao());
 ipcMain.on('hu:abrir', () => abrirHunts());
 ipcMain.on('cx:abrir', () => abrirCaixa());
 ipcMain.on('cx:agora', () => caixaVerificar('pedido na janela'));
@@ -8902,33 +6157,9 @@ ipcMain.on('cx:solscan', (_e, tipo, id) => {
   if (B58.test(s)) shell.openExternal(`https://solscan.io/${tipo === 'tx' ? 'tx' : 'account'}/${s}`);
 });
 ipcMain.on('hu:calcular', (_e, i) => huCalcular(Number(i)));
-ipcMain.on('rep:salvar', (_e, i, novo) => repSalvar(Number(i), novo));
-ipcMain.on('rep:agora', (_e, i) => repAgora(Number(i)));
 ipcMain.on('pd:montar', () => jogoMontar(true));
 ipcMain.on('pd:copiar', (_e, nome) => clipboard.writeText(String(nome ?? '').slice(0, 40)));
 ipcMain.on('pd:cfg', (_e, novo) => { (cfg.pokedex ??= {}).cores = !!novo?.cores; saveCfg(); });
-ipcMain.on('pk:agora', () => pkmTalvezColetar('tudo'));
-ipcMain.on('pk:opcoes', (_e, novo) => pkmSalvarOpcoes(novo));
-// "Ver anúncios agora" de uma espécie, observada ou não (a janela também pede sozinha ao escolher uma)
-// Com o app ocupado numa coleta, o pedido da janela ESPERA na fila (antes era descartado, e a janela
-// ficava em "Buscando os anúncios…") e roda assim que a coleta acaba
-let pkmPendente = null;
-ipcMain.on('pk:avaliar', (_e, especie, filtros) => {
-  especie = Number(especie);
-  if (!especie) return;
-  pkmPendente = { especie, filtros };
-  pkmRodarPendente();
-});
-// ⚔ Atacantes de todas as espécies, na moeda da janela (gold = coins, orb = gemas)
-ipcMain.on('pk:atacantes', (_e, moeda, filtros) => {
-  pkmPendente = { atacantes: true, moeda: moeda === 'gold' ? 'gold' : 'orb', filtros };
-  pkmRodarPendente();
-});
-// ✨ Shiny e P5 de todas as espécies, na moeda da janela
-ipcMain.on('pk:raros', (_e, moeda) => {
-  pkmPendente = { raros: true, moeda: moeda === 'gold' ? 'gold' : 'orb' };
-  pkmRodarPendente();
-});
 // ---------- ✨ Retratos de SHINY (13/11/2026): as cores de shiny nos ícones do Monitor de Pokémons ----------
 // Cada desenho do jogo é um arquivo à parte (o índice tem 6 mil), então nada de baixar todos: a janela pede só os
 // pokémons que mostra como shiny, e cada retrato fica guardado para sempre em jogo-shiny.json (o desenho de um
@@ -8998,59 +6229,6 @@ async function shinyRodar() {
 ipcMain.on('pk:shiny', (_e, ids) => shinyPedir(Array.isArray(ids) ? ids.slice(0, 3000) : []));
 
 ipcMain.on('pk:dadosJogo', () => jogoMontar(true));
-async function pkmRodarPendente() {
-  if (pkmOcupado || !pkmPendente) return;
-  const { especie, filtros, atacantes, raros, moeda } = pkmPendente;
-  pkmPendente = null;
-  pkmOcupado = true; pkmAviso = ''; pkmEnviar();
-  try {
-    const r = raros ? await pkmBuscarRaros(moeda) : atacantes ? await pkmBuscarAtacantes(moeda, filtros) : await pkmAvaliarObservadas([especie], filtros);
-    if (r) {
-      appLog(`pokémons: ${raros ? 'shiny e P5' : atacantes ? 'atacantes' : 'avaliação'} ${r}`);
-      pkmAviso = r.includes('mercado aberto') ? 'Feche o Mercado na Conta 1 para o app buscar os anúncios (a resposta trocaria a página que você está vendo).' : r;
-    }
-    pkmGravar();
-  } finally {
-    pkmOcupado = false;
-    pkmEnviar(atacantes || raros ? null : { especie, resposta: true });
-    pkmRodarPendente();
-  }
-}
-// Leva a UM anúncio no jogo, na Conta 1: o mesmo caminho do link "Ver anúncio" do chat (um elemento
-// `.m-anuncio-link` clicado dentro de #chat-msgs, que o jogo trata pedindo o anúncio na hora ao servidor)
-ipcMain.on('pk:abrirAnuncio', (_e, id) => {
-  id = Number(id);
-  const wc = views[PRECO_CONTA]?.webContents;
-  if (!Number.isSafeInteger(id) || id <= 0 || !wc || wc.isDestroyed()) return;
-  select(PRECO_CONTA);
-  if (win.isMinimized()) win.restore();
-  win.focus();
-  // Com o Mercado fechado, o 1º clique abre o Mercado e a vitrine padrão chega por cima da ficha do
-  // anúncio; então, nesse caso, clica de novo 1,5 s depois, com o Mercado já aberto.
-  wc.executeJavaScript(`(async () => {
-    const box = document.querySelector('#chat-msgs');
-    if (!box) return false;
-    const clicar = () => {
-      const a = document.createElement('span');
-      a.className = 'm-anuncio-link'; a.dataset.anuncio = '${id}'; a.style.display = 'none';
-      box.appendChild(a); a.click(); a.remove();
-    };
-    const aberto = !!document.querySelector('#cm-lista')?.offsetParent;
-    clicar();
-    if (!aberto) { await new Promise(r => setTimeout(r, 1500)); clicar(); }
-    return true;
-  })()`).catch(() => {});
-});
-ipcMain.on('sn:salvar', (_e, novo) => sniperSalvar(novo));
-ipcMain.handle('sn:perfil', (_e, acao, d) => sniperPerfil(acao, d || {}));
-ipcMain.handle('sn:exportar', (_e, d) => sniperExportar(d || {}));
-ipcMain.handle('sn:importar', (_e, d) => sniperImportar(d || {}));
-// "Atualizar preços" no catálogo do Sniper: a mesma leitura do Monitor de Preços (uma consulta), no máximo uma por minuto
-ipcMain.on('sn:precos', async () => {
-  if (!precoColetando && Date.now() - precoUltimaVerificacao >= 60000) { await precoColetar('pedido no Sniper'); precosEnviar(); }
-  sniperLer();
-});
-ipcMain.on('votar', (_e, i) => { if (Number.isInteger(i) && i >= 0 && i < TOTAL) abrirVoto(i); });
 ipcMain.on('tw:login', (_e, plat) => twAbrirLogin(active, plat === 'kick' ? 'kick' : 'twitch'));
 ipcMain.on('tw:auto', () => twAutoVerificar());
 ipcMain.on('tw:bau', () => {
@@ -9195,9 +6373,8 @@ ipcMain.on('tabMenu', (_e, i) => {
 });
 ipcMain.on('clearSession', async (_e, i) => {
   await session.fromPartition(`persist:conta${i + 1}`).clearStorageData();
-  Object.assign(vigia[i], vigiaNovo());
-  Object.assign(abrir[i], abrirNovo());
-  Object.assign(leitura[i], leituraNovo());
+  contaVista[i] = { entrou: false, foraDesde: 0, cegoDesde: 0 };
+  contaFora[i] = null;
   if (licenca.contaLiberada(i)) views[i].webContents.loadURL(GAME_URL);
 });
 
@@ -9277,7 +6454,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-  // Sem isso o Windows não mostra as notificações (aviso de voto) de um app empacotado
+  // Sem isso o Windows não mostra as notificações (shiny, conta que caiu, Torre) de um app empacotado
   app.setAppUserModelId('com.pokemulti.app');
   app.whenReady().then(async () => {
     loadCfg();
