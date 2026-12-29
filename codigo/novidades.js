@@ -1,6 +1,14 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.8.2', data: '29/12/2026', itens: [
+    ['🏠 Início novo', 'O cartão de cada conta agora mostra a hunt, a equipe, os abates, as capturas e os shinies vistos hoje, a XP e os coins por hora, quanto falta para o próximo nível e os boosts ligados. No alto ficam os totais, comparados com os outros dias.'],
+    ['📋 Tarefas de hoje', 'Uma tabela mostra o que falta em cada conta: o dia do passe, a Prey, a Torre e a caixa da Kick. O app só mostra: quem faz é você, no jogo.'],
+    ['📊 Últimos 14 dias', 'Um gráfico com os abates, as capturas ou os shinies vistos por dia. Passe o mouse numa barra para ver o de cada conta.'],
+    ['👀 Shinies que suas contas viram', 'Quantos apareceram hoje, ontem, em 7 dias e na vida toda, por conta, e quantos foram capturados. É a mesma soma da Pokédex do jogo.'],
+    ['✨ Shinies do servidor', 'O quadro chamava de "vistos" os shinies que os jogadores capturaram. Agora diz "capturados", mostra por hora e compara com ontem até a mesma hora.'],
+    ['🔌 Conta que ainda não entrou', 'Em vez de só "Sem o jogo", o Início diz o motivo: rede cheia, aviso do jogo, aberta em outro lugar ou falta fazer o login. Uma conta que demora a responder não vira mais "Sem o jogo".']
+  ] },
   { versao: '1.8.1', data: '28/12/2026', itens: [
     ['⚖️ A troca de hunt saiu', 'Os Termos do jogo, revisados em 28/12/2026, dizem que programa de fora não pode trocar de hunt no lugar da pessoa. Por isso saíram o botão "Ir" e a ida sozinha da Melhor hunt. Agora o app não manda nada ao jogo: ele só lê e mostra números.'],
     ['🗺️ A Melhor hunt continua', 'Ela mostra, como antes, onde o seu pokémon rende mais e onde ele corre risco. Escolheu? No jogo, abra o mapa e clique em "Caçar".'],
@@ -14,7 +22,7 @@ module.exports = [
     ['🚫 O que saiu', 'O Sniper, a Reposição automática, a Caça do Top Catch, a Beast Ball da Torre, o resgate do Passe de Batalha, o aviso de voto e as buscas do Radar e dos Monitores no Mercado. As suas listas antigas continuam guardadas no PC, sem uso.'],
     ['🗺️ O que continua', 'A Melhor hunt, com o botão "Ir" e a ida sozinha, e as lives, com o baú, os bônus e a caixa do dia. A ida sozinha e os resgates começam desligados.'],
     ['📖 Mercado só para ler', 'Os Monitores, o Radar, o Precificador, a Economia e os Gastos agora usam as páginas do Mercado que você abre no jogo, em qualquer conta. O app não consulta nada sozinho: quanto mais você abre a Tabela de preços, mais firme fica o valor.'],
-    ['🛟 Conta que caiu', 'O app avisa no Windows e marca a aba da conta. Quem recarrega é você, com F5.'],
+    ['⚠ Conta que caiu', 'O app avisa no Windows e marca a aba da conta. Quem recarrega é você, com F5.'],
     ['🏟️ PvP mudou no jogo', 'O alcance dos golpes, a escolha do alvo e o veneno são outros. A luta simulada das Equipes ainda usa a regra antiga e avisa isso na tela: confira o time no jogo antes de comprar.'],
     ['🔐 Premium com o PC cheio', 'Com o PC muito ocupado na hora de abrir, o app podia não reconhecer o próprio PC e abrir sem o Premium. Agora ele tenta de novo e nunca apaga o plano guardado.']
   ] },

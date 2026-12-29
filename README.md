@@ -6,7 +6,7 @@ Programa para Windows, com versão beta para Linux, que abre até 4 contas do po
 
 ## A regra de automação do jogo
 
-Os [Termos do pokeidle.io](https://pokeidle.io/terms), revisados em 28/12/2026, permitem ferramentas que só consultam dados, medem e analisam. Programa de fora que jogue, clique, negocie ou mande comandos no lugar da pessoa é proibido. A versão 1.8.1 segue isso:
+Os [Termos do pokeidle.io](https://pokeidle.io/terms), revisados em 28/12/2026, permitem ferramentas que só consultam dados, medem e analisam. Programa de fora que jogue, clique, negocie ou mande comandos no lugar da pessoa é proibido. A versão 1.8.2 segue isso:
 
 - O programa não manda nada ao jogo: não troca de hunt, não compra, não vende e não luta por você. Dá para conferir no código: o script que ele põe na página do jogo, em `codigo/main.js`, só escuta.
 - As telas de Mercado leem só as páginas que você abre no jogo.
@@ -29,13 +29,13 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.8.1 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.8.2 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`352731f80bba69a787b37af749955e7811b75dce125d214a90cbda1933228584`
+`fd8a98ce08f42f17507dc11d5036a5a71c0275017f78e9babe3e8a1b919b8b8e`
 
 ## Linux (beta)
 
-A mesma versão 1.8.1 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.8.1)** e escolha o arquivo do seu sistema:
+A mesma versão 1.8.2 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.8.2)** e escolha o arquivo do seu sistema:
 
 - Ubuntu, Debian e os baseados neles (Linux Mint, Pop!_OS, Zorin): `PokeMulti-Linux-amd64.deb`. Abra com dois cliques ou rode, na pasta do download:
 
@@ -47,13 +47,13 @@ sudo apt install ./PokeMulti-Linux-amd64.deb
 
 ```
 tar -xf PokeMulti-Linux-x64.tar.xz
-cd PokeMulti-1.8.1
+cd PokeMulti-1.8.2
 ./instalar.sh
 ```
 
 Verificado no Ubuntu 22.04 e 24.04, Debian 12, Fedora e Arch, em máquinas virtuais. Falta ver em computadores de verdade, com placa de vídeo: se algo não funcionar no seu, conte para a gente. As impressões digitais estão na página da versão.
 
-O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.8.1 está na [marca `v1.8.1`](https://github.com/negronesdev/pokemulti/tree/v1.8.1/codigo).
+O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.8.2 está na [marca `v1.8.2`](https://github.com/negronesdev/pokemulti/tree/v1.8.2/codigo).
 
 ## Mac e Android
 

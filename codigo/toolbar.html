@@ -138,7 +138,7 @@
       if (st.fora?.[i]) {
         const v = document.createElement('span');
         v.className = 'voto';
-        v.textContent = '🛟';
+        v.textContent = '⚠';
         v.title = { travou: 'A página do jogo travou.', caiu: 'Esta conta saiu do jogo.', cego: 'O app não está lendo o jogo nesta conta.' }[st.fora[i]] + ' Clique na aba e aperte F5 para recarregar.';
         t.querySelector('.n').after(v);
       }

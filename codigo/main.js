@@ -817,9 +817,10 @@ const HUNT_ESCUTA = `(() => {
     const d = window.__pkmEu && window.__pkmEu.pokedex;
     if (!d || typeof d !== 'object') return null;
     let k = 0, c = 0, sv = 0, sc = 0;
-    const por = {};
-    for (const ch in d) { const v = d[ch] || {}, n = Number(v.k) || 0; k += n; c += Number(v.c) || 0; sv += Number(v.sv) || 0; sc += Number(v.sc) || 0; if (n > 0) por[ch] = (por[ch] || 0) + n; }
-    return { k, c, sv, sc, por };
+    const por = {}, sh = {};
+    for (const ch in d) { const v = d[ch] || {}, n = Number(v.k) || 0; k += n; c += Number(v.c) || 0; sv += Number(v.sv) || 0; sc += Number(v.sc) || 0; if (n > 0) por[ch] = (por[ch] || 0) + n; if (Number(v.sv) > 0) sh[ch] = [Number(v.sv), Number(v.sc) || 0]; }
+    const eu = window.__pkmEu, s = x => (Number.isFinite(Number(x)) && x != null ? Number(x) : null);
+    return { k, c, sv, sc, por, sh, g: s(eu.gold), o: s(eu.orbs), d: s(eu.diamonds) };
   };
   // 🗼 Painel da Torre (02/12/2026): as regras vêm do próprio jogo (shared/torre.mjs). Se a conta já usou a de hoje, só o que o
   // jogo mandou quando a pessoa abriu a janela da Torre. Não pede nada e nunca entra na Torre.
@@ -3052,7 +3053,7 @@ ipcMain.on('passe:avisar', (_e, liga) => { (cfg.passe ??= {}).avisar = !!liga; s
 const DC_TIPOS = [
   ['shinyMeu', '✨ Shiny pego pelas suas contas', true],
   ['dm', '💬 Mensagem privada recebida', true],
-  ['parou', '🛟 Conta caiu ou travou', true],
+  ['parou', '⚠ Conta caiu ou travou', true],
   ['lembretes', '🗼 Lembretes da Torre, da Prey e do Passe', true],
   ['mercado', '📡 Oportunidades do Mercado (Radar e Preços)', false],
   ['shiny', '✨ Shinies do servidor (o filtro do Monitor de Shiny)', false],
@@ -3193,7 +3194,15 @@ let inicioView = null, inicioTimer = null;
 const INICIO_RAROS = [[70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'], [70018, 'Osso do Sacrifício']];
 const INICIO_JS = `(() => {
   const e = window.__pkmEu;
-  if (!e) { const a = document.querySelector('#app'); return a && !a.classList.contains('hidden') ? { semLeitura: true } : null; } // o jogo está aberto, o app é que não lê
+  if (!e && location.origin !== 'https://pokeidle.io') return null; // não é a página do jogo
+  if (!e) { // ainda não entrou: o app só lê o que a tela do jogo diz. Da sessão guardada, só se existe ou não
+    const el = s => document.querySelector(s), vis = s => !!el(s) && !el(s).classList.contains('hidden');
+    if (vis('#app')) return { semLeitura: true }; // o jogo está aberto, o app é que não lê
+    if (vis('#alerta-conta')) { const tx = String(el('#alerta-conta-titulo')?.textContent || '').trim().slice(0, 40); return /rede cheia|network full|red llena/i.test(tx) ? { semJogo: 'rede' } : { semJogo: 'aviso', aviso: tx }; }
+    if (vis('#sessao-tomada')) return { semJogo: 'outra' };
+    let tem = false; try { tem = !!localStorage.getItem('sessao'); } catch {}
+    return { semJogo: tem ? 'abrindo' : 'login' };
+  }
   const n = v => Number(v) || 0, p = (e.pokemons || []).find(x => x.id === e.activeId), h = (window.__pkmHuntBase?.hunts || []).find(x => x.slug === e.huntSlug);
   const xb = Number(e.xpNivel), xp = Number(e.xpProximo), xa = Number(e.xp), pct = xp > xb && Number.isFinite(xa) ? Math.max(0, Math.min(100, (xa - xb) / (xp - xb) * 100)) : null;
   return { con: window.__pkmSock?.readyState === 1, nick: String(e.nick || ''), nivel: n(e.level), pct, coins: n(e.gold), gemas: n(e.orbs), diamantes: n(e.diamonds),
@@ -3202,11 +3211,19 @@ const INICIO_JS = `(() => {
     pk: p ? { nome: String(p.nome || ''), nivel: n(p.level), shiny: !!p.shiny, sp: n(p.speciesId) } : null,
     // 14/12/2026: a Pokédex (por espécie: k = abates, c = capturas, sv = shinies vistos, sc = shinies capturados), a coleção,
     // a equipe, a guild e o Top Catch da semana
-    dex: (() => { const o = { vistas: 0, pegas: 0, abates: 0, capturas: 0, shVistos: 0, shPegos: 0 }; for (const v of Object.values(e.pokedex || {})) { if (n(v?.k) > 0) o.vistas++; if (n(v?.c) > 0) o.pegas++; o.abates += n(v?.k); o.capturas += n(v?.c); o.shVistos += n(v?.sv); o.shPegos += n(v?.sc); } return o; })(),
+    dex: (() => { const o = { vistas: 0, pegas: 0, abates: 0, capturas: 0, shVistos: 0, shPegos: 0, sh: {} }; for (const [sp, v] of Object.entries(e.pokedex || {})) { if (n(v?.k) > 0) o.vistas++; if (n(v?.c) > 0) o.pegas++; o.abates += n(v?.k); o.capturas += n(v?.c); o.shVistos += n(v?.sv); o.shPegos += n(v?.sc); if (n(v?.sv) > 0) o.sh[sp] = [n(v.sv), n(v.sc)]; } return o; })(),
+    // 29/12/2026: o ritmo de agora (o mesmo da Melhor hunt: só com mais de 2 min de caça e o último abate há menos de 2), o XP
+    // que falta, os boosts ligados, o VIP e o dia sazonal
+    ritmo: (() => { const r = window.__pkmRitmo, t = r ? r.ultimo - r.inicio : 0; if (!r || t < 120000 || r.abates < 3 || Date.now() - r.ultimo > 120000) return null; const h = 3600000 / t; return { abates: (r.abates - 1) * h, xp: n(r.xpTr) * h, ouro: n(r.ouro) * h, min: Math.round(t / 60000) }; })(),
+    xpFalta: xp > xa && Number.isFinite(xa) ? xp - xa : null,
+    boosts: (() => { const tb = window.__pkmHuntBase?.tiposBoost || [], b = e.loja?.boosts || {}, ps = e.loja?.boostsPausados || {}; return Object.keys(b).filter(k => Number(b[k]) > Date.now() && !(Number(ps[k]) > 0)).map(k => ({ nome: String(tb.find(x => x?.chave === k)?.nome || k).replace(/\\s*\\(.*\\)$/, ''), ate: Number(b[k]) })).sort((x, y) => x.ate - y.ate); })(),
+    vip: e.loja?.vip ? n(e.loja.vipAte) || true : null,
+    sazonal: e.diaSazonal?.tipo ? { tipo: String(e.diaSazonal.tipo), fim: n(e.diaSazonal.fim) } : null,
     colecao: (() => { const L = e.pokemons || [], sh = L.filter(x => x.shiny); return { total: L.length, shinies: sh.length, p5: L.filter(x => n(x.potencia) >= 5).length,
       topo: [...L].sort((a, b) => n(b.level) - n(a.level)).slice(0, 3).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny })),
       shRecentes: [...sh].sort((a, b) => n(b.id) - n(a.id)).slice(0, 8).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level) })) }; })(),
-    equipe: (() => { const m = new Map((e.pokemons || []).map(x => [x.id, x])); return (e.equipeIds || []).map(id => m.get(id)).filter(Boolean).map(x => ({ sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny })); })(),
+    equipe: (e.pokemons || []).filter(x => x.slot != null || x.id === e.activeId).sort((a, b) => (b.id === e.activeId) - (a.id === e.activeId) || n(a.slot) - n(b.slot)).slice(0, 5)
+      .map(x => ({ id: n(x.id), sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny, pot: n(x.potencia) || 1 })),
     guild: e.guild ? { nome: String(e.guild.nome || ''), tag: String(e.guild.tag || '') } : null,
     topCatch: e.topCatch ? n(e.topCatch.n) : null,
     // 15/12/2026: os pokémon que a própria conta capturou hoje (o caughtAt de cada um; os trocados ficam de fora)
@@ -3216,6 +3233,52 @@ const INICIO_JS = `(() => {
         .slice(0, 3000).map(x => ({ id: n(x.id), sp: n(x.speciesId), nome: String(x.nome || ''), nivel: n(x.level), shiny: !!x.shiny, pot: n(x.potencia) || 1, q: n(x.quality ?? x.qualidade),
           ivs: x.ivs && typeof x.ivs === 'object' ? Object.fromEntries(K.map(k => [k, n(x.ivs[k])])) : null })); })() };
 })()`;
+// 📋 As tarefas do dia de cada conta (29/12/2026): o passe, a Prey, a Torre e a caixa da Kick, do que o jogo já mandou. Só lê, de
+// minuto em minuto. A Torre: sem a janela dela aberta no jogo hoje, o app só sabe se viu a conta entrar.
+const INICIO_DIA_JS = `(async () => {
+  const ate = f => Promise.race([Promise.resolve().then(f).catch(() => null), new Promise(r => setTimeout(() => r(null), 4000))]);
+  const e = window.__pkmEu; if (!e) return null;
+  const [ps, py] = await Promise.all([ate(() => window.__pkmPasse?.()), ate(() => window.__pkmPrey?.())]);
+  const DIA = 864e5, agora = Date.now() + (window.__pkmOffset || 0), ini = Math.floor((agora - 21 * 3600e3) / DIA) * DIA + 21 * 3600e3 - (window.__pkmOffset || 0);
+  const ti = window.__pkmTorreInfo, info = ti && ti.em >= ini ? ti.info : null, tokens = Number(e.items?.[70000]) || 0;
+  return {
+    passe: !ps || ps.erro ? null : ps.nivel < ps.nivelMin ? 'nivel' : ps.jaPegouHoje && !ps.vipPendenteHoje ? 'ok' : 'falta',
+    prey: !py || py.erro || !Array.isArray(py.cartelas) ? null : { n: py.cartelas.length, rolar: py.cartelas.filter(c => c.estado === 'rolar').length, escolher: py.cartelas.filter(c => c.estado === 'escolher').length },
+    torre: e.torre && !e.noCentro ? 'dentro' : (window.__pkmTorreDentroEm || 0) >= ini || info?.usadaHoje ? 'ok' : !tokens ? 'token' : info ? 'falta' : 'nsei' };
+})()`;
+const inicioDia = { em: 0, contas: [], lendo: false };
+async function inicioDiaLer() {
+  if (inicioDia.lendo || Date.now() - inicioDia.em < 60000) return;
+  inicioDia.lendo = true;
+  try {
+    const l = await Promise.all(views.slice(0, TOTAL).map(v => { const wc = v?.webContents; return !wc || wc.isDestroyed() || wc.isLoading() ? null : rodarNaPagina(wc, INICIO_DIA_JS, 6000); }));
+    inicioDia.contas = l;
+    if (l.some(Boolean)) inicioDia.em = Date.now(); // com nenhuma conta dentro do jogo ainda, tenta de novo na próxima volta
+  } finally { inicioDia.lendo = false; }
+}
+// ✨ Os shinies capturados no servidor, por hora: hoje, ontem até esta hora e a média dos 7 dias anteriores. A lista vem em ordem de
+// hora; refeito quando chega um novo ou a cada minuto
+let shHoraCache = { chave: '', v: null };
+function shPorHora(agora = Date.now()) {
+  const L = shLer().lista, chave = `${L.length}|${L.at(-1)?.em || 0}|${Math.floor(agora / 60000)}`;
+  if (shHoraCache.chave === chave) return shHoraCache.v;
+  const d0 = new Date(agora); d0.setHours(0, 0, 0, 0);
+  const ini = d0.getTime(), passou = agora - ini, horas = Array(24).fill(0), antes = Array(24).fill(0), dias = new Map(), esp = new Map();
+  let hoje = 0, ovos = 0, raros = 0;
+  for (let k = L.length - 1; k >= 0 && L[k].em >= ini - 7 * 864e5; k--) {
+    const x = L[k], h = new Date(x.em).getHours();
+    if (x.em >= ini) { hoje++; horas[h]++; if (x.ovo) ovos++; if (x.lend || x.mit) raros++; const s = esp.get(x.nome) || { nome: String(x.nome || ''), sp: Number(x.sp) || 0, n: 0 }; s.n++; esp.set(x.nome, s); continue; }
+    const dd = new Date(x.em); dd.setHours(0, 0, 0, 0);
+    const s = dias.get(dd.getTime()) || { total: 0, ate: 0 };
+    s.total++; if (x.em - dd.getTime() <= passou) s.ate++;
+    dias.set(dd.getTime(), s); antes[h]++;
+  }
+  const n = dias.size, soma = q => [...dias.values()].reduce((s, x) => s + x[q], 0), on = [...dias.entries()].find(([t]) => abDia(t) === abDia(agora - 864e5))?.[1] || null;
+  const v = { hoje, ovos, raros, horas, media: n ? antes.map(x => x / n) : null, ontem: on, mediaAte: n ? soma('ate') / n : null, mediaDia: n ? soma('total') / n : null, dias: n,
+    top: [...esp.values()].sort((a, b) => b.n - a.n).slice(0, 5) };
+  shHoraCache = { chave, v };
+  return v;
+}
 const inicioNotas = new Map();                 // a nota de cada pokémon capturado hoje (conta:id), calculada uma vez
 let inicioCpu = { em: 0, por: new Map() };        // o tempo de CPU de cada processo na leitura anterior
 function criarInicio() {
@@ -3235,25 +3298,60 @@ function abrirInicio(abrir = !cfg.inicio) {
   clearInterval(inicioTimer);
   if (cfg.inicio) { inicioEnviar().catch(() => {}); inicioTimer = setInterval(() => inicioEnviar().catch(() => {}), 5000); }
 }
+// ⏳ A conta que não respondeu a tempo: vale a última leitura, por um minuto como se nada fosse, depois com o aviso de que está
+// demorando. E a que ainda não entrou (29/12/2026: ao abrir o app, a última conta levava de 1 a 2 min e aparecia como "Sem o
+// jogo" e "parada"): a tela diz por quê, e os totais usam a leitura guardada em abates.json. O jogo limita as contas por rede e, com
+// a rede cheia, ele mesmo tenta de novo a cada 30 s.
+let INICIO_SEGURA = 60000;
+const INICIO_FORA = { rede: 'rede cheia, o jogo tenta de novo sozinho', aviso: 'o jogo mostrou um aviso', outra: 'aberta em outro lugar', login: 'falta fazer o login', abrindo: 'entrando no jogo' };
+const inicioUlt = new Map(); // conta → { em, r (a última leitura), desde (quando parou de responder), fora (por que não entrou), foraEm }
+async function inicioLer(wc, i) {
+  let motivo = 'não respondeu em 4 s';
+  const r = await Promise.race([wc.executeJavaScript(INICIO_JS).catch(e => { motivo = 'erro: ' + String(e?.message || e).slice(0, 160); }), espera(4000)]);
+  const u = inicioUlt.get(i), agora = Date.now();
+  if (r !== undefined) { // respondeu (null: a página está sem o jogo)
+    if (u?.desde) appLog(`início: conta ${i + 1} voltou a responder depois de ${Math.round((agora - u.desde) / 1000)} s`);
+    const fora = r?.semJogo || '', foraEm = fora ? u?.foraEm || agora : 0;
+    if (fora !== (u?.fora || '')) appLog(`início: conta ${i + 1} ${fora ? 'fora do jogo: ' + INICIO_FORA[fora] + (r.aviso ? ` (${r.aviso})` : '') : `entrou no jogo, ${Math.round((agora - u.foraEm) / 1000)} s depois`}`);
+    inicioUlt.set(i, { em: agora, r, desde: 0, fora, foraEm });
+    return r;
+  }
+  if (!u?.desde) appLog(`início: conta ${i + 1} ${motivo}${u?.r ? ', fica a última leitura' : ''}`);
+  inicioUlt.set(i, { ...u, em: u?.em || 0, r: u?.r || null, desde: u?.desde || agora });
+  if (!u?.r) return { lento: true };
+  return agora - u.em < INICIO_SEGURA ? u.r : { ...u.r, con: false, lento: true };
+}
 async function inicioDados() {
   const dia0 = new Date(); dia0.setHours(0, 0, 0, 0);
   const contas = await Promise.all(Array.from({ length: TOTAL }, async (_, i) => {
     const wc = views[i]?.webContents, base = { i, nome: String(cfg.names[i] || `Conta ${i + 1}`), con: false, carregando: !!wc && !wc.isDestroyed() && wc.isLoading() };
     if (!wc || wc.isDestroyed() || wc.isLoading()) return base;
-    const r = await Promise.race([wc.executeJavaScript(INICIO_JS).catch(() => null), espera(4000).then(() => null)]);
+    const r = await inicioLer(wc, i);
     return r ? { ...base, ...r } : base;
   }));
   // Abates e shinies de hoje
   const ab = abLer(), hoje = abDia(), sh = shLer().lista;
+  inicioDiaLer().catch(() => {});
+  const nomeEsp = sp => String(jogoLer()?.especies?.[sp]?.n || '');
+  let vistosNovos = false;
   // 🏅 As melhores capturas de hoje das contas todas juntas (17/12/2026, pedido do dono: "1 área só com os melhores
   // pokémon capturados de todas as contas junto"): as 12 primeiras de cada conta entram, e ficam as 12 melhores no geral.
-  const topHoje = [];
+  const topHoje = [], doDia = [];
+  for (let k = sh.length - 1; k >= 0 && sh[k].em >= dia0.getTime(); k--) doDia.push(sh[k]);
   for (const c of contas) {
     const a = ab.contas[c.i];
     c.fora = contaFora[c.i]?.texto || '';
-    c.abates = a?.ult ? abEntre(a, hoje).n : null;
+    // Ainda não entrou: os totais usam a última leitura guardada
+    if (!c.dex && a?.ult && (c.semJogo || c.semLeitura || c.lento || c.carregando)) { const u = a.ult; c.guardado = u.em; c.dex = { abates: u.k, capturas: u.c, shVistos: u.sv || 0, shPegos: u.sc || 0 }; c.capHoje = []; if (Number.isFinite(u.g)) { c.coins = u.g; c.gemas = u.o; c.diamantes = u.d; } }
+    // Os abates de hoje com o total de agora (a leitura guardada é de 10 em 10 min)
+    const vivo = c.dex && c.dex.abates >= (a?.ult?.k || 0) ? c.dex : null, hojeDe = (q, v) => abHojeDe(a, q, v, hoje);
+    c.abates = vivo ? hojeDe('k', c.dex.abates)?.n ?? null : a?.ult ? abEntre(a, hoje).n : null;
+    c.saldoHoje = c.dex ? { g: hojeDe('g', c.coins), o: hojeDe('o', c.gemas), d: hojeDe('d', c.diamantes) } : null;
+    if (vivo && a && c.dex.sh && abVistos(a, c.dex.sh)) vistosNovos = true; // sem o sh: é a leitura guardada, já contada
+    if (c.dex) delete c.dex.sh;
+    c.dia = { ...(inicioDia.contas[c.i] || {}), kick: kkDiaEstado.get(c.i) || null };
     const nick = String(c.nick || '').toLowerCase();
-    c.shinies = nick ? sh.filter(s => s.em >= dia0.getTime() && String(s.nick).toLowerCase() === nick).map(s => String(s.nome || '')) : [];
+    c.shinies = nick ? doDia.filter(s => String(s.nick).toLowerCase() === nick).map(s => String(s.nome || '')) : [];
     c.shHoje = c.dex ? abShHoje(a, { sv: c.dex.shVistos, sc: c.dex.shPegos }, hoje) : null;
     // 🎯 As melhores de hoje: shiny primeiro, depois a nota (a mesma da Calculadora), depois a potência e o nível
     const cap = Array.isArray(c.capHoje) ? c.capHoje : null;
@@ -3266,6 +3364,14 @@ async function inicioDados() {
     }
   }
   if (inicioNotas.size > 20000) inicioNotas.clear();
+  if (vistosNovos) abGravar();
+  // 📊 Os 14 dias (o de hoje com o total de agora) e ontem até esta hora
+  const hist = abHist().map(x => ({ ...x })), ult = hist.at(-1);
+  ult.k = ult.k.map((v, i) => contas[i]?.abates ?? v); ult.c = ult.c.map((v, i) => contas[i]?.capturas?.n ?? v); ult.sv = ult.sv.map((v, i) => contas[i]?.shHoje?.vistos ?? v);
+  const somaOntem = q => { const l = contas.map(c => abOntemAgora(ab.contas[c.i], q)); return l.some(v => v == null) ? null : Math.round(l.reduce((s, v) => s + v, 0)); };
+  const ontem = { k: somaOntem('k'), c: somaOntem('c'), sv: somaOntem('sv') };
+  // ✨ Os shinies que apareceram para as contas, um por um, do mais novo ao mais velho
+  const vistos = contas.flatMap(c => (ab.contas[c.i]?.vistos?.lista || []).map(x => ({ ...x, conta: c.nome, nome: nomeEsp(x.sp) }))).sort((x, y) => y.em - x.em).slice(0, 6);
   topHoje.sort((x, y) => (y.shiny - x.shiny) || ((y.nota ?? -1) - (x.nota ?? -1)) || (y.pot - x.pot) || (y.nivel - x.nivel));
   const melhoresHoje = { n: contas.reduce((s, c) => s + (c.capturas?.n || 0), 0), lista: topHoje.slice(0, 12) };
   // 🏟 O rank do PvP, do que a janela de Equipes já leu do tracker (sem pedido novo daqui)
@@ -3273,8 +3379,8 @@ async function inicioDados() {
   try { pvp = JSON.parse(fs.readFileSync(pvpPath(), 'utf8')); } catch {}
   for (const c of contas) { const r = pvp?.contas?.[c.nick]?.rank; c.pvp = r ? { rotulo: String(r.rotulo || ''), pontos: Number(r.pontos) || 0, posicao: Number(r.posicao) || 0 } : null; }
   // ✨ Os shinies que o Monitor viu hoje no servidor (todos os jogadores)
-  const shHoje = sh.filter(s => s.em >= dia0.getTime());
-  const shServidor = { hoje: shHoje.length, raros: shHoje.filter(s => s.lend || s.mit).length, ultimos: shHoje.slice(-10).reverse().map(s => ({ sp: Number(s.sp) || 0, nome: String(s.nome || ''), nick: String(s.nick || ''), em: s.em, lend: !!(s.lend || s.mit),
+  const porHora = shPorHora(), shHoje = sh.slice(-10).filter(s => s.em >= dia0.getTime());
+  const shServidor = { ...porHora, ultimos: shHoje.reverse().map(s => ({ sp: Number(s.sp) || 0, nome: String(s.nome || ''), nick: String(s.nick || ''), em: s.em, lend: !!(s.lend || s.mit),
     pk: Number(s.pk) || 0, nota: s.f?.nota ?? null, acima: shAcima(s.f?.speciesId || s.sp, s.f?.nota), media: shMedia(s.f?.speciesId || s.sp) })) };
   // As lives: cada canal, se está tocando, os pontos e o ganho de hoje
   const lives = [];
@@ -3303,7 +3409,7 @@ async function inicioDados() {
   inicioCpu = { em: agora, por: new Map(met.map(m => [m.pid, m.cpu?.cumulativeCPUUsage])) };
   const nucleos = os.cpus().length;
   return {
-    em: agora, contas, lives, ganho, shServidor, melhoresHoje, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
+    em: agora, contas, lives, ganho, shServidor, melhoresHoje, hist, ontem, vistos, baus: twBauHoje(), pausado: !!cfg.twitch.pausado, ultra: !!cfg.ultra,
     raros: INICIO_RAROS.map(x => x[1]),
     monitor: { cpu: Math.round(cpuTotal / nucleos * 10) / 10, nucleos, ram: Math.round(total), ramPc: Math.round(os.totalmem() / 1048576),
       parte: Object.fromEntries(Object.entries(parte).map(([k, v]) => [k, Math.round(v)])) },
@@ -3461,10 +3567,16 @@ function abAnotar(d, i, r, agora = Date.now()) {
   if (c.ult && r.k < c.ult.k) return false; // o total nunca desce: a Pokédex ainda está chegando (a conta entrando)
   const dia = abDia(agora), mes = dia.slice(0, 7), ponto = { k: r.k, c: Number(r.c) || 0, em: agora };
   if (Number.isFinite(r.sv)) { ponto.sv = r.sv; ponto.sc = Number(r.sc) || 0; }
+  for (const q of ['g', 'o', 'd']) if (Number.isFinite(r[q])) ponto[q] = r[q]; // o saldo: coins, gemas e diamantes
   if (!c.dias[dia]) c.dias[dia] = { ini: ponto, fim: ponto };
   else { c.dias[dia].fim = ponto; if (ponto.sv != null && c.dias[dia].ini.sv == null) c.dias[dia].sv0 = { sv: ponto.sv, sc: ponto.sc, em: agora }; }
+  if (ponto.g != null && c.dias[dia].ini.g == null) c.dias[dia].s0 ??= { g: ponto.g, o: ponto.o, d: ponto.d, em: agora }; // o dia começou antes desta versão
   if (!c.meses[mes]) c.meses[mes] = { base: c.ult?.por || r.por || {} };
   c.ult = { ...ponto, por: r.por || {} };
+  // Por hora, dos últimos 8 dias: a última leitura de cada hora (o Início compara hoje com ontem até esta hora)
+  ((c.horas ||= {})[dia] ||= {})[new Date(agora).getHours()] = [ponto.k, ponto.c, ponto.sv ?? null];
+  for (const k of Object.keys(c.horas).sort().slice(0, -8)) delete c.horas[k];
+  abVistos(c, r.sh, agora);
   for (const k of Object.keys(c.dias).sort().slice(0, -400)) delete c.dias[k];
   for (const k of Object.keys(c.meses).sort().slice(0, -24)) delete c.meses[k];
   return true;
@@ -3476,6 +3588,53 @@ function abEntre(c, ini, fim = '9999', q = 'k') { // q: 'k' = derrotados, 'c' = 
   if (!ate || !dentro) return { n: null, parcial: false }; // sem leitura dentro do período (app fechado): não sabe
   const base = antes ? c.dias[antes].fim[q] : c.dias[dentro].ini[q];
   return { n: c.dias[ate].fim[q] - base, parcial: !antes, desde: antes ? null : dentro };
+}
+// ✨ Cada shiny que apareceu para a conta (29/12/2026): a Pokédex guarda só o total por espécie, então o app compara com a leitura
+// anterior e anota qual subiu e quando. A 1ª leitura é só a base. O jogo conta como visto na hora da bola, capturando ou não.
+function abVistos(c, sh, agora = Date.now()) {
+  if (!c || !sh || typeof sh !== 'object' || !Object.keys(sh).length) return false;
+  const v = (c.vistos ||= { em: 0, base: null, lista: [] });
+  let novo = false;
+  if (v.base) for (const [sp, [n, p]] of Object.entries(sh)) {
+    const [n0, p0] = v.base[sp] || [0, 0];
+    if (n > n0) { v.lista.push({ em: agora, de: v.em, sp, n: n - n0, pego: p > p0 }); novo = true; }
+  }
+  // O total nunca desce: uma leitura pela metade não pode baixar a base (contaria o mesmo shiny de novo)
+  v.base = Object.fromEntries([...new Set([...Object.keys(v.base || {}), ...Object.keys(sh)])].map(sp => [sp, [0, 1].map(q => Math.max(v.base?.[sp]?.[q] || 0, sh[sp]?.[q] || 0))]));
+  v.em = agora;
+  if (v.lista.length > 300) v.lista.splice(0, v.lista.length - 300);
+  return novo;
+}
+// Quanto subiu hoje (q: 'k' abates, 'c' capturas, 'sv' shinies vistos, 'g' coins, 'o' gemas, 'd' diamantes), com o total de agora:
+// menos a última leitura de um dia anterior ou, sem ela, a 1ª de hoje (aí `desde` diz a hora)
+function abHojeDe(c, q, total, hoje = abDia()) {
+  if (!c || !Number.isFinite(total)) return null;
+  const antes = Object.keys(c.dias || {}).filter(x => x < hoje).sort().pop(), a = antes && c.dias[antes].fim, h = c.dias?.[hoje];
+  const b = [a, h?.ini, h?.s0].find(x => Number.isFinite(x?.[q])) || null;
+  return b ? { n: total - b[q], desde: b === a ? null : b.em } : null;
+}
+// Ontem, da meia-noite até esta mesma hora: entre a última leitura da hora passada e a desta hora, na proporção dos minutos
+function abOntemAgora(c, q, agora = Date.now()) {
+  const p = { k: 0, c: 1, sv: 2 }[q], ontem = abDia(agora - 864e5), H = c?.horas?.[ontem], d = new Date(agora), h = d.getHours();
+  const antes = Object.keys(c?.dias || {}).filter(x => x < ontem).sort().pop(), base = antes ? c.dias[antes].fim[q] : c?.dias?.[ontem]?.ini?.[q];
+  if (!H || !Number.isFinite(base) || !Number.isFinite(H[h]?.[p])) return null;
+  const a = h === 0 ? base : H[h - 1]?.[p];
+  if (!Number.isFinite(a)) return null;
+  return Math.max(0, a + (H[h][p] - a) * d.getMinutes() / 60 - base);
+}
+// Os últimos dias, por conta: abates, capturas e shinies vistos (null = sem leitura no dia)
+let abHistCache = { chave: '', v: null };
+function abHist(n = 14, agora = Date.now()) {
+  const d = abLer(), chave = abDia(agora) + '|' + n + '|' + Array.from({ length: TOTAL }, (_, i) => d.contas[i]?.ult?.em || 0).join();
+  if (abHistCache.chave === chave) return abHistCache.v;
+  const v = [];
+  for (let k = n - 1; k >= 0; k--) {
+    const dia = abDia(agora - k * 864e5), fim = abDia(agora - (k - 1) * 864e5), x = { dia };
+    for (const q of ['k', 'c', 'sv']) x[q] = Array.from({ length: TOTAL }, (_, i) => { const y = abEntre(d.contas[i], dia, fim, q).n; return Number.isFinite(y) ? Math.max(0, y) : null; });
+    v.push(x);
+  }
+  abHistCache = { chave, v };
+  return v;
 }
 // 👀 Shinies vistos e capturados hoje (15/12/2026): o total de agora menos o da última leitura de um dia anterior; sem ela,
 // o da 1ª leitura de hoje (e aí "desde hh:mm"). null = ainda sem base (o app acabou de abrir com a versão nova).
@@ -3524,6 +3683,7 @@ function abResumo(agora = Date.now()) {
   }
   return { contas, agora, mes, mesAnt };
 }
+function abGravar() { try { gravarInteiro(abPath(), JSON.stringify(abLer())); } catch (e) { appLog(`abates: não gravei (${e.message})`); } }
 function abEnviar() { if (abWin && !abWin.isDestroyed()) abWin.webContents.send('abstate', abResumo()); }
 async function abColetar() {
   if (abLendo) return;
@@ -3532,7 +3692,7 @@ async function abColetar() {
     const d = abLer();
     let mudou = false;
     for (let i = 0; i < TOTAL; i++) if (abAnotar(d, i, await abColher(i))) mudou = true;
-    if (mudou) { try { gravarInteiro(abPath(), JSON.stringify(d)); } catch (e) { appLog(`abates: não gravei (${e.message})`); } }
+    if (mudou) abGravar();
   } finally { abLendo = false; }
   abEnviar();
 }
@@ -4921,6 +5081,7 @@ const KK_DIA_MS = TW_TESTE ? 500 : 15 * 60000;
 const KK_WEB = 'https://web.kick.com/api';
 let kkDiaRodando = false;
 const kkDiaVisto = new Map(); // conta -> último resumo posto no registro
+const kkDiaEstado = new Map(); // conta -> { em, st, prog, de } da caixa do dia, para o 🏠 Início
 const kkDiaRecusa = new Map(); // `${conta}:${id}` -> até quando não tentar de novo
 const kkDiaHoje = i => diaQtd(cfg.twitch.kickDiaDia, i);
 const kkDiaHeaders = tok => ({ accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${tok}`, referer: 'https://kick.com/', 'x-app-platform': 'web' });
@@ -4938,6 +5099,8 @@ async function kkDiariaConferir() {
       const j = await r.json().catch(() => null);
       if (!r.ok) { a.kickDia = `a Kick não mostrou a caixa (${r.status})`; continue; }
       const lista = Array.isArray(j?.data) ? j.data : Array.isArray(j?.data?.challenges) ? j.data.challenges : Array.isArray(j?.challenges) ? j.challenges : Array.isArray(j) ? j : [];
+      const cx = lista.find(c => /daily/i.test(c?.name ?? c?.title ?? '')) || lista[0];
+      if (cx) kkDiaEstado.set(i, { em: Date.now(), st: String(cx.status || ''), prog: Number(cx.condition?.progress) || 0, de: Number(cx.condition?.threshold) || 0 }); else kkDiaEstado.delete(i);
       // No registro só quando muda: o que a Kick mostrou (para saber se a caixa já está pronta ou falta assistir)
       const resumo = lista.map(c => `${c?.name ?? c?.title ?? c?.id}=${c?.status}${c?.condition ? ` ${c.condition.progress}/${c.condition.threshold}` : ''}`).join(', ') || `nada (${JSON.stringify(j).slice(0, 150)})`;
       if (kkDiaVisto.get(i) !== resumo) { kkDiaVisto.set(i, resumo); twAutoLog(`Kick: ${cfg.names[i]} — desafios do dia: ${resumo}`); }
@@ -4956,6 +5119,7 @@ async function kkDiariaConferir() {
         let premio = '';
         try { const w = JSON.parse(txt)?.data?.winner ?? JSON.parse(txt)?.winner; premio = w ? ` — ganhou ${w.name ?? w.title ?? w.type ?? 'um prêmio'}` : ''; } catch {}
         cfg.twitch.kickDiaDia = diaMais(cfg.twitch.kickDiaDia, i);
+        kkDiaEstado.set(i, { em: Date.now(), st: 'claimed', prog: 0, de: 0 });
         saveCfg();
         twAutoLog(`Kick: ${cfg.names[i]} resgatou o Daily Reward "${nome}"${premio}`);
         appLog(`kick: ${cfg.names[i]} resgatou o daily reward ${c.id}${premio}`);
@@ -5548,7 +5712,7 @@ function changeGridZoom(delta) {
   pushState();
 }
 
-// ---------- 🛟 Conta fora do jogo: só avisa ----------
+// ---------- ⚠ Conta fora do jogo: só avisa ----------
 // SÓ LEITURA (27/12/2026): o app não recarrega a conta. A cada 15 s olha, na própria página, se a conexão com o jogo está aberta; 2 min
 // fora do ar depois de ter entrado, página travada ou 3 min no jogo sem o app conseguir ler, ele mostra e avisa uma vez. Quem
 // recarrega é a pessoa. Desligável em cfg.vigia.ligado.
@@ -5589,7 +5753,7 @@ async function foraTick() {
 }
 function foraAvisar(i, texto) {
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title: `🛟 ${cfg.names[i]}: ${texto}`, body: 'Abra a conta e aperte F5 (ou o botão de recarregar) quando quiser.' });
+  const n = new Notification({ title: `⚠ ${cfg.names[i]}: ${texto}`, body: 'Abra a conta e aperte F5 (ou o botão de recarregar) quando quiser.' });
   dcAviso('parou', n.title, n.body);
   n.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); select(i); });
   n.show();
@@ -5879,7 +6043,7 @@ function createWindow() {
   setTimeout(() => jogoMontar(), 300000);
   // O ritmo medido nas hunts (🗺): as corridas das 4 contas a cada 5 min, mesmo com a janela fechada
   setInterval(ritmoColetar, 5 * 60000);
-  // 🛟 Conta fora do jogo: só avisa (ver foraTick)
+  // ⚠ Conta fora do jogo: só avisa (ver foraTick)
   setInterval(() => foraTick().catch(e => appLog(`conta fora: erro (${e.message})`)), FORA_CADA_MS);
   // 🏦 Caixa do projeto: a carteira do jogo na rede pública Solana a cada 10 min (a cada 2 enquanto houver fila)
   caixaAgendar(CAIXA_TESTE ? 3000 : 45000);
