@@ -1,6 +1,14 @@
 // As novidades de cada versão da venda, mostradas na ❓ Ajuda (ajuda.js, que vem do app pessoal). A cada versão nova,
 // acrescente as dela no topo.
 module.exports = [
+  { versao: '1.8.1', data: '28/12/2026', itens: [
+    ['⚖️ A troca de hunt saiu', 'Os Termos do jogo, revisados em 28/12/2026, dizem que programa de fora não pode trocar de hunt no lugar da pessoa. Por isso saíram o botão "Ir" e a ida sozinha da Melhor hunt. Agora o app não manda nada ao jogo: ele só lê e mostra números.'],
+    ['🗺️ A Melhor hunt continua', 'Ela mostra, como antes, onde o seu pokémon rende mais e onde ele corre risco. Escolheu? No jogo, abra o mapa e clique em "Caçar".'],
+    ['📖 Consultar é permitido', 'Os Termos agora dizem por escrito que pode usar ferramenta que só consulta dados, mede e faz análises. É o que fazem os Monitores, o Radar, o Precificador e as outras telas.'],
+    ['🎁 Resgates na Twitch e na Kick', 'Continuam como estavam. A equipe do PokeIdle liberou no chat em 27/12/2026, mas os Termos não citam esse caso: usar é decisão sua. O baú e a troca de pontos começam desligados. A caixa do dia da Kick vem ligada em quem entra na Kick pelo app, e dá para desligar no ⚡.'],
+    ['🏟️ PvP: 30 minutos entre edições', 'No jogo, uma formação editada só pode mudar de novo 30 minutos depois. As Equipes avisam isso na tela: decida o time inteiro antes de mexer.'],
+    ['🐉 Monitor de Pokémons', 'Quem acabou de instalar e ainda não tinha vendas guardadas via a janela com erro. Corrigido.']
+  ] },
   { versao: '1.8.0', data: '27/12/2026', itens: [
     ['⚖️ Regra nova do PokeIdle', 'Os Termos do jogo, de 27/12/2026, proíbem automação de fora do jogo. No mesmo dia, a equipe do PokeIdle avisou no chat que troca de hunt e resgates na Twitch e na Kick continuam permitidos, e que Mercado, PvP e Torre não. Esta versão segue isso.'],
     ['🚫 O que saiu', 'O Sniper, a Reposição automática, a Caça do Top Catch, a Beast Ball da Torre, o resgate do Passe de Batalha, o aviso de voto e as buscas do Radar e dos Monitores no Mercado. As suas listas antigas continuam guardadas no PC, sem uso.'],

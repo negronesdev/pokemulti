@@ -209,7 +209,7 @@
   function avisoDoDia(d) {
     const b = buracoNoDia(d);
     if (b) return `faltam as vendas de ${hora(b[0])} a ${hora(b[1])}: o app ficou fechado e o histórico do jogo já não as tinha`;
-    if (d === primeiroDia()) return `as vendas guardadas começam às ${hh(D.vendas[0][1])} deste dia`;
+    if (D.vendas.length && d === primeiroDia()) return `as vendas guardadas começam às ${hh(D.vendas[0][1])} deste dia`;
     return '';
   }
   // Cada dia guardado, do mais novo ao mais velho, com quantas vendas teve na moeda (sem as entre contas)

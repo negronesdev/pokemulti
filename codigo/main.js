@@ -599,14 +599,15 @@ function twAdd(i, raw, { show = true } = {}) {
 // (`oficiais`, com `aoVivo` e `ativo` = as recompensas do jogo estão no canal) e as horas de bônus de
 // quem resgatou. O estado chega em delta, mas cada chave de topo vem INTEIRA quando muda (ver
 // shared/estado-delta.mjs do jogo), então basta guardar o último `twitch` e `kick` que passaram.
-// Este script escuta as mensagens e só sabe mandar uma: a troca de hunt (__pkmIrPara).
+// Este script só escuta as mensagens: não manda nenhuma.
 const TW_TESTE = process.env.PKM_TW_TESTE === '1';
 const TW_AUTO_CONTA = 0;           // Conta 1: a lista de lives do jogo sai dela
 const TW_AUTO_MS = 30 * 60 * 1000;
 
-// 👂 A ESCUTA (versão sem automação, 27/12/2026). Os Termos do jogo passaram a proibir qualquer automação de fora: programa que
-// "jogue, clique, negocie ou mande comandos no lugar da pessoa". Por isso este app NÃO tem nenhum caminho para mandar mensagem
-// ao jogo nem para clicar na página dele: não existe função de envio, e o `send` do jogo não é tocado. A escuta só guarda, na
+// 👂 A ESCUTA (só leitura). A regra é a seção 5 dos Termos do jogo, revisão de 28/12/2026: consultar dados, medir e analisar é
+// permitido; "jogar, clicar, negociar ou mandar comandos no lugar da pessoa", só a automação do próprio jogo, e o exemplo que ela
+// dá é justamente trocar de hunt sozinho. Por isso este app NÃO manda NENHUMA mensagem ao jogo nem clica na página dele: não
+// existe função de envio, e o `send` do jogo não é tocado. (Até 28/12/2026 havia uma, a troca de hunt.) A escuta só guarda, na
 // própria página, o que o jogo já mandou por conta dele ou porque a pessoa abriu uma tela: o estado da conta, as hunts, os
 // abates, os anúncios de shiny do chat e as páginas do Mercado que a pessoa está vendo.
 // O estado vem em delta, mas cada chave de topo vem INTEIRA quando muda. Só abre (JSON.parse) as mensagens que interessam.
@@ -614,9 +615,6 @@ const WS_ESCUTA = `(() => {
   if (window.__pkmWs) return;
   window.__pkmWs = true;
   const W = window.WebSocket;
-  // A ÚNICA mensagem que o app manda ao jogo: a troca de hunt, a mesma do botão "Caçar" do mapa. O Fasi avisou no chat do jogo em
-  // 27/12/2026 que ela e os resgates da Twitch e da Kick seguem liberados; RMT, PvP e Torre, não. Não crie aqui um envio genérico
-  window.__pkmIrPara = slug => { const s = window.__pkmSock; if (!s || s.readyState !== 1 || typeof slug !== 'string' || !slug || window.__pkmEu?.torre) return false; W.prototype.send.call(s, JSON.stringify({ t: 'hunt.select', slug })); return true; };
   window.WebSocket = class extends W {
     constructor(...a) {
       super(...a);
@@ -654,14 +652,6 @@ const WS_ESCUTA = `(() => {
         const com = d.indexOf('"t":"comunidade"') >= 0; // ⚔ os torneios da comunidade
         const ami = d.indexOf('"t":"amigos"') >= 0; // 💬 as mensagens privadas entre amigos
         const wel = d.indexOf('"t":"welcome"') >= 0;
-        // 🗺 Para a troca de hunt: quando a próxima fica livre e a recusa do jogo
-        if (d.indexOf('"trocaLivreEm"') >= 0 || d.indexOf('"t":"erro"') >= 0) {
-          try {
-            const m = JSON.parse(d);
-            if (m.t === 'erro') window.__pkmErro = { em: Date.now(), chave: String(m.chave || ''), msg: String(m.msg || '') };
-            else if (Array.isArray(m.ev)) for (const e of m.ev) if (e?.trocaLivreEm) window.__pkmTrocaLivreEm = Number(e.trocaLivreEm) || 0;
-          } catch {}
-        }
         if (d.indexOf('"t":"orbs"') >= 0) { // 🏦 a tela de Gemas que a pessoa abriu: só os números públicos do caixa do jogo
           try { const m = JSON.parse(d); if (m.t === 'orbs' && m.caixa) { window.__pkmOrbsCaixa = m.caixa; console.debug('__pkmCaixaFila'); } } catch {}
         }
@@ -967,28 +957,6 @@ const HUNT_ESCUTA = `(() => {
       ativo: pk && { id: pk.id, nome: pk.nome || '', speciesId: pk.speciesId, level: pk.level, shiny: !!pk.shiny, potencia: pk.potencia,
         quality: pk.quality ?? pk.qualidade, ivs: pk.ivs || null, stats: pk.stats || null, maxHp: pk.maxHp ?? null, tipos: pk.tipos || null,
         tmAoe: !!(pk.tmAoe ?? pk.tm_aoe), zmove: pk.tmElemental ? tm.golpeTmElemental(pk.tmElemental, pk.tmFisico) : null }
-    };
-  };
-  // 🗺 A foto da conta para a troca de hunt (huIr e huParadaTick). A trava do combate é a MESMA que o jogo mostra no "Ir para
-  // o Centro Pokemon" (o botão fica desligado, com a contagem); sem o botão à vista, vale o horário que o servidor manda.
-  window.__pkmFoto = () => {
-    const eu = window.__pkmEu, base = window.__pkmHuntBase;
-    const con = window.__pkmSock?.readyState === 1;
-    if (!eu || !base?.hunts?.length) return { con, pronto: false };
-    const agoraSrv = Date.now() + (window.__pkmOffset || 0);
-    const vis = s => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden'); };
-    const contaMs = s => { const n = parseFloat(String(document.querySelector(s)?.textContent || '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? Math.ceil(n * 1000) : 1000; };
-    let travaMs;
-    const ultra = document.documentElement.classList.contains('modo-ultra'); // 🔋 no ULTRA do jogo, os botões não se repintam
-    if (!ultra && vis('#hunt-saida') && document.querySelector('#ir-centro')) travaMs = document.querySelector('#ir-centro').disabled ? contaMs('#ir-centro-conta') : 0;
-    else if (!ultra && vis('#eco-ir-centro')) travaMs = document.querySelector('#eco-ir-centro').disabled ? contaMs('#eco-ir-centro-conta') : 0;
-    else travaMs = eu.huntSlug && !eu.noCentro ? Math.max(0, (Number(eu.centroLivreEm) || 0) - agoraSrv) : 0;
-    const hunts = [];
-    for (const h of base.hunts) if (h && h.slug && h.slug !== 'centro_pokemon' && Array.isArray(h.especies) && h.especies.length) hunts.push({ slug: h.slug, nome: h.nome || h.name || h.slug, nivel: Number(h.nivel ?? h.level) || 0 });
-    return {
-      con, pronto: true, nivel: Number(eu.level) || 0, huntSlug: eu.huntSlug || '', noCentro: !!eu.noCentro,
-      ocupada: eu.boss?.arena ? 'boss' : eu.mistico ? 'místico' : eu.safari?.dentro ? 'safari' : eu.casa?.dentro ? 'casa' : eu.torre ? 'Torre' : '',
-      travaMs, trocaLivreMs: Math.max(0, (window.__pkmTrocaLivreEm || 0) - agoraSrv), erro: window.__pkmErro || null, hunts
     };
   };
 })();`;
@@ -2810,15 +2778,13 @@ function huRitmoEnviar() {
   const s = ritmoSiteLer();
   huWin.webContents.send('huritmo', { site: s?.t ?? null, siteEm: s?.em ?? 0, baixando: ritmoBaixando, erro: ritmoErro, corridas: ritmoMedLer().corridas });
 }
-function abrirHunts({ oculta = false } = {}) {
+function abrirHunts() {
   if (huWin && !huWin.isDestroyed()) {
-    if (oculta) return;
-    if (!huWin.isVisible()) huWin.show(); // estava aberta escondida pela ida sozinha à melhor hunt
     if (huWin.isMinimized()) huWin.restore();
     return huWin.focus();
   }
   huWin = new BrowserWindow({
-    width: 1180, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019', show: !oculta,
+    width: 1180, height: 900, parent: win, autoHideMenuBar: true, backgroundColor: '#0f1019',
     title: 'Melhor hunt',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true }
   });
@@ -2829,78 +2795,14 @@ function abrirHunts({ oculta = false } = {}) {
     huJogoEnviar();
     huShinyEnviar();
     huRitmoEnviar();
-    huAutoEnviar();
     ritmoBaixar();
   });
   huWin.on('closed', () => { huWin = null; });
   const d = jogoLer();
   if (d?.v !== JOGO_VERSAO) jogoMontar(true);
 }
-// O "Ir" da Melhor hunt (20/11/2026, pedido do usuário): leva a conta escolhida na janela para a hunt, pelo MESMO
-// caminho da ida sozinha: a foto da conta (__pkmFoto: conexão, nível, trava do combate, tempo entre trocas) e o
-// pedido do botão "Caçar" do mapa (hunt.select). Uma troca só, na mão da pessoa: com uma trava valendo, não pede nada
-// e diz quanto falta. Espera o jogo confirmar (a conta aparece na hunt) ou o erro que ele mandar.
-const HU_TESTE = process.env.PKM_HU_TESTE === '1';
-const HU_CONFIRMA_MS = HU_TESTE ? 2500 : 20000;
-const HU_ESPERA_MS = HU_TESTE ? 3000 : 60000;
-const huIndo = new Set();
-async function huIr(i, slug) {
-  if (!(Number.isInteger(i) && i >= 0 && i < TOTAL) || typeof slug !== 'string' || !slug) return { ok: false, msg: 'pedido inválido' };
-  const nome = cfg.names[i] || `Conta ${i + 1}`;
-  if (huIndo.has(i)) return { ok: false, msg: `a ${nome} já está indo para uma hunt; espere a resposta` };
-  const wc = views[i]?.webContents;
-  if (!wc || wc.isDestroyed() || wc.isLoading()) return { ok: false, msg: `a ${nome} ainda está carregando o jogo` };
-  const foto = () => Promise.race([wc.executeJavaScript('window.__pkmFoto ? window.__pkmFoto() : null'), espera(8000).then(() => null)]).catch(() => null);
-  huIndo.add(i);
-  try {
-    const r = await foto();
-    if (!r?.pronto) return { ok: false, msg: `a ${nome} ainda não entrou no jogo` };
-    if (!r.con) return { ok: false, msg: `a ${nome} está sem conexão com o jogo` };
-    const h = r.hunts.find(x => x.slug === slug);
-    if (!h) return { ok: false, msg: 'essa hunt não está na lista de hoje do jogo' };
-    if (h.nivel > r.nivel) return { ok: false, msg: `${h.nome} pede treinador Nv ${h.nivel.toLocaleString('pt-BR')} e a ${nome} é Nv ${r.nivel.toLocaleString('pt-BR')}` };
-    if (r.huntSlug === slug && !r.noCentro) return { ok: true, msg: `a ${nome} já está em ${h.nome}` };
-    if (r.ocupada) return { ok: false, msg: `a ${nome} está em ${r.ocupada}; saia de lá antes` };
-    // A trava do combate renova a cada luta (sempre "falta 2 s"): em vez de recusar, espera a brecha entre uma luta e a
-    // outra, por até HU_ESPERA_MS (22/11/2026: o Ir recusava sempre).
-    const desde = Date.now();
-    let f = r;
-    while (f.travaMs > 0 || f.trocaLivreMs > 0) {
-      if (Date.now() - desde > HU_ESPERA_MS) {
-        return { ok: false, msg: f.travaMs > 0 ? `a ${nome} ficou em batalha sem parar por ${HU_ESPERA_MS / 1000} s; tente de novo`
-          : `o jogo ainda pede um tempo entre trocas de hunt: faltam ${Math.ceil(f.trocaLivreMs / 1000)} s` };
-      }
-      await espera(HU_TESTE ? 50 : 250); // a brecha entre lutas é curta: olha a cada 250 ms
-      const n = await foto();
-      if (!n?.pronto || !n.con) return { ok: false, msg: `a ${nome} perdeu a conexão com o jogo` };
-      if (n.ocupada) return { ok: false, msg: `a ${nome} está em ${n.ocupada}; saia de lá antes` };
-      if (n.huntSlug === slug && !n.noCentro) return { ok: true, msg: `a ${nome} já está em ${h.nome}` };
-      f = n;
-    }
-    const em = Date.now();
-    const foi = await wc.executeJavaScript(`!!window.__pkmIrPara && window.__pkmIrPara(${JSON.stringify(slug)})`).catch(() => false);
-    if (!foi) return { ok: false, msg: `não consegui falar com o jogo da ${nome}` };
-    appLog(`melhor hunt: ${nome} pediu para ir a ${h.nome}`);
-    while (Date.now() - em < HU_CONFIRMA_MS) {
-      await espera(HU_TESTE ? 150 : 500);
-      const s = await foto();
-      if (s?.huntSlug === slug && !s.noCentro) {
-        appLog(`melhor hunt: ${nome} entrou em ${h.nome}`);
-        return { ok: true, msg: `a ${nome} foi para ${h.nome}` };
-      }
-      if (s?.erro && s.erro.em >= em - 500) {
-        appLog(`melhor hunt: ${nome} não entrou em ${h.nome} (${s.erro.msg || s.erro.chave})`);
-        return { ok: false, msg: `o jogo recusou: ${s.erro.msg || s.erro.chave}` };
-      }
-    }
-    appLog(`melhor hunt: ${nome} não entrou em ${h.nome} em ${HU_CONFIRMA_MS / 1000} s`);
-    return { ok: false, msg: `o jogo não trocou a ${nome} de hunt em ${HU_CONFIRMA_MS / 1000} s` };
-  } finally {
-    huIndo.delete(i);
-    if (huWin && !huWin.isDestroyed()) huCalcular(i);
-  }
-}
-ipcMain.handle('hu:ir', (_e, i, slug) => huIr(i, slug));
+// A janela só recomenda: quem vai para a hunt é a pessoa, no mapa do jogo. O botão "Ir" e a ida sozinha saíram em 28/12/2026
+// (Termos do jogo, seção 5: programa de fora não pode trocar de hunt no lugar da pessoa).
 // Onde a conta está agora (leve, a cada 4 s com a janela aberta): se mudou desde a última leitura, a janela refaz a conta.
 ipcMain.handle('hu:onde', async (_e, i) => {
   const wc = views[i]?.webContents;
@@ -3691,91 +3593,6 @@ function abrirPrevisao() {
 ipcMain.on('nv:abrir', () => abrirPrevisao());
 ipcMain.on('nv:atualizar', () => nvEnviar().catch(() => {}));
 ipcMain.on('ab:atualizar', () => abColetar().catch(e => appLog(`abates: ${e.message}`)));
-// A ida sozinha (ver huParadaTick): a conta vai para a "Melhor para XP do pokémon" da 🗺 Melhor hunt, a mesma
-// do cartão da janela (liberada, sem cair e, se houver, sem risco). O cálculo é o da janela (hunts.html): se ela estiver
-// fechada, o app a abre escondida, pede a conta, lê o cartão e fecha. A troca é a do botão "Ir" (huIr: espera a trava).
-async function huIrParaMelhor(i) {
-  const abri = !huWin || huWin.isDestroyed();
-  if (abri) abrirHunts({ oculta: true });
-  const w = huWin;
-  try {
-    for (let k = 0; k < 60 && w.webContents.isLoading(); k++) await espera(500);
-    await espera(1500); // o huinicio chega depois do carregamento
-    await w.webContents.executeJavaScript(`window.__pkmMelhorDe(${Number(i)}); true`);
-    let m = null;
-    for (let k = 0; k < 45; k++) {
-      await espera(2000);
-      if (w.isDestroyed()) return { ok: false, msg: 'a janela da Melhor hunt fechou' };
-      m = await w.webContents.executeJavaScript('window.__pkmMelhor ? window.__pkmMelhor() : null').catch(() => null);
-      if (m && m.conta === i && (m.slug || m.erro)) break;
-      // O "huinicio" da janela recém-aberta pode chegar depois e voltar para a conta à vista: pede de novo
-      if (m && m.conta !== i) await w.webContents.executeJavaScript(`window.__pkmMelhorDe(${Number(i)}); true`).catch(() => {});
-      m = null;
-    }
-    if (!m) return { ok: false, msg: 'a Melhor hunt não terminou o cálculo em 90 s' };
-    if (m.erro) return { ok: false, msg: m.erro };
-    const r = await huIr(i, m.slug);
-    return { ok: !!r?.ok, msg: r?.ok ? `${m.nome} (Nv ${Number(m.nivel).toLocaleString('pt-BR')})` : `${m.nome}: ${r?.msg || 'o jogo não trocou'}` };
-  } catch (e) {
-    return { ok: false, msg: e.message };
-  } finally {
-    if (abri && !w.isDestroyed() && !w.isVisible()) w.destroy();
-  }
-}
-// 🔁 Parada na cidade, vai sozinha (13/12/2026, pedido do usuário: "acabei de fazer boss e o personagem ta parado na
-// cidade"): com a caixa ligada na 🗺 Melhor hunt, a conta que fica HU_PARADA_MS no Centro Pokémon (ou fora de hunt) vai
-// para a "Melhor para XP do pokémon", pelo huIrParaMelhor. Não mexe em quem
-// está no boss, na Torre, no safari, na casa ou no místico.
-// Uma conta de cada vez (o cálculo é o da janela). Se não conseguir, espera outros HU_PARADA_MS antes de tentar de novo.
-const HU_PARADA_TESTE = process.env.PKM_HU_PARADA_TESTE === '1';
-const HU_PARADA_MS = HU_PARADA_TESTE ? 6000 : 10 * 60000;
-const huParada = Array.from({ length: TOTAL }, () => ({ desde: 0, txt: '' }));
-let huParadaFila = Promise.resolve(), huParadaRodando = false;
-const huAutoLigada = i => !!cfg.huAuto?.[i];
-function huAutoEnviar() {
-  if (huWin && !huWin.isDestroyed()) huWin.webContents.send('huauto', { ligada: Array.from({ length: TOTAL }, (_, i) => huAutoLigada(i)), txt: huParada.map(p => p.txt) });
-}
-async function huParadaTick() {
-  if (huParadaRodando || !cfg.huAuto?.some(Boolean)) return;
-  huParadaRodando = true;
-  try {
-    for (let i = 0; i < TOTAL; i++) {
-      const p = huParada[i], nome = cfg.names[i] || `Conta ${i + 1}`;
-      if (!huAutoLigada(i)) { p.desde = 0; p.txt = ''; continue; }
-      const wc = views[i]?.webContents;
-      if (!wc || wc.isDestroyed() || wc.isLoading()) { p.desde = 0; p.txt = 'esperando o jogo carregar'; continue; }
-      const r = await Promise.race([wc.executeJavaScript('window.__pkmFoto ? window.__pkmFoto() : null'), espera(8000).then(() => null)]).catch(() => null);
-      if (!r?.pronto || !r.con) { p.desde = 0; p.txt = 'esperando a conta entrar no jogo'; continue; }
-      const parada = !r.ocupada && (r.noCentro || !r.huntSlug);
-      if (!parada) { p.desde = 0; p.txt = r.ocupada ? `em ${r.ocupada}: espero ela voltar` : 'caçando'; continue; }
-      if (!p.desde) p.desde = Date.now();
-      const falta = HU_PARADA_MS - (Date.now() - p.desde);
-      if (falta > 0) { p.txt = `parada na cidade: vai em ${Math.ceil(falta / 60000)} min`; continue; }
-      p.txt = 'indo para a melhor hunt…';
-      huAutoEnviar();
-      const res = await huIrParaMelhor(i);
-      p.desde = res.ok ? 0 : Date.now(); // não conseguiu: espera de novo antes da próxima tentativa
-      p.txt = res.ok ? `foi para ${res.msg} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : `não foi: ${res.msg}`;
-      appLog(`parada na cidade: ${nome} ${res.ok ? 'foi para ' : 'não foi para a melhor hunt: '}${res.msg}`);
-      if (Notification.isSupported()) new Notification({ title: res.ok ? `🔁 ${nome} voltou a caçar` : `🔁 ${nome} continua na cidade`,
-        body: res.ok ? `Ficou 10 min parada na cidade e foi para ${res.msg}.` : `Não consegui mandar para a melhor hunt: ${res.msg}. Tento de novo em 10 min.` }).show();
-    }
-  } finally {
-    huParadaRodando = false;
-    huAutoEnviar();
-  }
-}
-ipcMain.on('hu:auto', (_e, i, ligada) => {
-  i = Number(i);
-  if (!(Number.isInteger(i) && i >= 0 && i < TOTAL)) return;
-  cfg.huAuto = Array.from({ length: TOTAL }, (_, k) => (k === i ? !!ligada : huAutoLigada(k)));
-  huParada[i] = { desde: 0, txt: ligada ? 'olhando…' : '' };
-  saveCfg();
-  huAutoEnviar();
-  if (ligada) huParadaFila = huParadaFila.then(huParadaTick).catch(() => {});
-});
-
-
 // ---------- 🎨 Temas: as cores do jogo em cada conta (20/11/2026, pedido do dono) ----------
 // O visual do jogo sai quase todo de uma paleta de variáveis de CSS (no estilo.css, 223 cores e mais de 10 mil usos).
 // O tema troca as famílias principais (o fundo, a madeira dos painéis, o destaque roxo e o xadrez do fundo da página)
@@ -6062,9 +5879,6 @@ function createWindow() {
   setTimeout(() => jogoMontar(), 300000);
   // O ritmo medido nas hunts (🗺): as corridas das 4 contas a cada 5 min, mesmo com a janela fechada
   setInterval(ritmoColetar, 5 * 60000);
-  // 🔁 Parada na cidade, vai sozinha: olha as contas ligadas a cada 30 s
-  setInterval(() => { huParadaFila = huParadaFila.then(huParadaTick).catch(e => appLog(`parada na cidade: ${e.message}`)); }, HU_PARADA_TESTE ? 1000 : 30000);
-
   // 🛟 Conta fora do jogo: só avisa (ver foraTick)
   setInterval(() => foraTick().catch(e => appLog(`conta fora: erro (${e.message})`)), FORA_CADA_MS);
   // 🏦 Caixa do projeto: a carteira do jogo na rede pública Solana a cada 10 min (a cada 2 enquanto houver fila)

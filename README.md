@@ -6,12 +6,12 @@ Programa para Windows, com versão beta para Linux, que abre até 4 contas do po
 
 ## A regra de automação do jogo
 
-Desde 27/12/2026, os [Termos do pokeidle.io](https://pokeidle.io/terms) proíbem automação de fora do jogo. A versão 1.8 foi refeita por causa disso:
+Os [Termos do pokeidle.io](https://pokeidle.io/terms), revisados em 28/12/2026, permitem ferramentas que só consultam dados, medem e analisam. Programa de fora que jogue, clique, negocie ou mande comandos no lugar da pessoa é proibido. A versão 1.8.1 segue isso:
 
-- Saíram o Sniper, a Reposição automática, a Caça do Top Catch, a troca de bola na Torre, o resgate do Passe e as buscas no Mercado.
-- As telas de Mercado leem só as páginas que você abre no jogo. O programa não compra, não vende e não luta por você.
-- A única coisa que ele manda ao jogo é a troca de hunt, quando você clica em "Ir" ou liga a ida sozinha, que vem desligada. Dá para conferir no código: procure `__pkmIrPara` em `codigo/main.js`.
-- A equipe do jogo avisou no chat, no mesmo dia, que a troca de hunt e os resgates na Twitch e na Kick continuam permitidos. O texto dos Termos ainda não traz essa exceção, então usar é decisão sua.
+- O programa não manda nada ao jogo: não troca de hunt, não compra, não vende e não luta por você. Dá para conferir no código: o script que ele põe na página do jogo, em `codigo/main.js`, só escuta.
+- As telas de Mercado leem só as páginas que você abre no jogo.
+- Saíram o Sniper, a Reposição automática, a Caça do Top Catch, a troca de bola na Torre, o resgate do Passe, as buscas no Mercado e, na 1.8.1, a troca de hunt.
+- A equipe do jogo avisou no chat, em 27/12/2026, que os resgates na Twitch e na Kick continuam permitidos. Os Termos não citam esse caso, então usar é decisão sua. Eles acontecem nos sites da Twitch e da Kick, e o baú e o gasto de pontos vêm desligados. A caixa do dia da Kick vem ligada em quem entra na Kick pelo programa, e dá para desligar.
 
 ## Como funciona
 
@@ -29,13 +29,13 @@ A pasta [`codigo`](codigo) tem o código do programa, o mesmo que vira o instala
 
 O instalador é feito a partir desse código, com os comentários retirados e o código compactado. Se preferir, rode direto do código: instale o [Node.js](https://nodejs.org), abra um terminal na pasta `codigo` e rode `npm install` e depois `npm start`.
 
-Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.8.0 é esta (maiúsculas ou minúsculas, tanto faz):
+Para conferir se o instalador que você baixou é o original, compare a impressão digital dele. No PowerShell, na pasta do download, rode `Get-FileHash .\PokeMulti-Setup.exe`. A da versão 1.8.1 é esta (maiúsculas ou minúsculas, tanto faz):
 
-`428ae885759e946b325fbc30a5e80cacb67f822e5bcab1f9f53024e809a0398a`
+`352731f80bba69a787b37af749955e7811b75dce125d214a90cbda1933228584`
 
 ## Linux (beta)
 
-A mesma versão 1.8.0 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.8.0)** e escolha o arquivo do seu sistema:
+A mesma versão 1.8.1 do Windows, com todas as ferramentas, para PC de 64 bits. **[Baixar o PokeMulti para Linux](https://github.com/negronesdev/pokemulti/releases/tag/linux-v1.8.1)** e escolha o arquivo do seu sistema:
 
 - Ubuntu, Debian e os baseados neles (Linux Mint, Pop!_OS, Zorin): `PokeMulti-Linux-amd64.deb`. Abra com dois cliques ou rode, na pasta do download:
 
@@ -47,13 +47,13 @@ sudo apt install ./PokeMulti-Linux-amd64.deb
 
 ```
 tar -xf PokeMulti-Linux-x64.tar.xz
-cd PokeMulti-1.8.0
+cd PokeMulti-1.8.1
 ./instalar.sh
 ```
 
 Verificado no Ubuntu 22.04 e 24.04, Debian 12, Fedora e Arch, em máquinas virtuais. Falta ver em computadores de verdade, com placa de vídeo: se algo não funcionar no seu, conte para a gente. As impressões digitais estão na página da versão.
 
-O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.8.0 está na [marca `v1.8.0`](https://github.com/negronesdev/pokemulti/tree/v1.8.0/codigo).
+O código dela é o da pasta [`codigo`](codigo). O do instalador do Windows 1.8.1 está na [marca `v1.8.1`](https://github.com/negronesdev/pokemulti/tree/v1.8.1/codigo).
 
 ## Mac e Android
 

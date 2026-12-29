@@ -51,15 +51,6 @@
   .selo.pouco { background:#33333a; color:#bbb; }
   .cards .card.shy { border-color:#c79a1c; }
   #mais { margin-top:8px; }
-  button.ir { height:22px; padding:0 9px; font-size:12px; }
-  button.ir.confirma { background:var(--alerta); border-color:var(--alerta); color:#111; font-weight:700; }
-  .cards .card button.ir { float:right; margin-top:-2px; }
-  #ir { border-radius:8px; padding:8px 12px; margin-bottom:10px; line-height:1.5; display:flex; gap:10px; align-items:center; }
-  #ir.indo { background:#1d2a36; border:1px solid #2f5577; color:#9ccfff; }
-  #ir.ok { background:#16281b; border:1px solid #2c6b3a; color:#9be2ab; }
-  #ir.erro { background:#2d1717; border:1px solid #7a2b2b; color:#ffb3ae; }
-  #ir .sp { flex:1; }
-  #ir button { height:22px; font-size:12px; }
   details.como { margin-top:14px; background:var(--box); border:1px solid var(--linha); border-radius:8px; padding:8px 12px; }
   details.como summary { cursor:pointer; color:var(--mut); }
   details.como p { line-height:1.55; margin:8px 0 0; }
@@ -71,15 +62,13 @@
 <header>
   <b><i data-ic="hu"></i> Melhor hunt</b>
   <div class="grupo" id="contas"></div>
-  <label id="autoRot" title="Depois de uma boss, da Torre ou de morrer, a conta fica no Centro Pokémon. Com esta caixa ligada, se ela ficar 10 min parada na cidade, o app manda para a Melhor para XP do pokémon (a mesma do botão Ir). Vale para a conta escolhida ao lado, e cada conta tem a sua."><input type="checkbox" id="auto"> 🔁 parada 10 min na cidade, vai sozinha</label>
-  <span class="mut" id="autoTxt"></span>
+  <span class="mut">Para ir, abra o mapa no jogo e clique em "Caçar" na hunt.</span>
   <span class="sp"></span>
   <span class="mut" id="calc"></span>
   <button id="recalc" title="Lê de novo o pokémon em campo e o nível da conta e refaz as contas">Recalcular</button>
 </header>
 <main>
   <div id="aviso" class="aviso">Carregando…</div>
-  <div id="ir" hidden><span id="irTxt"></span><span class="sp"></span><button id="irFechar" title="Fechar">✕</button></div>
   <section id="poke" class="card" hidden></section>
   <section id="reco" class="cards"></section>
   <div class="filtros" id="filtros" hidden>
@@ -97,12 +86,12 @@
     <input type="search" id="busca" placeholder="hunt ou região">
   </div>
   <table id="tabela" hidden>
-    <thead><tr><th>#</th><th>Hunt</th><th>Região</th><th class="r">XP do pokémon/h</th><th class="r">XP do treinador/h</th><th class="r">Ouro/h</th><th class="r">Abates/h</th><th class="r" title="Dano médio que ele toma por abate · o maior golpe de um selvagem, em % do HP de combate">Risco</th><th class="r" title="Leva a conta escolhida no topo para a hunt (clique duas vezes: o 1º pede a confirmação)"></th></tr></thead>
+    <thead><tr><th>#</th><th>Hunt</th><th>Região</th><th class="r">XP do pokémon/h</th><th class="r">XP do treinador/h</th><th class="r">Ouro/h</th><th class="r">Abates/h</th><th class="r" title="Dano médio que ele toma por abate · o maior golpe de um selvagem, em % do HP de combate">Risco</th></tr></thead>
     <tbody></tbody>
   </table>
   <p id="notaSh" class="mut" hidden></p>
   <table id="tabSh" hidden>
-    <thead><tr><th>#</th><th>Shiny</th><th class="r" title="A mediana: metade vendeu por mais, metade por menos">Preço</th><th class="r" title="Onde ficou a metade do meio das vendas">Costuma sair por</th><th class="r">Vendas</th><th>Onde caçar</th><th class="r">Abates/h</th><th class="r" title="Tempo médio de caça até capturar um shiny deste pokémon nesta hunt, sem contar os boosts">1 shiny a cada</th><th class="r" title="Média de gemas por dia de caça nesta hunt, somando os shinies de todos os pokémon dela">Gemas/dia</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Shiny</th><th class="r" title="A mediana: metade vendeu por mais, metade por menos">Preço</th><th class="r" title="Onde ficou a metade do meio das vendas">Costuma sair por</th><th class="r">Vendas</th><th>Onde caçar</th><th class="r">Abates/h</th><th class="r" title="Tempo médio de caça até capturar um shiny deste pokémon nesta hunt, sem contar os boosts">1 shiny a cada</th><th class="r" title="Média de gemas por dia de caça nesta hunt, somando os shinies de todos os pokémon dela">Gemas/dia</th></tr></thead>
     <tbody></tbody>
   </table>
   <button id="mais" hidden>Mostrar mais</button>
@@ -517,52 +506,6 @@
 
   function aviso(txt) { const a = $('aviso'); a.hidden = !txt; a.textContent = txt || ''; }
 
-  // ---- O "Ir": leva a conta escolhida no topo para a hunt (main.js: huIr, o mesmo pedido do botão "Caçar" do mapa).
-  // O 1º clique arma a confirmação por 4 s; o 2º manda. O resultado (ou o erro do jogo) fica na faixa acima dos cards.
-  let IR = null, armado = null, armadoTimer = 0;
-  function botaoIr(r) {
-    if (!r) return '';
-    const indo = IR?.estado === 'indo';
-    let off = '', tit = `Levar a ${NOMES[conta] || 'conta'} para ${r.h.nome}`;
-    if (r.atual) { off = ' disabled'; tit = `A ${NOMES[conta] || 'conta'} já está aqui`; }
-    else if (!r.liberada) { off = ' disabled'; tit = `Trancada: pede treinador Nv ${nv(r.h.nivel)} e a ${NOMES[conta] || 'conta'} é Nv ${nv(D.nivel)}`; }
-    else if (indo) { off = ' disabled'; tit = 'Esperando a resposta do jogo da outra troca'; }
-    else if (r.morre || r.naoDerruba) tit += ' (atenção: pelo cálculo, ele cai aqui)';
-    else if (arriscada(r)) tit += ' (atenção: arriscada pelo cálculo)';
-    const arm = armado === r.h.slug && !off;
-    return `<button class="ir${arm ? ' confirma' : ''}" data-slug="${esc(r.h.slug)}" title="${esc(tit)}"${off}>${arm ? 'Confirmar?' : indo && IR.slug === r.h.slug ? 'Indo…' : 'Ir'}</button>`;
-  }
-  function mostrarIr() {
-    const b = $('ir');
-    b.hidden = !IR;
-    if (!IR) return;
-    b.className = IR.estado;
-    $('irTxt').textContent = IR.txt;
-  }
-  async function ir(slug) {
-    const r = R?.find(x => x.h.slug === slug), i = conta, nome = NOMES[i] || 'conta';
-    if (!r || IR?.estado === 'indo') return;
-    armado = null;
-    IR = { estado: 'indo', slug, txt: `Levando a ${nome} para ${r.h.nome}… (se estiver em batalha, espero a luta acabar, até 1 min)` };
-    render();
-    let res;
-    try { res = await api.huIr(i, slug); } catch (e) { res = { ok: false, msg: e.message }; }
-    const msg = String(res?.msg || '');
-    IR = { estado: res?.ok ? 'ok' : 'erro', slug, txt: res?.ok ? `✔ ${msg.charAt(0).toUpperCase()}${msg.slice(1)}.` : `✖ Não foi para ${r.h.nome}: ${msg}.` };
-    render();
-  }
-  document.addEventListener('click', e => {
-    const b = e.target.closest('button.ir');
-    if (!b || b.disabled) return;
-    const slug = b.dataset.slug;
-    clearTimeout(armadoTimer);
-    if (armado === slug) return ir(slug);
-    armado = slug;
-    armadoTimer = setTimeout(() => { armado = null; render(); }, 4000);
-    render();
-  });
-  $('irFechar').onclick = () => { IR = null; mostrarIr(); };
-
   // A dica do nome da hunt diz as espécies dela
   const dexHunt = r => r.h.especies.length > 1 ? `<span title="${esc(`Esta hunt tem ${r.h.especies.length} espécies: ${r.h.especies.map(e => E[e[0]]?.n || e[0]).join(', ')}`)}">${esc(r.h.nome)}</span>` : esc(r.h.nome);
 
@@ -650,8 +593,8 @@
         <td class="r gema" title="Última venda: ${nv(p.ultPreco)} gemas em ${new Date(p.ultEm).toLocaleDateString('pt-BR')}${p.nota ? ` · nota do meio dos vendidos: ${dec(p.nota)}` : ''}">${nv(p.med)} 💎</td><td class="r mut">${p.de === p.ate ? nv(p.de) : `${nv(p.de)} a ${nv(p.ate)}`}</td>
         <td class="r">${nv(p.n)}${p.n < 5 ? '<span class="selo pouco" title="Com tão poucas vendas, o preço é só uma ideia">poucas</span>' : ''}</td>
         <td>${dexHunt(r)} <span class="mut">Nv ${nv(r.h.nivel)}${x.hunts > 1 ? ` · +${x.hunts - 1} hunt${x.hunts > 2 ? 's' : ''}` : ''}</span>${selo}</td>
-        <td class="r" title="${esc(fonteTxt(r))}">${r.naoDerruba ? '—' : `${estimado(r) ? '≈' : ''}${fmt(r.kh)}`}</td><td class="r">${x.porH > 0 ? tempoTxt(1 / x.porH) : '—'}</td><td class="r gema">${x.gemasDia > 0 ? dec(x.gemasDia, x.gemasDia < 10 ? 1 : 0) : '—'}</td><td class="r">${botaoIr(r)}</td></tr>`;
-    }).join('') || `<tr><td colspan="10" class="mut">${Object.keys(SH.precos).length ? 'Nenhum shiny com esses filtros.' : 'O 🐉 Monitor de Pokémons ainda não guardou vendas de shiny.'}</td></tr>`;
+        <td class="r" title="${esc(fonteTxt(r))}">${r.naoDerruba ? '—' : `${estimado(r) ? '≈' : ''}${fmt(r.kh)}`}</td><td class="r">${x.porH > 0 ? tempoTxt(1 / x.porH) : '—'}</td><td class="r gema">${x.gemasDia > 0 ? dec(x.gemasDia, x.gemasDia < 10 ? 1 : 0) : '—'}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="mut">${Object.keys(SH.precos).length ? 'Nenhum shiny com esses filtros.' : 'O 🐉 Monitor de Pokémons ainda não guardou vendas de shiny.'}</td></tr>`;
     const c = D.captura;
     $('notaSh').innerHTML = `Preço: vendas de shiny em gemas dos últimos ${SH.dias} dias, só até o Nv ${SH.nivel}, perto de como ele sai da bola. ${c ? `Tempo: chance de shiny de 1 em ${nv(Math.round(1 / c.chance))} por arremesso, com ${esc(c.bola)}, sem contar boosts. É uma média, não uma garantia.` : 'O tempo até um shiny aparece depois que a conta entrar no jogo de novo.'}`;
     return L.length;
@@ -659,7 +602,6 @@
 
   function render() {
     for (const b of $('contas').children) b.classList.toggle('on', Number(b.dataset.i) === conta);
-    mostrarIr();
     if (!E) return aviso('Esperando o catálogo de espécies do app (na primeira vez ele lê os dados do jogo, uns segundos)…');
     if (!D) return aviso(`Lendo a ${NOMES[conta] || 'conta'}…`);
     if (D.erro) return aviso(`${NOMES[conta] || 'Conta'}: ${D.erro}.`);
@@ -691,10 +633,10 @@
     const top = k => [...validas].sort((x, y) => y[k] - x[k])[0];
     const mXp = top('xpPkH'), mOuro = top('ouroH');
     const ganho = (m, k) => (atual && !atual.naoDerruba && !atual.faltou && atual[k] > 0 && m !== atual ? ` <span class="ganho">+${pct(m[k] / atual[k] - 1)}</span>` : '');
-    const cartao = (rot, r, k, extra = '') => `<div class="card${extra}">${k ? botaoIr(r) : ''}<span class="mut">${rot}</span>
+    const cartao = (rot, r, k, extra = '') => `<div class="card${extra}"><span class="mut">${rot}</span>
       <b class="grande">${r ? dexHunt(r) : '—'} <span class="mut">${r ? `Nv ${nv(r.h.nivel)}` : ''}</span>${r ? selosPrey(r) : ''}</b>
       ${r && !r.naoDerruba && !r.faltou ? `<span>${fmt(r.xpPkH)} XP/h${k === 'xpPkH' ? ganho(r, k) : ''}</span> · <span class="coin">${fmt(r.ouroH)} ouro/h</span>${k === 'ouroH' ? ganho(r, k) : ''}<br><span class="mut"><span title="${esc(fonteTxt(r))}">${estimado(r) ? '≈' : ''}${fmt(r.kh)} abates/h</span> · risco ${pct(r.risco)} · pior golpe ${pct(r.pior)}</span>` : `<span class="mut">${r?.naoDerruba ? 'ele não consegue derrubar estes selvagens' : r?.faltou ? 'espécie da hunt fora do catálogo do app' : D.noCentro ? 'no Centro Pokémon' : 'fora de hunt (ou hunt fora da lista)'}</span>`}</div>`;
-    const cartaoSh = (rot, x) => { const r = x?.r; return `<div class="card shy">${botaoIr(r)}<span class="mut">${rot}</span>
+    const cartaoSh = (rot, x) => { const r = x?.r; return `<div class="card shy"><span class="mut">${rot}</span>
       <b class="grande">${x ? `✨ ${esc(E[x.sp]?.n || '')} <span class="mut">em ${esc(r.h.nome)}</span>` : '—'}</b>
       ${x ? `<span class="gema">${nv(x.preco.med)} 💎</span> <span class="mut">· ${nv(x.preco.n)} vendas</span><br><span class="mut">${x.porH > 0 ? `1 shiny a cada ${tempoTxt(1 / x.porH)} · ${dec(x.gemasDia, 1)} gemas/dia · ` : ''}risco ${pct(r.risco)}</span>` : '<span class="mut">nenhum com esses filtros</span>'}</div>`; };
     const topSh = o => { const era = op.ordem; op.ordem = o; const x = linhasShiny(validas)[0]; op.ordem = era; return x; };
@@ -753,8 +695,8 @@
       return `<tr class="${r.atual ? 'atual' : ''}${r.liberada ? '' : ' trancada'}"><td class="mut">${n + 1}</td><td>${dexHunt(r)} <span class="mut">Nv ${nv(r.h.nivel)}</span>${selos}</td>
         <td class="mut">${esc(r.regiao)}</td>${r.naoDerruba ? '<td class="r mut" colspan="4">ele não consegue derrubar estes selvagens</td>'
           : `<td class="r">${fmt(r.xpPkH)}</td><td class="r">${fmt(r.xpTrH)}</td><td class="r coin">${fmt(r.ouroH)}</td><td class="r${estimado(r) ? ' mut' : ''}" title="${esc(fonteTxt(r))}">${estimado(r) ? '≈' : ''}${fmt(r.kh)}</td>`}
-        <td class="r ${cls}">${r.naoDerruba ? '—' : `${pct(r.risco)} · ${pct(r.pior)}`}</td><td class="r">${botaoIr(r)}</td></tr>`;
-    }).join('') || '<tr><td colspan="9" class="mut">Nenhuma hunt com esses filtros.</td></tr>';
+        <td class="r ${cls}">${r.naoDerruba ? '—' : `${pct(r.risco)} · ${pct(r.pior)}`}</td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="mut">Nenhuma hunt com esses filtros.</td></tr>';
     $('tabela').hidden = false;
     $('mais').hidden = linhas.length <= op.mostrar;
     $('mais').textContent = `Mostrar mais (${linhas.length - op.mostrar} restantes)`;
@@ -762,7 +704,6 @@
 
   function pedir() {
     D = null; R = null;
-    pintarAuto();
     render();
     api.huCalcular(conta);
     clearTimeout(timer);
@@ -772,7 +713,7 @@
   // A hunt de agora muda pelo jogo (Centro, outra hunt): olha a cada 4 s e, se mudou, refaz sem apagar a tela
   let olhando = false;
   async function olharOnde() {
-    if (olhando || !D || D.erro || IR?.estado === 'indo') return;
+    if (olhando || !D || D.erro) return;
     olhando = true;
     try {
       const o = await api.huOnde(conta);
@@ -795,24 +736,6 @@
   $('minV').onchange = e => { op.minV = Number(e.target.value) || 1; op.mostrar = 40; render(); };
   $('recalc').onclick = pedir;
 
-  // A ida sozinha (main.js: huIrParaMelhor) pede o cálculo de uma conta e lê o cartão "Melhor para XP do pokémon"
-  window.__pkmMelhorDe = i => { conta = Number(i) || 0; pedir(); };
-  window.__pkmMelhor = () => {
-    if (!D) return null;
-    if (D.erro) return { conta, erro: D.erro };
-    if (!D.ativo) return { conta, erro: 'nenhum pokémon em campo' };
-    if (!R) return null;
-    const liberadas = R.filter(r => !r.faltou && !r.naoDerruba && !r.morre && r.liberada);
-    const seguras = liberadas.filter(r => !arriscada(r));
-    const validas = seguras.length ? seguras : liberadas;
-    const m = [...validas].sort((x, y) => y.xpPkH - x.xpPkH)[0];
-    return m ? { conta, slug: m.h.slug, nome: m.h.nome, nivel: m.h.nivel, xpPkH: m.xpPkH } : { conta, erro: 'nenhuma hunt liberada em que ele não caia' };
-  };
-  // 🔁 Parada na cidade, vai sozinha (main.js: huParadaTick)
-  let AUTO = { ligada: [], txt: [] };
-  function pintarAuto() { $('auto').checked = !!AUTO.ligada[conta]; $('autoTxt').textContent = AUTO.ligada[conta] && AUTO.txt[conta] ? '· ' + AUTO.txt[conta] : ''; }
-  $('auto').onchange = () => { AUTO.ligada[conta] = $('auto').checked; api.huAuto(conta, $('auto').checked); pintarAuto(); };
-  api.onHuAuto(s => { AUTO = { ligada: s?.ligada || [], txt: s?.txt || [] }; pintarAuto(); });
   api.onHuInicio(s => {
     NOMES = s.nomes || [];
     conta = Number(s.ativa) || 0;
